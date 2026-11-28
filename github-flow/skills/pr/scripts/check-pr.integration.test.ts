@@ -174,6 +174,25 @@ describe("structure", () => {
     expect(checks(body({ extra: ["Done.", "", "---", ""] }))).toEqual([]);
   });
 
+  test("a list item or a block quote over a rule is no setext heading", () => {
+    expect(checks(body({ extra: ["- a", "---", ""] }))).toEqual([]);
+    expect(checks(body({ extra: ["- a", "  b", "---", ""] }))).toEqual([]);
+    expect(checks(body({ extra: ["> a", "---", ""] }))).toEqual([]);
+  });
+
+  test("a section in another markup: a folded summary, __bold__, an HTML heading or bold tag", () => {
+    for (const line of [
+      "<details><summary>Checks</summary>",
+      "__Left open__ diagrams not seen rendered.",
+      "<h3>Known gaps</h3>",
+      "<strong>Ask</strong> the owner.",
+    ]) {
+      expect(checks(body({ extra: [line, ""] }))).toEqual(["section@20"]);
+    }
+
+    expect(checks(body({ extra: ["<details><summary>Before</summary>", ""] }))).toEqual([]);
+  });
+
   test("a heading under the footer", () => {
     expect(checks(`${body()}\n\n## Left open`)).toEqual(["section@22"]);
   });

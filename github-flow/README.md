@@ -47,7 +47,7 @@ Each finding prints as `<file>:<line>: <check>: <message>`; the exit code is 1 o
 
 | Check | Refuses |
 |---|---|
-| `section` | a heading, a bold lead-in that is no section of the shape (*Ask*, *Left open*, *Checks*...), a section twice; **Before**, **After** and **Protocol** are labels |
+| `section` | a heading (`#`, setext or `<h1>`–`<h6>`), a label that is no section of the shape (*Ask*, *Left open*, *Checks*...) as `**…**`, `__…__`, `<b>`, `<strong>` or a folded `<summary>`, a section twice; **Before**, **After** and **Protocol** are labels |
 | `missing`, `order`, `footer` | a section of the shape absent or out of order (**Decided** may be absent), no footer |
 | `view` | **Start at** with no code block or table under it |
 | `question` | a `?` in prose or a table, outside code, code spans and link targets |

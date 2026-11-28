@@ -75,6 +75,12 @@ const TABLE_RULE = /^\s*\|[\s:|-]+\|?\s*$/u;
 
 const LEAD_IN = /^\*\*([^*]+?)\*\*/u;
 
+/** A label in another markup GitHub renders as one: a folded section's summary, `__bold__`, an HTML heading or bold tag. */
+const OTHER_LABEL =
+  /^\s*(?:<details>\s*)?<summary>\s*(?<summary>[^<]+?)\s*<\/summary>|^__(?<under>[^_]+?)__|^\s*<(?<tag>h[1-6]|b|strong)>\s*(?<tagged>[^<]+?)\s*<\/\k<tag>>/iu;
+
+const BLOCK_QUOTE = /^ {0,3}>/u;
+
 const LIST_ITEM = /^ {0,3}(?:[-*+]|\d+[.)])\s/u;
 
 /** The footer: `<sub>Written by <model></sub>`, or a host's own line in italics or behind an emoji. */
@@ -154,13 +160,14 @@ function classify(text: string): Line[] {
 }
 
 function labelOf(raw: string): string | null {
-  const name = LEAD_IN.exec(raw)?.[1];
+  const other = OTHER_LABEL.exec(raw)?.groups;
+  const name = LEAD_IN.exec(raw)?.[1] ?? other?.summary ?? other?.under ?? other?.tagged;
 
   return name === undefined ? null : name.trim().replace(/:$/u, "").trim();
 }
 
 function sectionOf(raw: string): Section | null {
-  const label = labelOf(raw)?.toLowerCase();
+  const label = LEAD_IN.exec(raw)?.[1]?.trim().replace(/:$/u, "").trim().toLowerCase();
 
   return SECTIONS.find((section) => section.toLowerCase() === label) ?? null;
 }
@@ -234,16 +241,28 @@ function split(lines: readonly Line[]): Parts {
   return { sections, rendered: lines.filter((l) => l !== footer), footer, findings };
 }
 
+/** The first line of the paragraph line `i` belongs to. */
+function paragraphStart(lines: readonly Line[], i: number, line: Line): Line {
+  let at = i;
+
+  while (at > 0 && lines[at - 1]?.kind === "prose" && lines[at - 1]?.raw.trim() !== "") at -= 1;
+
+  return lines[at] ?? line;
+}
+
 /** A heading, or a bold lead-in that is no section of the shape: the body has no other section. */
 function strayLines(lines: readonly Line[]): Finding[] {
   return lines.flatMap((l, i): Finding[] => {
     if (l.kind !== "prose") return [];
 
     const under = lines[i + 1];
+    const start = paragraphStart(lines, i, l);
 
+    // A list item or a block quote takes no setext underline: the line under it is a rule.
     const setext =
       l.raw.trim() !== "" &&
-      !LIST_ITEM.test(l.raw) &&
+      !LIST_ITEM.test(start.raw) &&
+      !BLOCK_QUOTE.test(start.raw) &&
       !THEMATIC_BREAK.test(l.raw) &&
       under?.kind === "prose" &&
       SETEXT.test(under.raw);
@@ -265,7 +284,7 @@ function strayLines(lines: readonly Line[]): Finding[] {
         {
           check: "section",
           line: l.line,
-          message: `**${label}** is no section of the shape: ${SECTIONS.join(", ")}.`,
+          message: `${label} is no section of the shape: the sections are bold lead-ins, ${SECTIONS.map((s) => `**${s}**`).join(", ")}.`,
         },
       ];
     }
