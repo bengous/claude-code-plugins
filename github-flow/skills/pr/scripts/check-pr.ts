@@ -85,6 +85,13 @@ const HTML_HEADING = /^ {0,3}<h[1-6]\b/iu;
 
 const BLOCK_QUOTE = /^ {0,3}>/u;
 
+/** A list item's marker with the spaces after it: its length is the item's content column. */
+const LIST_ITEM_MARKER = /^ {0,3}(?:[-*+]|\d+[.)]) +/u;
+
+function indentOf(raw: string): number {
+  return raw.length - raw.trimStart().length;
+}
+
 const LIST_ITEM = /^ {0,3}(?:[-*+]|\d+[.)])\s/u;
 
 /** The footer: `<sub>Written by <model></sub>`, or a host's own line in italics or behind an emoji. */
@@ -261,14 +268,16 @@ function strayLines(lines: readonly Line[]): Finding[] {
     const under = lines[i + 1];
     const start = paragraphStart(lines, i, l);
 
-    // A list item or a block quote takes no setext underline: the line under it is a rule.
+    // An underline indented less than a list item's content ends the item, and under a block quote it is a rule.
+    const item = LIST_ITEM_MARKER.exec(start.raw)?.[0].length;
+
     const setext =
       l.raw.trim() !== "" &&
-      !LIST_ITEM.test(start.raw) &&
       !BLOCK_QUOTE.test(start.raw) &&
       !THEMATIC_BREAK.test(l.raw) &&
       under?.kind === "prose" &&
-      SETEXT.test(under.raw);
+      SETEXT.test(under.raw) &&
+      (item === undefined || indentOf(under.raw) >= item);
 
     if (HEADING.test(l.raw) || HTML_HEADING.test(l.raw) || setext) {
       return [

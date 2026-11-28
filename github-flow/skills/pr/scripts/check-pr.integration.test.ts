@@ -178,6 +178,8 @@ describe("structure", () => {
     expect(checks(body({ extra: ["- a", "---", ""] }))).toEqual([]);
     expect(checks(body({ extra: ["- a", "  b", "---", ""] }))).toEqual([]);
     expect(checks(body({ extra: ["> a", "---", ""] }))).toEqual([]);
+    // Indented to the item's content, the underline makes a heading inside the item.
+    expect(checks(body({ extra: ["- Left open", "  ---", ""] }))).toEqual(["section@20"]);
   });
 
   test("a section in another markup: a folded summary, __bold__, an HTML heading or bold tag", () => {
