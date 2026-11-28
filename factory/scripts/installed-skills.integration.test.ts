@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -19,6 +19,22 @@ async function exec(argv: readonly [string, ...string[]], cwd: string): Promise<
   if (result.kind !== "exited") throw new Error(`${argv.join(" ")}: ${JSON.stringify(result)}`);
 
   return result.code;
+}
+
+/** `argv` fed `stdin`, from the installed repository, as Claude Code runs a hook there. */
+async function feed(
+  argv: readonly [string, ...string[]],
+  stdin: string,
+): Promise<{ code: number; out: string }> {
+  const result = await run(argv, {
+    cwd: target,
+    env: { ...NO_GIT_ENV, CLAUDE_PROJECT_DIR: target },
+    stdin,
+  });
+
+  if (result.kind !== "exited") throw new Error(`${argv.join(" ")}: ${JSON.stringify(result)}`);
+
+  return { code: result.code, out: `${result.stdout}${result.stderr}` };
 }
 
 /** A fresh repository with the factory installed, nothing of this repository beside it. */
@@ -85,5 +101,55 @@ describe("the issue skill's check, installed in a fresh repository", () => {
     } finally {
       rmSync(join(target, ".github/github-flow.json"));
     }
+  });
+});
+
+/** What Claude Code sends the body hook when a session opens a pull request with `body`. */
+function createInput(body: string): string {
+  return JSON.stringify({
+    tool_name: "mcp__github__create_pull_request",
+    tool_input: { title: "fix(gate): an empty comment is no comment", body },
+  });
+}
+
+describe("the pr skill's check, installed in a fresh repository", () => {
+  const check = ".claude/skills/pr/scripts/check-pr.ts";
+  const bodies = join(".claude", "skills", "pr", "references", "bodies");
+
+  const body = (): string =>
+    readFileSync(join(target, bodies, "fix.md"), "utf8").replace(
+      "<sub>",
+      "**Left open** whether the hook should also read `--body-file`.\n\n<sub>",
+    );
+
+  test("passes every worked body the skill ships", async () => {
+    const files = readdirSync(join(target, bodies)).map((name) => join(bodies, name));
+
+    expect(files.length).toBeGreaterThan(0);
+
+    for (const file of files) {
+      // oxlint-disable-next-line no-await-in-loop -- one check at a time names the body that failed.
+      expect([file, await exec([process.execPath, check, file], target)]).toEqual([file, 0]);
+    }
+  });
+
+  test("refuses a body that breaks the shape, read on stdin", async () => {
+    const { code, out } = await feed([process.execPath, check, "-"], body());
+
+    expect(code).toBe(1);
+    expect(out).toContain("-:");
+  });
+
+  test("the body hook refuses a pull request whose body the check refuses", async () => {
+    const hook = [process.execPath, ".claude/hooks/pr-body.ts"] as const;
+
+    const refused = await feed(hook, createInput(body()));
+
+    expect(refused.code).toBe(2);
+    expect(refused.out).toContain("Rewrite it with the pr skill");
+
+    const good = readFileSync(join(target, bodies, "fix.md"), "utf8");
+
+    expect((await feed(hook, createInput(good))).code).toBe(0);
   });
 });
