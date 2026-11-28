@@ -75,8 +75,8 @@ const TABLE_RULE = /^\s*\|[\s:|-]+\|?\s*$/u;
 
 const LEAD_IN = /^\*\*([^*]+?)\*\*/u;
 
-/** A label in emphasis GitHub renders as bold: `**X**`, `__X__`, `***X***`, up to three spaces in. */
-const EMPHASIS_LABEL = /^ {0,3}([*_])\1{1,2}([^*_]+?)\1{2,3}/u;
+/** A label in emphasis GitHub renders as bold: `**X**`, `__X__`, `***X***`, `**_X_**`, up to three spaces in. */
+const EMPHASIS_LABEL = /^ {0,3}([*_])\1{1,2}[*_]?([^*_]+?)[*_]?\1{2,3}/u;
 
 /** A label in HTML: the text that opens a `<details>`, `<summary>`, `<b>` or `<strong>`, attributes and nesting allowed. */
 const HTML_LABEL = /^ {0,3}(?:<(?:details|summary|b|strong)\b[^>]*>\s*)+([^<]+)/iu;

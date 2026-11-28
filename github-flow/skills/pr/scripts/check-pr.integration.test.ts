@@ -194,6 +194,8 @@ describe("structure", () => {
       '<h3 id="gaps">Known gaps</h3>',
       "<h2>Before</h2>",
       "___Left open___",
+      "**_Left open_** diagrams not seen rendered.",
+      "__*Left open*__",
       " __Left open__",
     ]) {
       expect(checks(body({ extra: [line, ""] }))).toEqual(["section@20"]);
