@@ -75,9 +75,13 @@ const TABLE_RULE = /^\s*\|[\s:|-]+\|?\s*$/u;
 
 const LEAD_IN = /^\*\*([^*]+?)\*\*/u;
 
-/** A label in another markup GitHub renders as one: a folded section's summary, `__bold__`, an HTML heading or bold tag. */
-const OTHER_LABEL =
-  /^\s*(?:<details>\s*)?<summary>\s*(?<summary>[^<]+?)\s*<\/summary>|^__(?<under>[^_]+?)__|^\s*<(?<tag>h[1-6]|b|strong)>\s*(?<tagged>[^<]+?)\s*<\/\k<tag>>/iu;
+/** A label in emphasis GitHub renders as bold: `**X**`, `__X__`, `***X***`, up to three spaces in. */
+const EMPHASIS_LABEL = /^ {0,3}([*_])\1{1,2}([^*_]+?)\1{2,3}/u;
+
+/** A label in HTML: the text that opens a `<details>`, `<summary>`, `<b>` or `<strong>`, attributes and nesting allowed. */
+const HTML_LABEL = /^ {0,3}(?:<(?:details|summary|b|strong)\b[^>]*>\s*)+([^<]+)/iu;
+
+const HTML_HEADING = /^ {0,3}<h[1-6]\b/iu;
 
 const BLOCK_QUOTE = /^ {0,3}>/u;
 
@@ -160,8 +164,7 @@ function classify(text: string): Line[] {
 }
 
 function labelOf(raw: string): string | null {
-  const other = OTHER_LABEL.exec(raw)?.groups;
-  const name = LEAD_IN.exec(raw)?.[1] ?? other?.summary ?? other?.under ?? other?.tagged;
+  const name = EMPHASIS_LABEL.exec(raw)?.[2] ?? HTML_LABEL.exec(raw)?.[1];
 
   return name === undefined ? null : name.trim().replace(/:$/u, "").trim();
 }
@@ -267,7 +270,7 @@ function strayLines(lines: readonly Line[]): Finding[] {
       under?.kind === "prose" &&
       SETEXT.test(under.raw);
 
-    if (HEADING.test(l.raw) || setext) {
+    if (HEADING.test(l.raw) || HTML_HEADING.test(l.raw) || setext) {
       return [
         {
           check: "section",

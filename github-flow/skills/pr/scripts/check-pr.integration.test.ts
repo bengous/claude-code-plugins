@@ -186,11 +186,19 @@ describe("structure", () => {
       "__Left open__ diagrams not seen rendered.",
       "<h3>Known gaps</h3>",
       "<strong>Ask</strong> the owner.",
+      "<details open><summary>Left open</summary>",
+      "<details><summary><b>Known gaps</b></summary>",
+      "<summary><strong>Checks</strong></summary>",
+      '<h3 id="gaps">Known gaps</h3>',
+      "<h2>Before</h2>",
+      "___Left open___",
+      " __Left open__",
     ]) {
       expect(checks(body({ extra: [line, ""] }))).toEqual(["section@20"]);
     }
 
     expect(checks(body({ extra: ["<details><summary>Before</summary>", ""] }))).toEqual([]);
+    expect(checks(body({ extra: ["<b>Before</b>, the panel:", ""] }))).toEqual([]);
   });
 
   test("a heading under the footer", () => {
