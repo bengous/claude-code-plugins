@@ -14,8 +14,10 @@ function bashRules(text: string): RegExp[] {
   const line = /^allowed-tools:(.*)$/mu.exec(text)?.[1] ?? "";
 
   return [...line.matchAll(/Bash\(([^)]+)\)/gu)].map(([, rule = ""]) => {
-    // `prefix:*` is the older spelling of `prefix*`: anything after the prefix.
-    const glob = rule.endsWith(":*") ? `${rule.slice(0, -2)}*` : rule;
+    // `prefix:*` is the older spelling of `prefix*`, for a prefix with no wildcard of its own;
+    // after a `*`, Claude Code reads the `:` as a literal, which no command holds.
+    const prefix = rule.slice(0, -2);
+    const glob = rule.endsWith(":*") && !prefix.includes("*") ? `${prefix}*` : rule;
 
     const pattern = glob
       .split("*")
@@ -50,12 +52,23 @@ describe("the review command", () => {
   });
 
   test("a gh command outside allowed-tools is caught", () => {
-    const rules = bashRules("allowed-tools: Bash(gh api repos/*/issues/*/comments:*)\n");
+    const rules = bashRules("allowed-tools: Bash(gh api repos/*/issues/*/comments*)\n");
 
     expect(rules.some((rule) => rule.test("gh api repos/x/x/issues/x/comments --paginate"))).toBe(
       true,
     );
     expect(rules.some((rule) => rule.test("gh api repos/x/x/issues/x/artifacts --paginate"))).toBe(
+      false,
+    );
+  });
+
+  test("the older :* suffix grants a prefix with no wildcard, and nothing after one", () => {
+    const rules = bashRules(
+      "allowed-tools: Bash(gh issue view:*), Bash(gh api repos/*/issues/*/comments:*)\n",
+    );
+
+    expect(rules.some((rule) => rule.test("gh issue view 590"))).toBe(true);
+    expect(rules.some((rule) => rule.test("gh api repos/x/x/issues/x/comments --paginate"))).toBe(
       false,
     );
   });
