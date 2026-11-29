@@ -21,8 +21,21 @@
   // Root AGENTS.md delegates plugin authoring to /plugin-dev; declare it so
   // contributors get it. The claude-code-guide agent is built in, not a plugin.
   //
+  // github-flow carries the pr and issue skills CLAUDE.md names, at its
+  // released version (main), as the factory installs it in every repository.
+  //
+  "extraKnownMarketplaces": {
+    "bengous-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "bengous/claude-code-plugins",
+        "ref": "main"
+      }
+    }
+  },
   "enabledPlugins": {
-    "plugin-dev@claude-plugins-official": true
+    "plugin-dev@claude-plugins-official": true,
+    "github-flow@bengous-plugins": true
   },
 
   // ─────────────────────────────────────────────────────────────────────────
