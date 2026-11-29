@@ -27,13 +27,19 @@ The `pr` skill of `github-flow` writes it, and its `scripts/check-pr.ts` checks 
 
 ## Review comments
 
-Fix a comment that names a real bug. Decline a style preference in one line in its thread. Resolve the thread once it is handled.
+Each finding of the review starts with `**Important**` or `**Nit**`.
 
-The `review` check fails while the review has findings, and only the next review clears it: push a fix. If you think a finding is wrong, reply in its thread with your reason, leave the thread open and stop.
+- An Important finding: fix it. One that names a class of occurrences is fixed in every one of them, by one change.
+- A Nit: reply in its thread with your reason in one line, resolve the thread and push nothing for it.
+- A style preference: decline it in one line in its thread and resolve the thread.
+
+The `review` check fails while the review has an Important finding, and only the next review clears it: push a fix. If you think an Important finding is wrong, reply in its thread with your reason, leave the thread open and stop: the review then counts it again only when the code shows your reason wrong.
+
+At the third failed round the factory comments on the pull request: fixing finding after finding has not converged. Rethink the approach once, say in a comment on the pull request what you change and why, then push it.
 
 ## Stop
 
-Read a pull request's labels before any change to it, and again just before each push: a label can land while you work. One labelled `needs-human` is stopped: `review` or `test` failed on three of its commits, it conflicted with `dev` a third time, or its branch was force-pushed. Make no change, push nothing and reply to nothing until the label is gone.
+Read a pull request's labels before any change to it, and again just before each push: a label can land while you work. One labelled `needs-human` is stopped: `review` or `test` failed on four of its commits, the fourth after the new approach the third asked for, it conflicted with `dev` a third time, or its branch was force-pushed. Make no change, push nothing and reply to nothing until the label is gone.
 
 Never force-push a pull request's branch, and never rebase it: the failed rounds and the conflicts are counted on its commits, so a force-push stops the pull request. Bring `dev` in with a merge.
 
