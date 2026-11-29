@@ -12,9 +12,10 @@ on:
 jobs:
   conflict:
     runs-on: ubuntu-latest
-    # A label on a pull request needs pull-requests: write; issues: write alone is refused there.
+    # A label on a pull request needs pull-requests: write; issues: write alone is refused there. The flip back to
+    # draft needs contents: write, without which GitHub refuses it; no code of the pull request runs here.
     permissions:
-      contents: read
+      contents: write
       pull-requests: write
       issues: write
       statuses: write

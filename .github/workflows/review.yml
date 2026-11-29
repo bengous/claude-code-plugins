@@ -18,8 +18,10 @@ jobs:
   turn:
     if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.base.ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'needs-human')
     runs-on: ubuntu-latest
+    # GitHub refuses this token a flip between draft and ready without contents: write. The job runs only the
+    # script below: no checkout, no code of the pull request, no model.
     permissions:
-      contents: read
+      contents: write
       pull-requests: write
       issues: write
     outputs:
@@ -202,9 +204,9 @@ jobs:
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     # The recap of the round, the flip back to draft and the label of a stop need write access, which no model
-    # gets: this job runs none.
+    # gets: this job runs none. GitHub refuses the flip without contents: write.
     permissions:
-      contents: read
+      contents: write
       checks: read
       pull-requests: write
       issues: write
