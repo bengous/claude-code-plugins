@@ -347,8 +347,16 @@ jobs:
 
       # `--with-deps` adds the system libraries the runner lacks; it wants root, which the
       # runner has and a developer's machine does not, so `e2e:install` leaves it out.
+      # Three tries, 30 s apart: a runner's apt can come up with no Ubuntu archive in its index, and
+      # every system library is then "Unable to locate package" (#619); the same image passed beside it.
       - name: Install Chromium for Playwright
-        run: bunx --bun playwright install --with-deps chromium
+        run: |
+          for attempt in 1 2 3; do
+            bunx --bun playwright install --with-deps chromium && exit 0
+            echo "::warning::Chromium's install failed on try $attempt of 3."
+            [ "$attempt" = 3 ] || sleep 30
+          done
+          exit 1
         working-directory: vellum
 
       # 4 workers, not Playwright's default of half the runner's 4 vCPU: measured faster in #194
