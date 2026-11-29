@@ -23,6 +23,7 @@ export type CheckId =
   | "view"
   | "decided"
   | "clip"
+  | "flow"
   | "footer";
 
 export interface Finding {
@@ -117,6 +118,8 @@ interface Line {
   kind: Kind;
   /** The section a lead-in on this line opens. */
   opens: Section | null;
+  /** On the line that opens a fence: its info string, `mermaid` for a diagram. */
+  info?: string;
 }
 
 function classify(text: string): Line[] {
@@ -150,7 +153,8 @@ function classify(text: string): Line[] {
 
     if (marker !== undefined) {
       fence = { char: marker.slice(0, 1), length: marker.length };
-      lines.push({ line, raw, kind: "code", opens: null });
+      const info = raw.trim().slice(marker.length).trim().toLowerCase();
+      lines.push({ line, raw, kind: "code", opens: null, info });
       continue;
     }
 
@@ -388,6 +392,76 @@ function view(lines: readonly Line[]): Finding[] {
       ];
 }
 
+const DIAGRAM = /^mermaid\b/u;
+
+/**
+ * A diagram GitHub renders, under **Start at**, comes ahead of every other
+ * view, and a diagram labelled **Before** is followed by one labelled
+ * **After**: a flow is shown before and after. Whether the change moves a
+ * flow is the skill's to judge; a body with no diagram is asked for none.
+ */
+function flow(lines: readonly Line[]): Finding[] {
+  const findings: Finding[] = [];
+  let label: "before" | "after" | null = null;
+  let other: Line | null = null;
+  let before: Line | null = null;
+  let after = false;
+
+  for (const [index, l] of lines.entries()) {
+    if (l.kind === "prose") {
+      const name = labelOf(l.raw)?.toLowerCase();
+
+      if (name === "before" || name === "after") label = name;
+
+      continue;
+    }
+
+    const opensBlock = l.info !== undefined;
+    const tableStart = l.kind === "table" && lines[index - 1]?.kind !== "table";
+
+    if (!(opensBlock || tableStart)) continue;
+
+    if (!DIAGRAM.test(l.info ?? "")) {
+      other ??= l;
+      continue;
+    }
+
+    if (other !== null) {
+      findings.push({
+        check: "flow",
+        line: l.line,
+        message: `a diagram after the view of line ${other.line}: the flow comes first under **Start at**, ahead of the other views.`,
+      });
+    }
+
+    if (label === "before") {
+      if (after) {
+        findings.push({
+          check: "flow",
+          line: l.line,
+          message:
+            "a **Before** diagram after the **After** one: the flow reads Before, then After.",
+        });
+      }
+
+      before ??= l;
+    } else if (label === "after") {
+      after = true;
+    }
+  }
+
+  if (before !== null && !after) {
+    findings.push({
+      check: "flow",
+      line: before.line,
+      message:
+        "a **Before** diagram with no **After** one under it: a flow is shown before and after, each as a diagram.",
+    });
+  }
+
+  return findings;
+}
+
 /** A fact is a list item, a table row or a paragraph; a lead-in that ends on a colon only announces them. */
 function decided(lines: readonly Line[], cap: number): Finding[] {
   const said = (l: Line | undefined): boolean =>
@@ -491,6 +565,7 @@ export function checkBody(body: string, caps: Readonly<Caps> = DEFAULT_CAPS): Fi
     ...proseCap(parts.rendered, caps.proseWords),
     ...missing(parts, lines),
     ...(startAt === undefined ? [] : view(startAt)),
+    ...(startAt === undefined ? [] : flow(startAt)),
     ...(facts === undefined ? [] : decided(facts, caps.decided)),
     ...clips(parts, caps.clips),
   ].toSorted((a, b) => a.line - b.line);
