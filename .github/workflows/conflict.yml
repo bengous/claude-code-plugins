@@ -13,6 +13,7 @@ jobs:
       pull-requests: write
       issues: write
       statuses: write
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
@@ -77,5 +78,17 @@ jobs:
               gh api -X POST "repos/$REPO/statuses/$head" -f state=failure -f context=conflict \
                 -f description="Conflicts with $BRANCH: merge $BRANCH into this branch and resolve." --silent
               echo "#$pr: conflicts, status set on $head"
+              # A ready pull request is the factory's turn: a conflict hands it back to its worker as a draft and
+              # cancels the round that reads it, which then counts for nothing.
+              draft=$(gh api "repos/$REPO/pulls/$pr" --jq .draft)
+              if [ "$draft" = false ]; then
+                gh pr ready "$pr" --repo "$REPO" --undo || echo "::warning::#$pr could not be turned back into a draft."
+                runs=$(gh api "repos/$REPO/actions/workflows/review.yml/runs?head_sha=$head&per_page=100" \
+                  --jq '.workflow_runs[] | select(.status != "completed") | .id')
+                for run in $runs; do
+                  gh api -X POST "repos/$REPO/actions/runs/$run/cancel" --silent || true
+                done
+                echo "#$pr: a draft again"
+              fi
             fi
           done

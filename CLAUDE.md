@@ -10,6 +10,7 @@ Code reaches `dev` through a pull request alone, merged by GitHub once its check
 - In a fresh clone, `bun install --frozen-lockfile` first, and `bun install --cwd <plugin> --frozen-lockfile --ignore-scripts` before a change under `vellum/`, `pinpoint/` or `atlas/`.
 - `bun ./scripts/gates/run-gates.ts` and `bun ./scripts/gates/affected.ts test` pass before every push.
 - Run the `verify` skill on your change before you open the pull request, and again after any later edit. A hook sends a cloud session back when the working tree changed since `verify` last ran.
+- Open the pull request as a draft: a draft is your turn, a ready pull request the factory's. Once you have pushed and answered every review thread, mark it ready, with `update_pull_request` and `draft: false`: that starts a review round. A thread is answered once you resolved it or replied in it; the factory hands back a ready marked with a thread unanswered, as a draft, and runs no round.
 - The pull request's title becomes the one commit of the change on `dev`: `type(scope): what the code does`, with `!` after the scope for a breaking change, which the release reads.
 - Decide small choices yourself. Ask the owner only for a choice that is hard to undo or that changes what a plugin does for its users beyond what the issue asks.
 
@@ -33,13 +34,20 @@ Each finding of the review starts with `**Important**` or `**Nit**`.
 - A Nit: reply in its thread with your reason in one line, resolve the thread and push nothing for it.
 - A style preference: decline it in one line in its thread and resolve the thread.
 
-The `review` check fails while the review has an Important finding, and only the next review clears it: push a fix. If you think an Important finding is wrong, reply in its thread with your reason, leave the thread open and stop: the review then counts it again only when the code shows your reason wrong.
+Each round ends with one review of the factory whose body reads `Tour n/3`, its findings in threads under it. A round with an Important finding turns the pull request back into a draft: fix it, resolve its thread, then mark the pull request ready again. A round with none says it is ready to merge, and the pull request stays ready.
 
-At the third failed round the factory comments on the pull request: fixing finding after finding has not converged. Rethink the approach once, say in a comment on the pull request what you change and why, then push it.
+The `review` check fails while the review has an Important finding, and only the next review clears it: push a fix. If you think an Important finding is wrong, reply in its thread with your reason, leave the thread open and mark the pull request ready, with no push for it: the review then counts it again only when the code shows your reason wrong.
+
+At the third failed round the factory's recap says that fixing finding after finding has not converged. Rethink the approach once, say in a comment on the pull request what you change and why, push it, then mark it ready. A fourth failed round, `review` or `test` red on a fourth commit, stops it: a draft whose recap names the owner. Your ready is refused from then on, until the owner restarts it with a comment of his that says what to do. Wait for it, follow it, then mark the pull request ready: that runs a round with a fresh count of three.
+
+## Turn
+
+- The owner comments while the pull request is ready: mark it draft at once, which cancels the running round and counts none, follow his comment, then mark it ready again.
+- A red `test` or a conflict while it is ready turns it back into a draft and cancels the running review, which counts for nothing; the red `test` is a failed round of its own. Fix it, then mark it ready again.
 
 ## Stop
 
-Read a pull request's labels before any change to it, and again just before each push: a label can land while you work. One labelled `needs-human` is stopped: `review` or `test` failed on four of its commits, the fourth after the new approach the third asked for, it conflicted with `dev` a third time, or its branch was force-pushed. Make no change, push nothing and reply to nothing until the label is gone.
+Read a pull request's labels before any change to it, and again just before each push: a label can land while you work. One labelled `needs-human` is stopped: it conflicted with `dev` a third time, or its branch was force-pushed. Make no change, push nothing and reply to nothing until the label is gone.
 
 Never force-push a pull request's branch, and never rebase it: the failed rounds and the conflicts are counted on its commits, so a force-push stops the pull request. Bring `dev` in with a merge.
 

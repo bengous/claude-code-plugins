@@ -481,6 +481,11 @@ jobs:
     needs: [validate, scope, win32, mutation, e2e]
     if: always()
     runs-on: ubuntu-latest
+    # The flip back to draft and the cancel of the review's run, on a red pull request; this job runs no code of it.
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: write
     steps:
       - name: Fail unless every job the change reaches passed
         run: |
@@ -509,3 +514,28 @@ jobs:
           MUTATION: ${{ needs.mutation.result }}
           E2E: ${{ needs.e2e.result }}
           E2E_REACHED: ${{ needs.scope.outputs.e2e }}
+      # A ready pull request is the factory's turn. A red test hands it back to its worker as a draft and cancels
+      # the round that reads it, which then counts for nothing: the worker fixes it and marks it ready again.
+      # Renovate's are left alone: renovate-red.yml opens an issue for a red update.
+      - name: Hand a red pull request back to its worker
+        if: failure() && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'dev' && github.event.pull_request.user.login != 'renovate[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # The pull request as it is now: it may have been marked ready, or pushed again, since this run began.
+          now=$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.draft) \(.head.sha)"')
+          if [ "$now" != "false $HEAD" ]; then
+            echo "#$PR: already a draft, or its head moved on"
+            exit 0
+          fi
+          gh pr ready "$PR" --repo "$REPO" --undo || echo "::warning::#$PR could not be turned back into a draft."
+          runs=$(gh api "repos/$REPO/actions/workflows/review.yml/runs?head_sha=$HEAD&per_page=100" \
+            --jq '.workflow_runs[] | select(.status != "completed") | .id')
+          for run in $runs; do
+            gh api -X POST "repos/$REPO/actions/runs/$run/cancel" --silent || true
+          done
+          echo "::notice::test failed: #$PR is a draft again. Its worker fixes it and marks it ready."
