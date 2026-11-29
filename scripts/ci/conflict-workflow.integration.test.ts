@@ -320,3 +320,18 @@ test("a third conflict with dev still stops the pull request", async () => {
     [],
   );
 });
+
+test("a push that conflicts over a head with no failed status is a new conflict, and counts", async () => {
+  const { work, head } = repo(true);
+
+  const { code, calls } = await runStep(work, head, {
+    pr: "7",
+    before: "b0",
+    earlier: { a1: CONFLICTS },
+  });
+
+  expect(code).toBe(0);
+  expect(calls).toContainEqual(
+    `gh api -X POST repos/o/r/statuses/${head} -f state=failure -f context=conflict -f description=${CONFLICTS} --silent`,
+  );
+});
