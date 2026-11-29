@@ -5,8 +5,18 @@
   "alwaysThinkingEnabled": true,
   "hasOpusPlanDefault": true,
   "autoUpdates": true,
+  "extraKnownMarketplaces": {
+    "bengous-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "bengous/claude-code-plugins",
+        "ref": "main"
+      }
+    }
+  },
   "enabledPlugins": {
-    "plugin-dev@claude-plugins-official": true
+    "plugin-dev@claude-plugins-official": true,
+    "github-flow@bengous-plugins": true
   },
   "enabledMcpjsonServers": [
     "claude-code-docs"
