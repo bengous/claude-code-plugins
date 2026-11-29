@@ -111,7 +111,7 @@ export const REGISTRY: Registry = {
       quote: "`tools/oxlint/anti-slop/` - vendored lint plugin. Do not",
       held: ["gate lint-config"],
     },
-    "926eba4d": {
+    "52eb8ab2": {
       quote: "`scripts/` - the repo's own tooling, one directory per",
       prose: "a fact about the layout",
     },

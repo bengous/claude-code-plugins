@@ -61,7 +61,21 @@ Scratch files go in a directory `mktemp -d` prints, never in the repository.
 | A workflow under `.github/workflows/` | Nothing runs it here | `none`: the pull request's own checks run it |
 | Documentation alone | Nothing to run | `none` |
 
-## 4. What this cannot show
+## 4. Prove it
+
+What the pull request's **Proof** shows: for each situation the change meets, the command run and what it returned, as a fenced block of the command and its output, or a table row per input. Run each one before the pull request; the review costs a round for every finding a run would have shown.
+
+| The change | Run | **Proof** shows |
+|---|---|---|
+| Code that reads an open input: Markdown, a command line, a JSON a hook receives, a file a user writes | A scratch script, in the `mktemp -d` directory, that feeds the parser generated inputs, a few hundred from a fixed seed, the edge cases among them: empty, one character, unclosed, nested, repeated, non-ASCII, CRLF, the longest the format allows. It asserts what holds for every input (no throw, a round trip, an invariant the change states) | The generator's command and what it returned: inputs run, failures, each failing input and its fix |
+| A new behaviour | `bun ./scripts/verify/proof.ts red-green <test file>... [-t <test name>]`, with any new helper or fixture the test reads among the paths | Its output: the test red on the base, green on the change. Exit 1 when the base passes it: the test proves nothing, rewrite it |
+| An edit of an existing test | `bun ./scripts/verify/proof.ts assertions` | Each assertion line it lists as removed or changed, named, with why the new one is no weaker. One that is weaker is put back |
+| A bug fix | A test whose input reproduces the bug, written before the fix, then `proof.ts red-green` on it | The input, and the output: red on the base, green on the change |
+| A behaviour section 5 names, which this container cannot play | Nothing here | Named as not played, by its cause: no regression is claimed for it |
+
+`proof.ts` measures from the merge-base with `origin/dev`; `--base <ref>` names another. It copies the given paths into the base's tree and runs `bun test` there and in the working tree: a red base whose only failure is an `error: Cannot find module` names a path the copy lacks, not the bug.
+
+## 5. What this cannot show
 
 A panel, a band, a toast, a skill's flow in a live session and anything in Claude Desktop need a live session: the `field-test` skill plays them on the owner's machine, with tmux and the desktop app, which a cloud session has not. Name a change to one of those in the session's report, so the owner plays it.
 
@@ -75,6 +89,6 @@ A cloud session's container fails some tests the code passes on CI and on the ow
 
 A session that starts with a message from `cloud-tools.sh` runs in an environment that did not run `.github/factory/setup.sh` as the clone holds it, or whose tool install failed: quote the message in the session's report, and name there each test or gate the missing tool kept from running.
 
-## 5. Report
+## 6. Report
 
-In the session's report: each command run and its result, with numbers (tests passed, exit codes), and what section 4 left unplayed. For a change with nothing to verify, the gates that ran, with their count. The pull request body repeats none of it: its checks show what CI ran (`github-flow/skills/pr/`).
+In the session's report: each command run and its result, with numbers (tests passed, exit codes), and what section 5 left unplayed. For a change with nothing to verify, the gates that ran, with their count. The pull request body repeats no suite or gate, which its checks show; its **Proof** shows the runs of section 4 and names what section 5 left unplayed (`github-flow/skills/pr/`).

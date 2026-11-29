@@ -19,4 +19,13 @@ Closes #412.
 | `gh pr close 12 -c ""` | allowed | denied, the reason gives the convention |
 | `gh pr close 12 -c "Landed in abc123"` | allowed | allowed |
 
+The test `an empty comment is no comment`, run on the base's code and on the branch's:
+
+```console
+$ bun test ./gate-pr-close.test.ts -t 'an empty comment is no comment'
+base 3f2a1c9: exit 1, 0 pass, 1 fail
+  (fail) an empty comment is no comment
+change: exit 0, 1 pass, 0 fail
+```
+
 <sub>Written by Claude</sub>

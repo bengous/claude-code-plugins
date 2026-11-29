@@ -7,7 +7,7 @@ allowed-tools: Bash(git status:*), Bash(git log:*), Bash(git diff:*), Bash(git b
 
 # PR
 
-Agents review the PR first. The body is for the reader who opens it afterwards, human or agent, and needs to act: why the change exists, what breaks if it is wrong, where to start reading, one view of it, and the proof. It leaves nothing open: every open point is something the next agent reads and loops on. Every view is text, so an agent reads the same facts. The body repeats no check: the pull request shows what CI ran.
+Agents review the PR first. The body is for the reader who opens it afterwards, human or agent, and needs to act: why the change exists, what breaks if it is wrong, where to start reading, one view of it, and the proof. It leaves nothing open: every open point is something the next agent reads and loops on. Every view is text, so an agent reads the same facts. The body repeats no CI check, which the pull request shows; its proof shows the runs of the change.
 
 ## Input
 
@@ -32,7 +32,13 @@ Agents review the PR first. The body is for the reader who opens it afterwards, 
    - Moved, added or deleted directories: `${CLAUDE_PLUGIN_ROOT}/scripts/tree-diff.ts origin/<base>` prints the tree diff. A directory moved, added or deleted whole is one line, and a directory where more than three files changed, all of them only modified, is a count. Keep the lines the reader needs and comment each one with what it owns now. Where the skill runs outside its plugin, with no `scripts/tree-diff.ts` beside it, write that tree by hand from `git diff --name-status origin/<base>...HEAD`, by the same rules.
    - A Mermaid diagram, for a topology only: read `references/mermaid.md` first. GitHub's renderer has traps a terminal never shows.
    - Worked examples of every view: `references/views.md`.
-5. **Proof.** The issue's situations, before → after: a table, one row per situation, the before observed on the base and the after on the branch.
+5. **Proof.** The issue's situations, before → after: a table, one row per situation, the before observed on the base and the after on the branch. Each before and after is a run, and the body shows its command and what it returned:
+   - a new behaviour, or a bug fix from the input that reproduces it: its test red on the base and green on the branch;
+   - code that reads an open input (Markdown, a command line): the run on generated inputs, the inputs run and the failures;
+   - an edited test: each assertion removed or changed, named, with why the new one is no weaker;
+   - a behaviour the session cannot run: named as not played, with no regression claimed.
+
+   The repository's verify recipe, when it has one, gives the commands.
 
    A change the reader sees (a page, a view, a component, a stylesheet) proves a state with two stills, Before then After, when `$ARGUMENTS` gave none. The browser tool of the session captures the base state (the live page, else the base branch served) and the branch, one state per file, outside the repo, in a directory from `mktemp -d`. No reachable base: After alone, and the caption says what it shows.
 
@@ -98,7 +104,7 @@ Closes #N.
 - `Closes #N.` when there is an issue.
 - **Danger**: a one-way door cannot be undone by reverting the commit (a migration, a published name, a deleted file someone reads); a two-way door can.
 - **Proof** writes the stills as `**Before**, <where>:` then `![<what the reader sees>](<capture dir>/before.png)`, the same string as its `--attach`, the same for After. The alt text names what is in the picture, not the file. A clip is `![](<capture dir>/after.mp4)`, with no alt text: GitHub renders it as a player, and the line above it says what to watch for.
-- **Proof** shows a changed output (an error message, a printed report) before and after. That the build, the linter and the tests pass goes without saying: the checks of the pull request show it.
+- **Proof** shows a changed output (an error message, a printed report) before and after, and the command of each run beside what it returned. That the build, the linter and the whole suite pass goes without saying: the checks of the pull request show it.
 
 The check, `scripts/check-pr.ts`, reads the structure, not the prose: a required section missing, out of order or twice, a heading or a section the shape does not have (*Ask*, *Left open*, *Checks*...), no view under **Start at**, no footer, a question anywhere outside code, more than 120 words of prose outside views, tables and code, more than three facts under **Decided**, more than three clips, and a clip with no protocol line or no e2e test named under it. What the prose says is the review's to judge. A repository sets its own caps in `.github/github-flow.json`, under the key `pr`: `{ "pr": { "proseWords": 120, "decided": 3, "clips": 3 } }`; a cap it leaves out keeps its default.
 
