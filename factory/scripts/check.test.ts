@@ -65,6 +65,7 @@ const COMPLETE: Facts = {
   labels: new Set([...LABELS.map(({ name }) => name), "bug"]),
   files: FILES,
   hooksInstalled: true,
+  pluginOn: true,
   ci: CI,
   tierStale: null,
   workflowToken: "read",
@@ -175,6 +176,15 @@ describe("evaluate", () => {
     expect(missing({ ...COMPLETE, hooksInstalled: false })).toEqual([
       ".claude/settings.json runs the factory's hooks",
     ]);
+  });
+
+  test("a settings file that leaves the github-flow plugin off is missing it, with the entry to set", () => {
+    expect(missing({ ...COMPLETE, pluginOn: false })).toEqual([
+      ".claude/settings.json turns on the github-flow plugin, from its marketplace's main branch",
+    ]);
+    expect(format(evaluate({ ...COMPLETE, pluginOn: false }))).toContain(
+      "true for the plugin: install.ts repo keeps a value the file already holds",
+    );
   });
 
   test("a repository without a merge queue is all ok, and its line says what stands in for it", () => {
@@ -325,6 +335,15 @@ describe("what the required files say", () => {
     expect(format(evaluate(older))).toContain(
       "remove it and run install.ts repo, which writes the template's",
     );
+  });
+
+  test("a setup script that installs no github-flow plugin is missing, with the step to add", () => {
+    const bare = withFile(".github/factory/setup.sh", "#!/usr/bin/env bash\nexit 0\n");
+
+    expect(missing(bare)).toEqual([
+      ".github/factory/setup.sh installs the github-flow plugin, which a cloud session does not install from the settings",
+    ]);
+    expect(format(evaluate(bare))).toContain("add the template's install_plugin step to it");
   });
 
   test("the templates and the CLAUDE.md sections pass, each with its own ok line", () => {

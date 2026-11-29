@@ -19,8 +19,8 @@ export const ENVIRONMENT_FILES: readonly string[] = [
 
 export const CLAUDE_MD_SECTIONS = "claude-md-sections.md";
 
-/** The hook entries the install merges into the target repository's `.claude/settings.json`. */
-export const SETTINGS_HOOKS = "settings-hooks.json";
+/** What the install merges into the target repository's `.claude/settings.json`: its hooks, and the github-flow plugin with its marketplace. */
+export const SETTINGS_FRAGMENT = "settings.json";
 
 /** Every file under `root`, dot directories included, its path relative to `root` with `/`. */
 export function readTemplates(root: string = TEMPLATES_DIR): TemplateFile[] {

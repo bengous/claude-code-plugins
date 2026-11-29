@@ -5,7 +5,8 @@
 # the environment's settings, under Setup script. It runs as root before Claude Code starts, with the environment's
 # variables unset, and its filesystem is cached for the sessions that follow.
 #
-# It installs what a session cannot install for itself: the system packages of PACKAGES, and mise. The tools of the
+# It installs what a session cannot install for itself: the system packages of PACKAGES, mise, and the github-flow
+# plugin, which a cloud session does not install from .claude/settings.json as a local one does. The tools of the
 # mise.toml beside this file need the clone: .claude/hooks/cloud-tools.sh installs them when a session starts.
 #
 # A non-zero exit keeps every session of the environment from starting, so a failure is logged to
@@ -17,6 +18,10 @@ readonly PACKAGES=()
 
 readonly MISE_VERSION="2026.11.2"
 readonly MISE_SHA256="c914dc3be1ad3588c3a7fa8ddae86c65e77eaf1777aa4a900c215e467f4c94a4"
+
+# The plugin whose skills write the issues and the pull requests, with the checks they run, at its released version.
+readonly MARKETPLACE="bengous/claude-code-plugins#main"
+readonly PLUGIN="github-flow@bengous-plugins"
 
 readonly BIN_DIR="${HOME}/.local/bin"
 readonly MISE_CONFIG="${HOME}/.config/mise"
@@ -44,6 +49,10 @@ install_mise() {
     install -m 0755 "${WORKDIR}/mise/bin/mise" "${BIN_DIR}/mise"
 }
 
+install_plugin() {
+  claude plugin marketplace add "${MARKETPLACE}" && claude plugin install "${PLUGIN}"
+}
+
 # No `locked` here: a mise.toml of the repository with no lockfile beside it would then warn at every tool run.
 write_mise_settings() {
   cat >"${MISE_CONFIG}/config.toml" <<'SETTINGS'
@@ -68,6 +77,7 @@ main() {
   mkdir -p "${BIN_DIR}" "${MISE_CONFIG}"
   install_packages || log "FAILED  apt-get install ${PACKAGES[*]}"
   install_mise || log "FAILED  mise ${MISE_VERSION}: download or checksum"
+  install_plugin || log "FAILED  plugin ${PLUGIN} from ${MARKETPLACE}"
   write_mise_settings || log "FAILED  writing ${MISE_CONFIG}/config.toml"
   write_revision || log "FAILED  recording the script's revision: it does not run from a file"
   log "done"

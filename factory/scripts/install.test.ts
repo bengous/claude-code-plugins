@@ -246,7 +246,7 @@ describe("main", () => {
     );
   });
 
-  test("merges its hooks into an existing settings file and keeps what is there", () => {
+  test("merges its hooks and the github-flow plugin into an existing settings file and keeps what is there", () => {
     const settings = join(root, ".claude/settings.json");
 
     writeAtomicSync(settings, JSON.stringify({ permissions: { allow: ["Bash(bun test:*)"] } }), {
@@ -260,6 +260,7 @@ describe("main", () => {
 
     expect(merged).toContain('"Bash(bun test:*)"');
     expect(merged).toContain('require-verify.sh\\" stop');
+    expect(merged).toContain('"github-flow@bengous-plugins": true');
 
     expect(run("repo", ...REPO_FLAGS, "--target", root)).toBe(0);
     expect(out.join("\n")).toContain("identical  .claude/settings.json");

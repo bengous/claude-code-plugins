@@ -1,4 +1,16 @@
 {
+  "extraKnownMarketplaces": {
+    "bengous-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "bengous/claude-code-plugins",
+        "ref": "main"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "github-flow@bengous-plugins": true
+  },
   "hooks": {
     "SessionStart": [
       {

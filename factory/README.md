@@ -112,12 +112,14 @@ templates/
 │       └── hooks/
 │           ├── require-verify.sh  sends a session back to verify what it changed
 │           └── cloud-tools.sh     installs a session's tools, and names an environment that is behind
-├── settings-hooks.json            the factory's hook entries, merged into .claude/settings.json
+├── settings.json                  the factory's hooks and the github-flow plugin, merged into .claude/settings.json
 ├── routine/prompt.md              the routine's prompt
 └── claude-md-sections.md          the CLAUDE.md sections the session and the review follow
 ```
 
-`review.yml` runs the reviewer with the repository's hooks off and its web and run tools denied, holds a draft red until it is marked ready, counts a red `review` as a failed round only when its run read the commit, and writes what each round read, the issue it judged against and whether it was a first round to the run's summary. `pr-review.md` judges a pull request that closes no issue against its own title and body, and exempts from a test only workflows and the text of a skill, a command, a rule or a prompt.
+`review.yml` runs the reviewer with the repository's hooks off and its web and run tools denied, holds a draft red until it is marked ready, counts a red `review` as a failed round only when its run read the commit, and writes what each round read, the issue it judged against and whether it was a first round to the run's summary. `pr-review.md` judges each situation of the issue's *Done when*, those of its HTML artifacts included, judges a pull request that closes no issue against its own title and body, and exempts from a test only workflows and the text of a skill, a command, a rule or a prompt.
+
+The `pr` and `issue` skills, with their checks, come from the `github-flow` plugin, never from a copy. `settings.json` turns it on with its marketplace, at `main`, for a local session; a cloud session installs none of the plugins a repository turns on, so `setup.sh` installs it before Claude Code starts. The checks' caps, in `.github/github-flow.json`, are the repository's own: the install never writes that file.
 
 `.claude/skills/verify/SKILL.md`, the repository's own verify recipe, has no template: the install records it. `environment.json` and `setup.sh` are adapted to each repository by the install, which may add `.github/factory/mise.toml` and its lockfile beside them. `tier.json`, `tier-prompt.md` and `tier-cases.json` are rewritten for each repository by the install; until a replay validated the cases, the floor runs alone and every change that passes it waits for the owner.
 
