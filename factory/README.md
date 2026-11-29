@@ -36,7 +36,7 @@ Two cases have no event of their own on a pull request, and each has a workflow:
 
 | Case | Workflow | What it does |
 |------|----------|--------------|
-| A pull request conflicts with the default branch | `conflict.yml`, on each push to it | Sets a failed `conflict` status on the head commit, which auto-fix delivers to the session. A third conflict, or a conflict after a force-push, labels the pull request `needs-human` |
+| A pull request conflicts with the default branch | `conflict.yml`, on each push to it, and when a pull request against it opens or is pushed | Sets a failed `conflict` status on the head commit, which auto-fix delivers to the session; on a pull request's own event, a head that merges cleanly gets a green one. A third conflict, or a conflict after a force-push, labels the pull request `needs-human` |
 | The default branch's CI turns red | `trunk-red.yml`, when the CI workflow completes | Opens a `trunk-red` issue and fires the routine on it. After two repairs that leave it red, the issue is `needs-human` and no Worker starts. A green run closes, as not planned, an open one no Worker claimed |
 
 A session stopped by something outside its issue comments on the issue and labels it `blocked`; the owner labels it `ready` again once the way is clear.
