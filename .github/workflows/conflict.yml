@@ -82,7 +82,7 @@ jobs:
               # cancels the round that reads it, which then counts for nothing.
               draft=$(gh api "repos/$REPO/pulls/$pr" --jq .draft)
               if [ "$draft" = false ]; then
-                gh pr ready "$pr" --repo "$REPO" --undo
+                gh pr ready "$pr" --repo "$REPO" --undo || echo "::warning::#$pr could not be turned back into a draft."
                 runs=$(gh api "repos/$REPO/actions/workflows/review.yml/runs?head_sha=$head&per_page=100" \
                   --jq '.workflow_runs[] | select(.status != "completed") | .id')
                 for run in $runs; do

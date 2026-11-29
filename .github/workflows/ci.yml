@@ -532,7 +532,7 @@ jobs:
             echo "#$PR: already a draft, or its head moved on"
             exit 0
           fi
-          gh pr ready "$PR" --repo "$REPO" --undo
+          gh pr ready "$PR" --repo "$REPO" --undo || echo "::warning::#$PR could not be turned back into a draft."
           runs=$(gh api "repos/$REPO/actions/workflows/review.yml/runs?head_sha=$HEAD&per_page=100" \
             --jq '.workflow_runs[] | select(.status != "completed") | .id')
           for run in $runs; do

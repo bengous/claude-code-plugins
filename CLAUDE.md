@@ -38,7 +38,7 @@ Each round ends with one review of the factory whose body reads `Tour n/3`, its 
 
 The `review` check fails while the review has an Important finding, and only the next review clears it: push a fix. If you think an Important finding is wrong, reply in its thread with your reason, leave the thread open and mark the pull request ready, with no push for it: the review then counts it again only when the code shows your reason wrong.
 
-At the third failed round the factory's recap says that fixing finding after finding has not converged. Rethink the approach once, say in a comment on the pull request what you change and why, push it, then mark it ready. A fourth failed round, `review` or `test` red on a fourth commit, stops it: a draft whose recap names the owner. Your ready is refused from then on; the owner restarts it by marking it ready himself, which runs a round with a fresh count of three. Wait for that, and follow his comment if he writes one.
+At the third failed round the factory's recap says that fixing finding after finding has not converged. Rethink the approach once, say in a comment on the pull request what you change and why, push it, then mark it ready. A fourth failed round, `review` or `test` red on a fourth commit, stops it: a draft whose recap names the owner. Your ready is refused from then on, until the owner restarts it with a comment of his that says what to do. Wait for it, follow it, then mark the pull request ready: that runs a round with a fresh count of three.
 
 ## Turn
 

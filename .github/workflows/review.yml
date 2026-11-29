@@ -12,8 +12,9 @@ concurrency:
 jobs:
   # A draft is the worker's turn, a ready pull request the factory's: marking it ready hands it over and starts a
   # round. This job runs no model and decides whether the round may start. It hands the pull request back, as a
-  # draft with one comment, when the worker marks it ready while a review thread waits for an answer, or while the
-  # factory stopped it: then the owner's ready alone, with no app behind it, restarts it.
+  # draft with one comment, when it is marked ready while a review thread waits for an answer, or while the factory
+  # stopped it and the owner has not restarted it: he restarts it with a comment of his own since the stop, after
+  # which a ready runs a round with a fresh count.
   turn:
     if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.base.ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'needs-human')
     runs-on: ubuntu-latest
@@ -29,7 +30,6 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       PR: ${{ github.event.pull_request.number }}
-      ACTION: ${{ github.event.action }}
       AUTHOR: ${{ github.event.pull_request.user.login }}
       OWNER: bengous
     steps:
@@ -38,23 +38,20 @@ jobs:
         run: |
           set -euo pipefail
           # A stop is the recap of the round that stopped the pull request, a review of this workflow that carries
-          # the marker. The owner restarts it by marking it ready himself: GitHub records the app behind a ready,
-          # and the worker marks it ready under his login, through the Claude app.
+          # the marker. GitHub records no app behind a ready: the worker's, made under the owner's login through
+          # the Claude app, reads as his. It records one behind a comment, so the owner restarts a stopped pull
+          # request with a comment of his own, with no app behind it, written since the stop.
           stopped=$(gh api --paginate "repos/$REPO/pulls/$PR/reviews?per_page=100" \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- factory:stopped -->"))) | .submitted_at' | tail -n1)
-          readies=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" \
-            --jq '.[] | select(.event == "ready_for_review") | "\(.created_at) \(.actor.login) \(.performed_via_github_app == null)"')
-          last=$(tail -n1 <<<"$readies")
-          owners=false
-          if [ "$ACTION" = ready_for_review ] && [ "$(cut -d' ' -f2- <<<"$last")" = "$OWNER true" ]; then owners=true; fi
           restarted=""
           if [ -n "$stopped" ]; then
-            restarted=$(awk -v owner="$OWNER" -v since="$stopped" '$2 == owner && $3 == "true" && $1 > since {print $1}' <<<"$readies" | head -n1)
+            restarted=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+              --jq ".[] | select(.user.login == \"$OWNER\" and .performed_via_github_app == null and .created_at > \"$stopped\") | .created_at" | head -n1)
           fi
           why=""
           if [ -n "$stopped" ] && [ -z "$restarted" ]; then
-            why="The factory stopped this pull request at its last round. @$OWNER restarts it by marking it ready, which runs a round with a fresh count of three; a ready of the worker's is refused."
-          elif [ "$AUTHOR" != "renovate[bot]" ] && [ "$owners" = false ]; then
+            why="The factory stopped this pull request at its last round, and no round runs until @$OWNER restarts it: a comment of his on this pull request that says what to do. A ready after it runs a round with a fresh count of three."
+          elif [ "$AUTHOR" != "renovate[bot]" ]; then
             # A thread is answered once it is resolved or someone replied in it. Actions reports no resolved
             # thread, so the threads are read here, when the pull request comes back to the factory.
             # shellcheck disable=SC2016
@@ -73,7 +70,8 @@ jobs:
           go=true
           if [ -n "$why" ]; then
             go=false
-            gh pr ready "$PR" --repo "$REPO" --undo
+            # A flip refused leaves the pull request ready, and the comment still says why no round ran.
+            gh pr ready "$PR" --repo "$REPO" --undo || echo "::warning::#$PR could not be turned back into a draft."
             gh api -X POST "repos/$REPO/issues/$PR/comments" --silent -f body="$why"
           fi
           {
@@ -304,7 +302,7 @@ jobs:
           # A failed round is a commit of the pull request on which review or test failed; a red test or a conflict
           # also hands the pull request back as a draft, and the review round that flip cancels counts for nothing.
           # The count starts again when the
-          # owner restarts a stopped pull request: by marking it ready himself, which the turn job reports, or, for
+          # owner restarts a stopped pull request: by a comment of his since the stop, which the turn job reports, or, for
           # one labelled needs-human, by commenting what to do and removing the label. GitHub records the app
           # behind a comment and behind a label added, not behind a label removed, so the author's session can
           # remove the label under the owner's login. The removal counts only with a comment the owner wrote
@@ -393,7 +391,7 @@ jobs:
             clean) text="Tour $round/3: no blocking finding. Ready to merge." ;;
             blocked) text="Tour $round/3: $findings Important finding(s), $nits Nit(s). Fix the Important ones, answer every thread, then mark it ready: that starts round $((round + 1))." ;;
             rethink) text="$rethink Tour $round/3: $findings Important finding(s), $nits Nit(s), and fixing finding after finding has not converged. Rethink the approach once: say on this pull request what you change and why, push it, then mark it ready. The next failed round goes to the owner." ;;
-            stopped) text="<!-- factory:stopped --> Tour $round/3: \`review\` or \`test\` failed on $rounds commits of this pull request, after the new approach the third round asked for; $findings Important finding(s) in this one. The factory stops here: a ready of the worker's is refused. @$OWNER: mark it ready to run a round with a fresh count of three, after a comment that says what to do if you want one." ;;
+            stopped) text="<!-- factory:stopped --> Tour $round/3: \`review\` or \`test\` failed on $rounds commits of this pull request, after the new approach the third round asked for; $findings Important finding(s) in this one. The factory stops here: a ready of the worker's is refused. @$OWNER: comment on this pull request what to do; a ready after your comment runs a round with a fresh count of three." ;;
           esac
           if [ "$posted" -eq 0 ]; then
             # The reviewer's comments are text an agent's pull request can steer: jq takes them from the
@@ -411,10 +409,11 @@ jobs:
             fi
           fi
           if [ "$state" = clean ]; then exit 0; fi
-          # A blocking round hands the pull request back to the worker.
-          gh pr ready "$PR" --repo "$REPO" --undo
+          # A blocking round hands the pull request back to the worker. A flip refused leaves it ready, and the
+          # red check and the recap still say what to do.
+          gh pr ready "$PR" --repo "$REPO" --undo || echo "::warning::#$PR could not be turned back into a draft."
           if [ "$state" = stopped ]; then
-            echo "::error::Stopped: review or test failed on $rounds commits, after the new approach. $OWNER marks it ready to restart it."
+            echo "::error::Stopped: review or test failed on $rounds commits, after the new approach. $OWNER restarts it with a comment."
           elif [ "$state" = rethink ]; then
             echo "::error::Third failed round: rethink the approach once and say so on the pull request. The next failed round stops it."
           else
