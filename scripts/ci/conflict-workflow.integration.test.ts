@@ -82,8 +82,30 @@ interface Fixture {
   readonly head: string;
 }
 
-/** What the fake `gh` answers on an endpoint: the open pull requests or the commits of #7. */
-type Answer = readonly { readonly number: number }[] | readonly Commit[];
+/** What the fake `gh` answers on an endpoint: the open pull requests, the commits of #7 or the
+ * statuses of a commit. */
+type Answer = readonly { readonly number: number }[] | readonly Commit[] | readonly Status[];
+
+interface Status {
+  readonly context: string;
+  readonly state: string;
+  readonly description: string;
+}
+
+/** The event the step runs on, and the commits #7 had before its head. */
+interface Event {
+  /** The pull request of the event, empty on a push to dev. */
+  readonly pr: string;
+  /** The head a push to #7 replaced. */
+  readonly before?: string;
+  /** Each earlier commit of #7, by its sha, with the description of the failed conflict status it
+   * carries. */
+  readonly earlier?: Readonly<Record<string, string>>;
+}
+
+const CONFLICTS = "Conflicts with dev: merge dev into this branch and resolve.";
+
+const STILL = "Still conflicts with dev: merge dev into this branch and resolve.";
 
 interface Commit {
   readonly sha: string;
@@ -117,12 +139,12 @@ function repo(clash: boolean): Fixture {
   return { work, head };
 }
 
-/** Runs the job's step in `work` with a `gh` that records its calls and answers each endpoint
- * through the step's own `--jq` filter. `pr` is the pull request of the event, empty on a push to dev. */
+/** Runs the job's step in `work` on `event` with a `gh` that records its calls and answers each
+ * endpoint through the step's own `--jq` filter. */
 async function runStep(
   work: string,
   head: string,
-  pr: string,
+  event: Event,
 ): Promise<{ code: number; calls: string[]; out: string }> {
   const script = (await conflict()).jobs["conflict"]?.steps?.[1]?.run ?? "";
   const bin = join(dir, "bin");
@@ -138,9 +160,20 @@ async function runStep(
 
   const pulls = data("pulls", [{ number: 7 }]);
 
-  const commits = data("commits", [
-    { sha: head, commit: { message: "feat: change a\n\nClaude-Session: https://claude.ai/x" } },
-  ]);
+  const earlier = Object.entries(event.earlier ?? {});
+  const message = "feat: change a\n\nClaude-Session: https://claude.ai/x";
+
+  const commits = data(
+    "commits",
+    [...earlier.map(([sha]) => sha), head].map((sha) => ({ sha, commit: { message } })),
+  );
+
+  const statuses = earlier
+    .map(
+      ([sha, description]) =>
+        `  *"/commits/${sha}/statuses"*) file=${data(sha, [{ context: "conflict", state: "failure", description }])} ;;`,
+    )
+    .join("\n");
 
   const empty = data("empty", []);
 
@@ -156,6 +189,7 @@ case "$line" in
   *"-X POST"*) exit 0 ;;
   *"/pulls/7/commits"*) file=${commits} ;;
   *"/pulls?state=open"*) file=${pulls} ;;
+${statuses}
   *) file=${empty} ;;
 esac
 jq -r "$filter" "$file"
@@ -171,7 +205,8 @@ jq -r "$filter" "$file"
       REPO: "o/r",
       BRANCH: "dev",
       OWNER: "owner",
-      PR: pr,
+      PR: event.pr,
+      BEFORE: event.before ?? "",
     },
     stdout: "pipe",
     stderr: "pipe",
@@ -199,18 +234,18 @@ test("it runs on a push to dev and on a pull request against dev that opens or m
 
 test("a pull request that conflicts when it opens gets a failed conflict status on its head", async () => {
   const { work, head } = repo(true);
-  const { code, calls } = await runStep(work, head, "7");
+  const { code, calls } = await runStep(work, head, { pr: "7" });
 
   expect(code).toBe(0);
   expect(calls.filter((call) => call.includes("/pulls?state=open"))).toEqual([]);
   expect(calls).toContainEqual(
-    `gh api -X POST repos/o/r/statuses/${head} -f state=failure -f context=conflict -f description=Conflicts with dev: merge dev into this branch and resolve. --silent`,
+    `gh api -X POST repos/o/r/statuses/${head} -f state=failure -f context=conflict -f description=${CONFLICTS} --silent`,
   );
 });
 
 test("a push that leaves the pull request merging cleanly turns conflict green on its head", async () => {
   const { work, head } = repo(false);
-  const { code, calls } = await runStep(work, head, "7");
+  const { code, calls } = await runStep(work, head, { pr: "7" });
 
   expect(code).toBe(0);
   expect(calls).toContainEqual(
@@ -221,7 +256,7 @@ test("a push that leaves the pull request merging cleanly turns conflict green o
 
 test("a push to dev checks every open pull request and marks only the one that conflicts", async () => {
   const clean = repo(false);
-  const cleanRun = await runStep(clean.work, clean.head, "");
+  const cleanRun = await runStep(clean.work, clean.head, { pr: "" });
 
   expect(cleanRun.code).toBe(0);
   expect(cleanRun.calls).toContainEqual(expect.stringContaining("/pulls?state=open"));
@@ -230,10 +265,58 @@ test("a push to dev checks every open pull request and marks only the one that c
   rmSync(dir, { recursive: true, force: true });
   dir = mkdtempSync(join(tmpdir(), "conflict-"));
   const clash = repo(true);
-  const clashRun = await runStep(clash.work, clash.head, "");
+  const clashRun = await runStep(clash.work, clash.head, { pr: "" });
 
   expect(clashRun.code).toBe(0);
   expect(clashRun.calls).toContainEqual(
-    `gh api -X POST repos/o/r/statuses/${clash.head} -f state=failure -f context=conflict -f description=Conflicts with dev: merge dev into this branch and resolve. --silent`,
+    `gh api -X POST repos/o/r/statuses/${clash.head} -f state=failure -f context=conflict -f description=${CONFLICTS} --silent`,
+  );
+});
+
+test("a push while the pull request still conflicts is no new conflict: it gets the status, and no needs-human", async () => {
+  const { work, head } = repo(true);
+
+  const { code, calls } = await runStep(work, head, {
+    pr: "7",
+    before: "b1",
+    earlier: { a1: CONFLICTS, b1: STILL },
+  });
+
+  expect(code).toBe(0);
+  expect(calls).toContainEqual(
+    `gh api -X POST repos/o/r/statuses/${head} -f state=failure -f context=conflict -f description=${STILL} --silent`,
+  );
+  expect(calls.filter((call) => call.includes("labels[]=needs-human"))).toEqual([]);
+});
+
+test("the next conflict with dev after one resolved through pushes counts as the second, not the third", async () => {
+  const { work, head } = repo(true);
+
+  const { code, calls } = await runStep(work, head, {
+    pr: "",
+    earlier: { a1: CONFLICTS, b1: STILL },
+  });
+
+  expect(code).toBe(0);
+  expect(calls).toContainEqual(
+    `gh api -X POST repos/o/r/statuses/${head} -f state=failure -f context=conflict -f description=${CONFLICTS} --silent`,
+  );
+  expect(calls.filter((call) => call.includes("labels[]=needs-human"))).toEqual([]);
+});
+
+test("a third conflict with dev still stops the pull request", async () => {
+  const { work, head } = repo(true);
+
+  const { code, calls } = await runStep(work, head, {
+    pr: "",
+    earlier: { a1: CONFLICTS, c1: CONFLICTS },
+  });
+
+  expect(code).toBe(0);
+  expect(calls).toContainEqual(
+    "gh api -X POST repos/o/r/issues/7/labels -f labels[]=needs-human --silent",
+  );
+  expect(calls.filter((call) => call.includes("/statuses/") && call.includes("-X POST"))).toEqual(
+    [],
   );
 });

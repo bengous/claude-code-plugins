@@ -23,6 +23,8 @@ jobs:
       REPO: ${{ github.repository }}
       # Set on a pull request's event alone: the run then checks that pull request, not every open one.
       PR: ${{ github.event.pull_request.number }}
+      # The head a push to the pull request replaced; a push to $BRANCH has a before of its own, left out.
+      BEFORE: ${{ github.event_name == 'pull_request_target' && github.event.before || '' }}
       BRANCH: {{BRANCH}}
       OWNER: {{OWNER}}
     steps:
@@ -66,15 +68,21 @@ jobs:
               echo "::warning::#$pr: git could not compute its merge with $BRANCH (exit $merged). The next push to $BRANCH tries again."
               continue
             fi
+            # The bound counts conflicts with $BRANCH, not pushes: a head pushed while its conflict stands gets
+            # a "Still conflicts" status, which the count leaves out.
             marked=0
             on_head=0
             while read -r sha _; do
-              failed=$(gh api "repos/$REPO/commits/$sha/statuses?per_page=100" --jq '[.[] | select(.context == "conflict" and .state == "failure")] | length')
-              if [ "$failed" -gt 0 ]; then
-                marked=$((marked + 1))
-                if [ "$sha" = "$head" ]; then on_head=1; fi
-              fi
+              counts=$(gh api "repos/$REPO/commits/$sha/statuses?per_page=100" \
+                --jq '[.[] | select(.context == "conflict" and .state == "failure")] | "\(length) \([.[] | select((.description // "") | startswith("Conflicts with"))] | length)"')
+              read -r failed first <<<"$counts"
+              if [ "$first" -gt 0 ]; then marked=$((marked + 1)); fi
+              if [ "$failed" -gt 0 ] && [ "$sha" = "$head" ]; then on_head=1; fi
             done <<<"$commits"
+            still=0
+            if [ -n "${BEFORE:-}" ]; then
+              still=$(gh api "repos/$REPO/commits/$BEFORE/statuses?per_page=100" --jq '[.[] | select(.context == "conflict" and .state == "failure")] | length')
+            fi
             # A force-push drops the commits that carried the status, so the count cannot hold: one since the
             # owner last removed needs-human stops the pull request too.
             events=$(gh api --paginate "repos/$REPO/issues/$pr/events?per_page=100" \
@@ -83,6 +91,10 @@ jobs:
             forced=$(awk -v since="$restarted" '$1 == "head_ref_force_pushed" && $3 > since' <<<"$events" | wc -l)
             if [ "$on_head" -eq 1 ]; then
               echo "#$pr: conflicts, and its head already carries the status"
+            elif [ "$forced" -eq 0 ] && [ "$still" -gt 0 ]; then
+              gh api -X POST "repos/$REPO/statuses/$head" -f state=failure -f context=conflict \
+                -f description="Still conflicts with $BRANCH: merge $BRANCH into this branch and resolve." --silent
+              echo "#$pr: still conflicts after a push, status set on $head"
             elif [ "$marked" -ge 2 ] || [ "$forced" -gt 0 ]; then
               # Two commits already carried the status and it conflicts again, or a force-push hid how many
               # did: the factory stops here. A label already on is left alone, so the time of the stop holds.
