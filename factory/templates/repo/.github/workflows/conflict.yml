@@ -1,9 +1,14 @@
 name: Conflict
 # GitHub emits no event when a push to {{BRANCH}} makes a pull request conflict, so its session never hears of it.
 # This workflow turns the conflict into a failed commit status, which auto-fix delivers like any red check.
+# A pull request that already conflicts when it opens, or after a push to its branch, is checked on that event:
+# pull_request_target fires there where pull_request does not, and it runs this file as it is on {{BRANCH}}.
 on:
   push:
     branches: [{{BRANCH}}]
+  pull_request_target:
+    branches: [{{BRANCH}}]
+    types: [opened, synchronize, reopened]
 jobs:
   conflict:
     runs-on: ubuntu-latest
@@ -16,18 +21,25 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
+      # Set on a pull request's event alone: the run then checks that pull request, not every open one.
+      PR: ${{ github.event.pull_request.number }}
       BRANCH: {{BRANCH}}
       OWNER: {{OWNER}}
     steps:
-      # The pushed commit with its whole history: git needs the common ancestor to compute a merge. A pull
-      # request's commits are fetched as data and merged in memory; none of its code runs.
+      # The tip of {{BRANCH}} with its whole history: git needs the common ancestor to compute a merge. On a pull
+      # request's event too, checkout takes {{BRANCH}}, not the pull request. Its commits are fetched as data and
+      # merged in memory; none of its code runs.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Set a failed conflict status on each pull request of the factory that conflicts
         run: |
           set -euo pipefail
-          prs=$(gh api --paginate "repos/$REPO/pulls?state=open&base=$BRANCH&per_page=100" --jq '.[].number')
+          if [ -n "${PR:-}" ]; then
+            prs=$PR
+          else
+            prs=$(gh api --paginate "repos/$REPO/pulls?state=open&base=$BRANCH&per_page=100" --jq '.[].number')
+          fi
           for pr in $prs; do
             # A pull request of the factory is one whose commits carry a Claude-Session trailer.
             commits=$(gh api --paginate "repos/$REPO/pulls/$pr/commits?per_page=100" --jq '.[] | "\(.sha) \(.commit.message | test("(^|\n)Claude-Session: "))"')
@@ -42,6 +54,12 @@ jobs:
             git merge-tree --write-tree HEAD "$head" >/dev/null 2>&1 || merged=$?
             if [ "$merged" -eq 0 ]; then
               echo "#$pr: merges cleanly"
+              # A push to the pull request may have resolved a conflict its previous head carried: the new head
+              # says so. A push to $BRANCH leaves the heads that merge cleanly alone, as each one adds a status.
+              if [ -n "${PR:-}" ]; then
+                gh api -X POST "repos/$REPO/statuses/$head" -f state=success -f context=conflict \
+                  -f description="Merges cleanly with $BRANCH." --silent
+              fi
               continue
             fi
             if [ "$merged" -ne 1 ]; then
