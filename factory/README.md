@@ -43,6 +43,8 @@ A session stopped by something outside its issue comments on the issue and label
 
 A Renovate update that turns `test` red gets a `renovate-red` issue from `renovate-red.yml`, which fires the routine on it: one attempt per update, the next failure is `needs-human`. This repository runs it; it reaches `templates/` once a trial repository has run it.
 
+A `tier:human` pull request whose `test` and `review` are green waits on the owner's `human-approved` alone, and no check that turns green tells him. `owner-mention.yml`, each time the `CI`, `Code Review` or `Owner gate` workflow ends, reads every ready pull request against `dev` at its head: one labelled `tier:human`, without `human-approved` or `needs-human`, whose latest `test` and `review` are green and whose `owner-gate` has ended on that head gets one comment from `github-actions[bot]` that mentions the owner, once per head commit, whoever opened it. A comment under his own login, as the Worker and his sessions write, would not notify him. This repository runs it, like `renovate-red.yml`.
+
 The merge closes the issue through its pull request's `Closes #N`, which wakes no session: `unclaim.yml`, on the issue's close, removes `in-progress`.
 
 GitHub offers the merge queue in a public repository of an organization, and in a private one under GitHub Enterprise Cloud. Both workflows above are installed with or without it.

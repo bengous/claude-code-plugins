@@ -1,0 +1,65 @@
+name: Owner mention
+# A tier:human pull request whose checks are green waits on the owner's human-approved label alone, and no check
+# turning green tells him. This workflow mentions him once per head commit, from github-actions[bot]: a comment under
+# his own login, as the Worker and his sessions write through the Claude app, would not notify him.
+# The owner gate does not run when test or review turn green, so the end of each of the three workflows starts this
+# one. workflow_run runs this file as it is on dev and names no pull request for a pull_request_target run: each run
+# reads every ready pull request against dev at its current head.
+on:
+  workflow_run:
+    workflows: ["CI", "Code Review", "Owner gate"]
+    types: [completed]
+# One run at a time, so two checks that end together post one mention: the second run reads the first one's comment.
+concurrency:
+  group: owner-mention
+  cancel-in-progress: false
+jobs:
+  mention:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BRANCH: dev
+      OWNER: bengous
+    steps:
+      - name: Mention the owner on each pull request that waits on his label alone
+        run: |
+          set -euo pipefail
+          prs=$(gh api --paginate "repos/$REPO/pulls?state=open&base=$BRANCH&per_page=100" \
+            --jq '.[] | select(.draft == false) | "\(.number) \(.head.sha) \([.labels[].name] | join(","))"')
+          has() { tr ',' '\n' <<<"$labels" | grep -qx "$1"; }
+          while read -r pr head labels; do
+            if [ -z "${pr:-}" ]; then continue; fi
+            if ! has tier:human || has human-approved || has needs-human; then
+              echo "#$pr: labels [$labels]: not a tier:human pull request that waits for human-approved"
+              continue
+            fi
+            # The latest run of each check on the head. The owner gate must have ended on it too: until then the
+            # tier label may still be an earlier head's.
+            state() {
+              gh api "repos/$REPO/commits/$head/check-runs?check_name=$1&filter=latest&per_page=100" \
+                --jq '[.check_runs[] | select(.app.slug == "github-actions")] | max_by(.id) | if . == null then "none" else "\(.status)/\(.conclusion)" end'
+            }
+            test=$(state test)
+            review=$(state review)
+            gate=$(state owner-gate)
+            if [ "$test" != completed/success ] || [ "$review" != completed/success ] || [ "${gate%%/*}" != completed ]; then
+              echo "#$pr: test $test, review $review, owner-gate $gate: not waiting on the label alone"
+              continue
+            fi
+            marker="<!-- factory:owner-waits $head -->"
+            posted=$(gh api --paginate "repos/$REPO/issues/$pr/comments?per_page=100" \
+              --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .id" | wc -l)
+            if [ "$posted" -gt 0 ]; then
+              echo "#$pr: $OWNER was already mentioned on $head"
+              continue
+            fi
+            body=$(printf '@%s `test` and `review` are green on %s: this pull request waits on your `human-approved` label alone.\n\n%s' "$OWNER" "$head" "$marker")
+            gh api -X POST "repos/$REPO/issues/$pr/comments" --silent -f body="$body"
+            echo "#$pr: mentioned $OWNER on $head"
+          done <<<"$prs"
