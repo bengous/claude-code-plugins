@@ -1,5 +1,5 @@
 ---
-allowed-tools: Bash(gh issue view:*), Bash(gh pr diff:*), Bash(gh pr view:*), Bash(gh api repos/*/pulls/*/comments*), Bash(gh api repos/*/issues/*/comments*), Bash(gh api repos/*/issues/*/artifacts*), Bash(gh api repos/*/compare/*), Bash(gh api repos/*/pulls/*/commits*), Bash(gh api repos/*/commits/*/check-runs*), Bash(gh api repos/*/check-runs/*/annotations*), Read(./**), mcp__github_inline_comment__create_inline_comment
+allowed-tools: Bash(gh issue view:*), Bash(gh pr diff:*), Bash(gh pr view:*), Bash(gh api repos/*/pulls/*/comments*), Bash(gh api repos/*/issues/*/comments*), Bash(gh api repos/*/issues/*/artifacts*), Bash(gh api repos/*/compare/*), Bash(gh api repos/*/pulls/*/commits*), Bash(gh api repos/*/commits/*/check-runs*), Bash(gh api repos/*/check-runs/*/annotations*), Read(./**)
 description: Code review a pull request
 disable-model-invocation: false
 ---
@@ -24,7 +24,7 @@ Review every pull request, however small. Do not run the code.
 
 The last round stopped at the newer of these two commits of the pull request:
 
-- the commit your newest earlier comment was posted on, its `original_commit_id`; your comments are those whose `user.login` is `claude[bot]`;
+- the commit your newest earlier comment was posted on, its `original_commit_id`; your comments are those whose `user.login` is `github-actions[bot]`, which posts them for you in the round's review, or `claude[bot]`, which posted them before;
 - the newest commit whose `review` check succeeded, which a clean round leaves behind: `gh api repos/<owner>/<repo>/pulls/<number>/commits --paginate` lists the commits, and `gh api repos/<owner>/<repo>/commits/<sha>/check-runs` gives the checks of one.
 
 A `review` check can succeed without a round. The workflow lets three pull requests through unread, and says so in a notice that starts `Not reviewed`:
@@ -87,15 +87,16 @@ Whether a thread is resolved says nothing: the author can resolve one it decline
 
 Without `--comment`: list the findings, or say there are none, and stop.
 
-With `--comment`:
+With `--comment`, post nothing yourself: the workflow posts the round's one review, whose body recaps the round and under which each comment you return opens a thread.
 
-- No finding: post nothing. The green `review` check is the verdict, and a comment would wake the author's session for nothing.
-- Findings: post one inline comment per new finding with `mcp__github_inline_comment__create_inline_comment` and `confirmed: true`. Start it with `**Important**:` or `**Nit**:`, then state the defect, the input that shows it and the fix. Add a committable suggestion block only when it fixes the finding entirely. One comment per finding. Post nothing for an earlier finding that counts again: its thread is already there.
+- No new finding: `comments` is empty.
+- Findings: one entry of `comments` per new finding: the `path` from the repository's root, a `line` of that file's new version that the diff shows, and the `body`. Start the body with `**Important**:` or `**Nit**:`, then state the defect, the input that shows it and the fix. Add a committable suggestion block only when it fixes the finding entirely. One entry per finding. None for an earlier finding that counts again: its thread is already there.
 
 Your final structured output, which the workflow writes to the run's summary, the trace a clean round leaves:
 
 - `findings`: the number of Important findings that count in this round, the new ones and the earlier ones that count again;
-- `nits`: the number of Nits you posted in this round;
+- `nits`: the number of Nits among `comments`;
+- `comments`: the new findings, as above, an empty list without `--comment`;
 - `read`: the path from the repository's root of every file you read, in full or in part, the changed ones included;
 - `issue`: the number of the issue you judged against, or `null` when the pull request closes none;
 - `round`: `first` or `later`, as section 2 decided.
