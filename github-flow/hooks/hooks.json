@@ -1,5 +1,5 @@
 {
-  "description": "Lints a plan before it is approved, captures it, and attaches it to the pull request that lands it; refuses to close a pull request without a comment saying what became of it",
+  "description": "Lints a plan before it is approved, captures it, and attaches it to the pull request that lands it; refuses a pull request body the pr skill's check refuses, and to close a pull request without a comment saying what became of it",
   "hooks": {
     "PreToolUse": [
       {
@@ -30,6 +30,16 @@
             "type": "command",
             "if": "Bash(gh pr close *)",
             "command": "bun \"${CLAUDE_PLUGIN_ROOT}/scripts/gate-pr-close.ts\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__github__create_pull_request|mcp__github__update_pull_request",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun \"${CLAUDE_PLUGIN_ROOT}/scripts/gate-pr-body.ts\"",
             "timeout": 10
           }
         ]

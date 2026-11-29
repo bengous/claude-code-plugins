@@ -237,9 +237,6 @@ describe("main", () => {
       ".claude/commands/pr-review.md",
       ".claude/hooks/require-verify.sh",
       ".claude/hooks/cloud-tools.sh",
-      ".claude/hooks/pr-body.ts",
-      ".claude/skills/pr/SKILL.md",
-      ".claude/skills/issue/SKILL.md",
     ]) {
       expect(out.join("\n")).toContain(`wrote      ${path}`);
     }
@@ -249,20 +246,7 @@ describe("main", () => {
     );
   });
 
-  test("keeps the caps a repository tuned for the pr and issue checks, --force included", () => {
-    const caps = join(root, ".github/github-flow.json");
-    const tuned = `${JSON.stringify({ pr: { proseWords: 200 }, issue: { notThisLines: 5 } })}\n`;
-
-    expect(run("repo", ...REPO_FLAGS, "--target", root)).toBe(0);
-    writeAtomicSync(caps, tuned, { mkdir: true });
-
-    expect(run("repo", ...REPO_FLAGS, "--target", root)).toBe(0);
-    expect(run("repo", ...REPO_FLAGS, "--target", root, "--force")).toBe(0);
-    expect(readFileSync(caps, "utf8")).toBe(tuned);
-    expect(out.join("\n")).not.toContain("github-flow.json");
-  });
-
-  test("merges its hooks into an existing settings file and keeps what is there", () => {
+  test("merges its hooks and the github-flow plugin into an existing settings file and keeps what is there", () => {
     const settings = join(root, ".claude/settings.json");
 
     writeAtomicSync(settings, JSON.stringify({ permissions: { allow: ["Bash(bun test:*)"] } }), {
@@ -276,6 +260,7 @@ describe("main", () => {
 
     expect(merged).toContain('"Bash(bun test:*)"');
     expect(merged).toContain('require-verify.sh\\" stop');
+    expect(merged).toContain('"github-flow@bengous-plugins": true');
 
     expect(run("repo", ...REPO_FLAGS, "--target", root)).toBe(0);
     expect(out.join("\n")).toContain("identical  .claude/settings.json");

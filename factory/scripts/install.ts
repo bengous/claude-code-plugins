@@ -7,13 +7,13 @@ import { parseArgs } from "node:util";
 import { writeAtomicSync } from "../lib/platform/fs.ts";
 import { messageOf } from "../lib/platform/pure.ts";
 import { namedParams, type ParamName, render, type TemplateFile } from "./render.ts";
-import { mergeHooks } from "./settings.ts";
+import { mergeSettings } from "./settings.ts";
 import {
   ENVIRONMENT_FILES,
   readTemplates,
   REPO_PREFIX,
   ROUTINE_PROMPT,
-  SETTINGS_HOOKS,
+  SETTINGS_FRAGMENT,
 } from "./templates.ts";
 
 const USAGE = `Usage: install.ts environment [--target <dir>] [--force]
@@ -26,12 +26,10 @@ const USAGE = `Usage: install.ts environment [--target <dir>] [--force]
                .github/factory/environment.json and .github/factory/setup.sh, into
                the working tree of --target, this directory by default.
   repo         writes the factory's workflows, tier files, CODEOWNERS, deep-review-paths,
-               review command, hooks and the pr and issue skills with their checks into
-               the working tree of --target, leaving .github/github-flow.json, the caps of
-               those checks, as it is, and merges
-               the factory's hook entries into its .claude/settings.json, keeping what
-               the file holds. It leaves the declaration to environment: --force never
-               reaches it.
+               review command and hooks into the working tree of --target, and merges
+               the factory's hook entries and the github-flow plugin, with its
+               marketplace, into its .claude/settings.json, keeping what the file holds.
+               It leaves the declaration to environment: --force never reaches it.
   prompt       writes the routine's prompt.md into --dir, created when missing.
 
   Each takes exactly the flags shown. Each file prints wrote, identical, overwrote
@@ -114,7 +112,7 @@ export interface SettingsStep {
 }
 
 export function settingsStep(current: string | null, fragment: string): SettingsStep {
-  const merge = mergeHooks(current, fragment);
+  const merge = mergeSettings(current, fragment);
 
   if (merge.kind === "refused") {
     return { line: `refused    ${SETTINGS}: ${merge.why}`, write: null, refused: true };
@@ -285,9 +283,9 @@ export function main(argv: readonly string[]): number {
     decisions = decide(placements(rendered.files, subject), currentContent, values.force);
 
     if (settingsFile !== null) {
-      const fragment = readTemplates().find(({ path }) => path === SETTINGS_HOOKS);
+      const fragment = readTemplates().find(({ path }) => path === SETTINGS_FRAGMENT);
 
-      if (fragment === undefined) throw new Error(`the template ${SETTINGS_HOOKS} is missing`);
+      if (fragment === undefined) throw new Error(`the template ${SETTINGS_FRAGMENT} is missing`);
 
       settings = settingsStep(currentContent(settingsFile), fragment.content);
     }

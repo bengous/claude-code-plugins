@@ -26,7 +26,7 @@ const TOOLS = ".github/factory";
 /** Every program the hook starts but `mise`, so a test chooses whether the session has one. */
 const HOOK_PROGRAMS = ["bash", "sha256sum", "cut", "cat", "tail", "mkdir", "ln"] as const;
 
-/** The programs the setup script starts beside the four each test stubs. */
+/** The programs the setup script starts beside the five each test stubs. */
 const SETUP_PROGRAMS = ["mktemp", "rm", "tee"] as const;
 
 /** Records each call with its directory, fails `install` on demand, and answers `bin-paths` with the directory `installMise` fills. */
@@ -126,6 +126,7 @@ async function runSetup(text: string, env: Readonly<Record<string, string>> = {}
   );
   stub("tar", 'mkdir -p "$4/mise/bin" && : >"$4/mise/bin/mise"');
   stub("install", ': >"$4"');
+  stub("claude", 'printf \'%s\\n\' "$*" >>"$HOME/claude.calls"\nexit "${STUB_CLAUDE_EXIT:-0}"');
 
   const { exitCode } = await runScript(copy, env);
 
@@ -249,6 +250,22 @@ describe("setup.sh", () => {
     expect(exitCode).toBe(0);
     expect(fileOf(join(home, "apt.calls"))).toStartWith("update --quiet\n");
     expect(log).toContain("FAILED  apt-get install jq shellcheck");
+  });
+
+  test("installs the github-flow plugin of the released marketplace for the sessions", async () => {
+    const { exitCode } = await runSetup(SETUP_TEMPLATE);
+
+    expect(exitCode).toBe(0);
+    expect(fileOf(join(home, "claude.calls"))).toBe(
+      "plugin marketplace add bengous/claude-code-plugins#main\nplugin install github-flow@bengous-plugins\n",
+    );
+  });
+
+  test("lets the sessions start when the plugin does not install", async () => {
+    const { exitCode, log } = await runSetup(SETUP_TEMPLATE, { STUB_CLAUDE_EXIT: "1" });
+
+    expect(exitCode).toBe(0);
+    expect(log).toContain("FAILED  plugin github-flow@bengous-plugins");
   });
 
   test("installs no mise from a download whose checksum differs, and lets the sessions start", async () => {

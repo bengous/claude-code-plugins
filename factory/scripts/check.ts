@@ -11,18 +11,18 @@ import {
   parseOwners,
   staleness,
 } from "../templates/repo/.github/factory/tier.ts";
-import { declarationProblems, ENVIRONMENT, REDACTED } from "./environment.ts";
+import { declarationProblems, ENVIRONMENT, REDACTED, SETUP_SCRIPT } from "./environment.ts";
 import { isRepo } from "./render.ts";
-import { mergeHooks } from "./settings.ts";
-import { ENVIRONMENT_FILES, readTemplates, REPO_PREFIX, SETTINGS_HOOKS } from "./templates.ts";
+import { mergeSettings } from "./settings.ts";
+import { ENVIRONMENT_FILES, readTemplates, REPO_PREFIX, SETTINGS_FRAGMENT } from "./templates.ts";
 
 const USAGE = `Usage: check.ts --repo <owner/name>
 
   Reads, through gh, what the factory needs of a repository and prints one line per item:
   ok, or missing with what fixes it. The labels, the files on the default branch, what the
-  gate, the review, CODEOWNERS, the verify skill and CLAUDE.md say, the hooks of its
-  .claude/settings.json, the CI workflow trunk-red.yml names, the default branch's rulesets
-  and their bypass actors, the auto-merge and squash merge settings, whether GitHub Actions
+  gate, the review, CODEOWNERS, setup.sh, the verify skill and CLAUDE.md say, the hooks
+  and the github-flow plugin of its .claude/settings.json, the CI workflow trunk-red.yml
+  names, the default branch's rulesets and their bypass actors, the auto-merge and squash merge settings, whether GitHub Actions
   runs the workflows' actions, and the secret names. Writes nothing; reads secret names
   only, and reports an item not visible when the token cannot read it.
   Exit 0 when every item is ok, 1 when one is missing, 2 on an error.`;
@@ -114,6 +114,13 @@ export const CONTENT_RULES: readonly ContentRule[] = [
     fix: `write it as the template holds it: a network, environment_variables and .github/factory/setup.sh as setup_script; a variable whose name has a word ending in secret, token, password, credential or key keeps the value ${REDACTED}, its real value stays on claude.ai`,
   },
   {
+    path: SETUP_SCRIPT,
+    says: "installs the github-flow plugin, which a cloud session does not install from the settings",
+    holds: (text) =>
+      text.includes("claude plugin install") && text.includes("github-flow@bengous-plugins"),
+    fix: "add the template's install_plugin step to it, then load the file again in the environment's settings, under Setup script",
+  },
+  {
     path: VERIFY_HOOK,
     says: "records the tree a session starts from",
     holds: (text) => /^\s*start\)/mu.test(text),
@@ -169,7 +176,7 @@ export type Facts = {
   readonly labels: ReadonlySet<string>;
   /** Each required file the default branch holds, with its text. */
   readonly files: ReadonlyMap<string, string>;
-  readonly hooksInstalled: boolean;
+  readonly settingsInstalled: boolean;
   readonly ci: Ci;
   /** Why the owner gate runs the floor alone, as `tier.ts` decides it; `null` when the classifier judges. */
   readonly tierStale: string | null;
@@ -523,9 +530,9 @@ export function evaluate(facts: Facts): Item[] {
         : [{ name: `${path} ${says}`, ok: holds(text), fix: `${fix}, then land it on ${branch}` }];
     }),
     {
-      name: `${SETTINGS} runs the factory's hooks`,
-      ok: facts.hooksInstalled,
-      fix: `run install.ts repo, which merges the hooks into it, then land it on ${branch}`,
+      name: `${SETTINGS} runs the factory's hooks and turns on the github-flow plugin`,
+      ok: facts.settingsInstalled,
+      fix: `run install.ts repo, which merges them into it, then land it on ${branch}`,
     },
     ...ciItems(facts),
     ...REQUIRED_CHECKS.map((check) => ({
@@ -693,14 +700,14 @@ async function readFacts(repo: string): Promise<Facts> {
   );
 
   const settings = files.get(SETTINGS) ?? null;
-  const fragment = readTemplates().find(({ path }) => path === SETTINGS_HOOKS)?.content ?? "{}";
+  const fragment = readTemplates().find(({ path }) => path === SETTINGS_FRAGMENT)?.content ?? "{}";
 
   return {
     repo,
     ...repository,
     labels: new Set(lines(labels)),
     files,
-    hooksInstalled: settings !== null && mergeHooks(settings, fragment).kind === "identical",
+    settingsInstalled: settings !== null && mergeSettings(settings, fragment).kind === "identical",
     ci: await ciOf(repo, branch, files.get(TRUNK_RED) ?? null),
     tierStale: tierStalenessOf(files.get(TIER_CASES) ?? null, files.get(TIER_PROMPT) ?? null),
     workflowToken: token.kind === "ok" ? token.stdout.trim() : null,

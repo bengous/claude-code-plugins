@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { mergeHooks } from "./settings.ts";
-import { SETTINGS_HOOKS, TEMPLATES_DIR } from "./templates.ts";
+import { mergeSettings } from "./settings.ts";
+import { SETTINGS_FRAGMENT, TEMPLATES_DIR } from "./templates.ts";
 
-const FRAGMENT = readFileSync(join(TEMPLATES_DIR, SETTINGS_HOOKS), "utf8");
+const FRAGMENT = readFileSync(join(TEMPLATES_DIR, SETTINGS_FRAGMENT), "utf8");
 
 const START = 'bash "$CLAUDE_PROJECT_DIR/.claude/hooks/require-verify.sh" start';
 
@@ -15,7 +15,15 @@ const RECORD = 'bash "$CLAUDE_PROJECT_DIR/.claude/hooks/require-verify.sh" recor
 
 const STOP = 'bash "$CLAUDE_PROJECT_DIR/.claude/hooks/require-verify.sh" stop';
 
+const PLUGIN = "github-flow@bengous-plugins";
+
+const MARKETPLACE = {
+  source: { source: "github", repo: "bengous/claude-code-plugins", ref: "main" },
+};
+
 interface Settings {
+  readonly enabledPlugins?: Readonly<Record<string, boolean>>;
+  readonly extraKnownMarketplaces?: Readonly<Record<string, typeof MARKETPLACE>>;
   readonly permissions?: { readonly allow: readonly string[] };
   readonly hooks: Readonly<
     Record<
@@ -33,7 +41,7 @@ interface Settings {
 }
 
 function merged(current: string | null): Settings {
-  const result = mergeHooks(current, FRAGMENT);
+  const result = mergeSettings(current, FRAGMENT);
 
   if (result.kind !== "merged") throw new Error(`not merged: ${JSON.stringify(result)}`);
 
@@ -41,7 +49,7 @@ function merged(current: string | null): Settings {
   return JSON.parse(result.text) as Settings;
 }
 
-describe("mergeHooks", () => {
+describe("mergeSettings", () => {
   test("a repository without settings gets the factory's hooks", () => {
     const settings = merged(null);
 
@@ -90,12 +98,42 @@ describe("mergeHooks", () => {
     expect(settings.hooks["Stop"]).toHaveLength(1);
   });
 
-  test("a second merge changes nothing", () => {
-    const first = mergeHooks(null, FRAGMENT);
+  test("a repository without settings gets the github-flow plugin, from the marketplace's main branch", () => {
+    const settings = merged(null);
+
+    expect(settings.enabledPlugins).toEqual({ [PLUGIN]: true });
+    expect(settings.extraKnownMarketplaces).toEqual({ "bengous-plugins": MARKETPLACE });
+  });
+
+  test("keeps the plugins and marketplaces the file names, a plugin it turned off included", () => {
+    const current = JSON.stringify({
+      enabledPlugins: { [PLUGIN]: false, "other@shop": true },
+      extraKnownMarketplaces: { shop: { source: { source: "github", repo: "o/shop" } } },
+    });
+
+    const settings = merged(current);
+
+    expect(settings.enabledPlugins).toEqual({ [PLUGIN]: false, "other@shop": true });
+    expect(Object.keys(settings.extraKnownMarketplaces ?? {})).toEqual(["shop", "bengous-plugins"]);
+  });
+
+  test("a file that has the hooks but not the plugin gets the plugin", () => {
+    const first = mergeSettings(null, FRAGMENT);
 
     if (first.kind !== "merged") throw new Error("not merged");
 
-    expect(mergeHooks(first.text, FRAGMENT)).toEqual({ kind: "identical" });
+    // SAFETY: the merge of no file writes the fragment's own keys, which the test below reads.
+    const { enabledPlugins: _, ...withoutPlugin } = JSON.parse(first.text) as Settings;
+
+    expect(merged(JSON.stringify(withoutPlugin)).enabledPlugins).toEqual({ [PLUGIN]: true });
+  });
+
+  test("a second merge changes nothing", () => {
+    const first = mergeSettings(null, FRAGMENT);
+
+    if (first.kind !== "merged") throw new Error("not merged");
+
+    expect(mergeSettings(first.text, FRAGMENT)).toEqual({ kind: "identical" });
   });
 
   test("adds only the hook that is missing", () => {
@@ -114,8 +152,9 @@ describe("mergeHooks", () => {
     ["[]", ".claude/settings.json is not a JSON object"],
     ['{"hooks": []}', ".claude/settings.json: hooks is not an object"],
     ['{"hooks": {"Stop": {}}}', ".claude/settings.json: hooks.Stop is not a list"],
+    ['{"enabledPlugins": []}', ".claude/settings.json: enabledPlugins is not an object"],
   ])("refuses a file it cannot read, and rewrites nothing: %p", (current, why) => {
-    const result = mergeHooks(current, FRAGMENT);
+    const result = mergeSettings(current, FRAGMENT);
 
     expect(result.kind).toBe("refused");
     expect(JSON.stringify(result)).toContain(why);

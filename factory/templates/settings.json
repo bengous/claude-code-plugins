@@ -1,4 +1,16 @@
 {
+  "extraKnownMarketplaces": {
+    "bengous-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "bengous/claude-code-plugins",
+        "ref": "main"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "github-flow@bengous-plugins": true
+  },
   "hooks": {
     "SessionStart": [
       {
@@ -15,18 +27,6 @@
             "type": "command",
             "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/cloud-tools.sh\"",
             "timeout": 120
-          }
-        ]
-      }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": "mcp__github__create_pull_request|mcp__github__update_pull_request",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bun \"$CLAUDE_PROJECT_DIR/.claude/hooks/pr-body.ts\"",
-            "timeout": 30
           }
         ]
       }

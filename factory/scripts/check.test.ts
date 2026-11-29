@@ -64,7 +64,7 @@ const COMPLETE: Facts = {
   allowSquashMerge: true,
   labels: new Set([...LABELS.map(({ name }) => name), "bug"]),
   files: FILES,
-  hooksInstalled: true,
+  settingsInstalled: true,
   ci: CI,
   tierStale: null,
   workflowToken: "read",
@@ -144,22 +144,6 @@ describe("evaluate", () => {
     );
   });
 
-  test("names the pr and issue skills the default branch lacks, with the install as their fix", () => {
-    const files = new Map(
-      [...FILES].filter(([path]) => !/^\.claude\/skills\/(?:pr|issue)\//u.test(path)),
-    );
-
-    const lines = format(evaluate({ ...COMPLETE, files }));
-
-    for (const path of [".claude/skills/pr/SKILL.md", ".claude/skills/issue/SKILL.md"]) {
-      expect(lines).toContain(
-        `missing  ${path} on main: run install.ts repo, then land it on main`,
-      );
-    }
-
-    expect(lines).not.toContain("missing  .claude/skills/verify/SKILL.md");
-  });
-
   test("sends a missing declaration file to install.ts environment, the one subject that writes it", () => {
     const files = new Map([...FILES].filter(([path]) => !path.startsWith(".github/factory/")));
     const lines = format(evaluate({ ...COMPLETE, files }));
@@ -188,8 +172,8 @@ describe("evaluate", () => {
   });
 
   test("a settings file without the factory's hooks is missing them", () => {
-    expect(missing({ ...COMPLETE, hooksInstalled: false })).toEqual([
-      ".claude/settings.json runs the factory's hooks",
+    expect(missing({ ...COMPLETE, settingsInstalled: false })).toEqual([
+      ".claude/settings.json runs the factory's hooks and turns on the github-flow plugin",
     ]);
   });
 
@@ -341,6 +325,15 @@ describe("what the required files say", () => {
     expect(format(evaluate(older))).toContain(
       "remove it and run install.ts repo, which writes the template's",
     );
+  });
+
+  test("a setup script that installs no github-flow plugin is missing, with the step to add", () => {
+    const bare = withFile(".github/factory/setup.sh", "#!/usr/bin/env bash\nexit 0\n");
+
+    expect(missing(bare)).toEqual([
+      ".github/factory/setup.sh installs the github-flow plugin, which a cloud session does not install from the settings",
+    ]);
+    expect(format(evaluate(bare))).toContain("add the template's install_plugin step to it");
   });
 
   test("the templates and the CLAUDE.md sections pass, each with its own ok line", () => {

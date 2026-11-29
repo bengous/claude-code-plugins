@@ -1,6 +1,6 @@
-/* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-unsafe-dictionary-type, anti-slop/no-unknown-parameters -- this module IS the boundary parser of a repository's `.claude/settings.json`: a file the factory did not write, read as far as its hooks and kept as it is beyond them. */
+/* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-unsafe-dictionary-type, anti-slop/no-unknown-parameters -- this module IS the boundary parser of a repository's `.claude/settings.json`: a file the factory did not write, read as far as its hooks and plugins and kept as it is beyond them. */
 
-/** What merging the factory's hook entries into a settings file gives. */
+/** What merging the factory's settings into a repository's settings file gives. */
 export type SettingsMerge =
   | { readonly kind: "merged"; readonly text: string }
   | { readonly kind: "identical" }
@@ -34,22 +34,45 @@ function parseObject(text: string, name: string): Json | string {
   return isRecord(parsed) ? parsed : `${name} is not a JSON object`;
 }
 
+/** The settings the fragment adds entry by entry, each under its name, keeping the value a repository gave one. */
+const NAMED = ["extraKnownMarketplaces", "enabledPlugins"] as const;
+
 /**
  * `current` with each hook group of `fragment` added under its event, unless a group there already runs the same
- * command. Everything else `current` holds stays as it is; a file whose hooks do not read is refused, never rewritten.
+ * command, and each marketplace and plugin of `fragment` added unless `current` names it. Everything else `current`
+ * holds stays as it is; a file whose hooks or plugins do not read is refused, never rewritten.
  */
-export function mergeHooks(current: string | null, fragment: string): SettingsMerge {
-  const wanted = parseObject(fragment, "the factory's hook entries");
+export function mergeSettings(current: string | null, fragment: string): SettingsMerge {
+  const wanted = parseObject(fragment, "the factory's settings");
 
   if (typeof wanted === "string" || !isRecord(wanted["hooks"])) {
-    throw new Error(
-      typeof wanted === "string" ? wanted : "the factory's hook entries hold no hooks",
-    );
+    throw new Error(typeof wanted === "string" ? wanted : "the factory's settings hold no hooks");
   }
 
   const settings = current === null ? {} : parseObject(current, ".claude/settings.json");
 
   if (typeof settings === "string") return { kind: "refused", why: settings };
+
+  const merged = { ...settings };
+  let added = false;
+
+  for (const key of NAMED) {
+    const entries = wanted[key];
+    const present = settings[key] ?? {};
+
+    if (!isRecord(present)) {
+      return { kind: "refused", why: `.claude/settings.json: ${key} is not an object` };
+    }
+
+    const missing = isRecord(entries)
+      ? Object.entries(entries).filter(([name]) => !Object.hasOwn(present, name))
+      : [];
+
+    if (missing.length > 0) {
+      merged[key] = { ...present, ...Object.fromEntries(missing) };
+      added = true;
+    }
+  }
 
   const existing = settings["hooks"] ?? {};
 
@@ -58,7 +81,6 @@ export function mergeHooks(current: string | null, fragment: string): SettingsMe
   }
 
   const hooks = { ...existing };
-  let added = false;
 
   for (const [event, groups] of Object.entries(wanted["hooks"])) {
     const present = hooks[event] ?? [];
@@ -73,11 +95,12 @@ export function mergeHooks(current: string | null, fragment: string): SettingsMe
 
     if (missing.length > 0) {
       hooks[event] = [...there, ...missing];
+      merged["hooks"] = hooks;
       added = true;
     }
   }
 
   return added
-    ? { kind: "merged", text: `${JSON.stringify({ ...settings, hooks }, null, 2)}\n` }
+    ? { kind: "merged", text: `${JSON.stringify(merged, null, 2)}\n` }
     : { kind: "identical" };
 }
