@@ -39,7 +39,7 @@ At the third failed round the factory comments on the pull request: fixing findi
 
 ## Stop
 
-Read a pull request's labels before any change to it. One labelled `needs-human` is stopped: `review` or `test` failed on four of its commits, the fourth after the new approach the third asked for, it conflicted with `dev` a third time, or its branch was force-pushed. Make no change, push nothing and reply to nothing until the label is gone.
+Read a pull request's labels before any change to it, and again just before each push: a label can land while you work. One labelled `needs-human` is stopped: `review` or `test` failed on four of its commits, the fourth after the new approach the third asked for, it conflicted with `dev` a third time, or its branch was force-pushed. Make no change, push nothing and reply to nothing until the label is gone.
 
 Never force-push a pull request's branch, and never rebase it: the failed rounds and the conflicts are counted on its commits, so a force-push stops the pull request. Bring `dev` in with a merge.
 
@@ -56,3 +56,7 @@ The `owner-gate` check gives every pull request a tier from its change. `tier:lo
 A pull request against another base than `dev` stays red on `owner-gate` and `review`; after its base is changed to `dev`, a push runs them again.
 
 A red `owner-gate` is the owner's to clear: push nothing for it, and never add `human-approved` yourself. A push removes that label, so push to an approved pull request only to fix a red check.
+
+## Waiting
+
+A check that turns green wakes no one. So a session the owner talks to, on his machine or in a conversation, keeps each pull request it opened in sight while it waits on its checks or its review: it subscribes to its activity, or looks every five minutes, until it merges or waits on the owner alone. Then it tells him at once, in that conversation: that it merged, or the one thing he has to do, such as adding `human-approved` or answering a `needs-human`. He never has to come back and ask. The session a `ready` issue started sends him nothing: its routine prompt says so.
