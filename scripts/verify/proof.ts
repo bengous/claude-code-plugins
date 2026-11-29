@@ -11,11 +11,12 @@
  *       Each hunk of a test file the base had that removes or changes a line since the merge-base, for the pull
  *       request to name each assertion among them; every test file when none is named. Exit 0.
  *
- * The base is `origin/dev` unless `--base` names another ref. A path the base does not have yet, a helper or a
- * fixture the new test reads, is copied with the test. Exit 2 on a usage error or a git command that failed.
+ * The base is `origin/dev` unless `--base` names another ref. A path the base does not have yet, a helper, a
+ * fixture the new test reads or a directory of them, is copied with the test, and the root's and each top directory's
+ * `node_modules` is linked into the base. Exit 2 on a usage error or a git command that failed.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -133,6 +134,27 @@ export function verdictOf(base: TestRun, change: TestRun): Verdict {
   return { ok: true, line: "red on the base, green on the change" };
 }
 
+/** The files a path names: itself, or each file git does not ignore under a directory. */
+async function filesOf(root: string, paths: readonly string[]): Promise<string[]> {
+  const files: string[] = [];
+
+  for (const path of paths) {
+    if (!statSync(join(root, path)).isDirectory()) {
+      files.push(path);
+      continue;
+    }
+
+    const listed = await gitRead(
+      ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", path],
+      { cwd: root, raw: true },
+    );
+
+    files.push(...listed.split("\0").filter((file) => file !== "" && existsSync(join(root, file))));
+  }
+
+  return [...new Set(files)];
+}
+
 async function redGreen(root: string, sha: string, args: Args): Promise<number> {
   const missing = args.paths.filter((path) => !existsSync(join(root, path)));
 
@@ -142,24 +164,27 @@ async function redGreen(root: string, sha: string, args: Args): Promise<number> 
     return 2;
   }
 
-  const tests = args.paths.filter((path) => TEST_FILE.test(path)).map((path) => `./${path}`);
+  const files = await filesOf(root, args.paths);
+  const tests = files.filter((path) => TEST_FILE.test(path)).map((path) => `./${path}`);
   const dir = await snapshotAt(root, sha);
 
   try {
-    const owners = new Set(["", ...args.paths.map((path) => path.split("/")[0] ?? "")]);
+    // The copy first: it makes the directories, a new plugin's among them, that a link below goes in.
+    for (const path of files) {
+      const bytes = await Bun.file(join(root, path)).bytes();
+
+      writeAtomicSync(join(dir, path), bytes, { mkdir: true });
+    }
+
+    const owners = new Set(["", ...files.map((path) => path.split("/")[0] ?? "")]);
 
     for (const owner of owners) {
       const modules = join(root, owner, "node_modules");
 
       if (existsSync(modules) && !existsSync(join(dir, owner, "node_modules"))) {
+        mkdirSync(join(dir, owner), { recursive: true });
         await symlink(modules, join(dir, owner, "node_modules"), "dir");
       }
-    }
-
-    for (const path of args.paths) {
-      const bytes = await Bun.file(join(root, path)).bytes();
-
-      writeAtomicSync(join(dir, path), bytes, { mkdir: true });
     }
 
     const command = [
@@ -285,6 +310,8 @@ async function assertions(root: string, sha: string, args: Args): Promise<number
       "-U0",
       "--no-ext-diff",
       "--no-color",
+      "--src-prefix=a/",
+      "--dst-prefix=b/",
       "--find-renames",
       "--diff-filter=a",
       sha,
