@@ -37,7 +37,7 @@ Closes #N.
 
 `skills/pr/references/bodies/` holds a worked body for a fix, a feature, a UI change and a change across modules.
 
-The body repeats no check: the pull request shows what CI ran. `skills/pr/scripts/check-pr.ts` holds the structure of that shape as a contract, and the skill runs it on the body before it publishes; what the prose says is the review's to judge. It imports only `node:` modules, so `skills/pr/` copied whole into another repository runs it there.
+The body repeats no CI check, which the pull request shows; its **Proof** shows each run of the change, the command and what it returned: a new test red on the base and green on the branch, a parser run on generated inputs, each assertion an edited test changed. `skills/pr/scripts/check-pr.ts` holds the structure of that shape as a contract, and the skill runs it on the body before it publishes; what the prose says is the review's to judge. It imports only `node:` modules, so `skills/pr/` copied whole into another repository runs it there.
 
 ```bash
 bun skills/pr/scripts/check-pr.ts <body.md>...   # or - to read the body from stdin

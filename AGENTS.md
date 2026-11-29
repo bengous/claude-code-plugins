@@ -58,7 +58,7 @@ bun run --cwd vellum e2e                               # vellum's browser suite;
 
 ## Non-Obvious Directories
 
-- `scripts/` - the repo's own tooling, one directory per concern (`gates/`, `releasing/`, `ci/`, `headless/`, `leads/`, `sessions/`, `reports/`), `lib/` for the helpers that belong to none. `release.ts` stays at the root.
+- `scripts/` - the repo's own tooling, one directory per concern (`gates/`, `releasing/`, `ci/`, `headless/`, `leads/`, `sessions/`, `reports/`, `verify/`), `lib/` for the helpers that belong to none. `release.ts` stays at the root.
 - `.github/factory/` - this repository's tier rules and their cases, which `owner-gate.yml` runs from `dev`; the other files the factory installed (`.github/workflows/`, `.github/CODEOWNERS`, `.claude/commands/pr-review.md`) come from `factory/templates/`, adapted here.
 - `archive/` - retired plugins, not in the marketplace.
 - `tools/oxlint/anti-slop/` - vendored lint plugin. Do not edit; re-run the upstream installer (see its README).

@@ -104,7 +104,7 @@ describe("require-verify.sh stop", () => {
     expect(stopped.code).toBe(2);
     expect(stopped.stderr).toContain(SENT_BACK);
     expect(stopped.stderr).toContain(
-      "Run the verify skill again, then report in the session the command it ran and its result.",
+      "Run the verify skill again, then report in the session the command it ran and its result, and show its proof in the pull request.",
     );
   });
 
