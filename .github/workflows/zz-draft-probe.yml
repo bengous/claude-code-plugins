@@ -1,0 +1,46 @@
+name: Draft probe (temporary, never merged)
+on:
+  pull_request:
+    types: [opened, synchronize]
+# Each job flips the pull request ready then back to draft with the Actions token, under a different permission set,
+# and logs what GitHub answers. Jobs run one after the other so they do not race on the same pull request.
+jobs:
+  read-contents:
+    if: github.head_ref == 'claude/project-thread-tofn3b'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env: { GH_TOKEN: "${{ github.token }}", PR: "${{ github.event.pull_request.number }}", REPO: "${{ github.repository }}" }
+    steps:
+      - run: |
+          echo "draft before: $(gh pr view $PR --repo $REPO --json isDraft --jq .isDraft)"
+          gh pr ready $PR --repo $REPO && echo "RESULT ready: OK" || echo "RESULT ready: FAILED"
+          gh pr ready $PR --repo $REPO --undo && echo "RESULT undo: OK" || echo "RESULT undo: FAILED"
+          echo "draft after: $(gh pr view $PR --repo $REPO --json isDraft --jq .isDraft)"
+  write-contents:
+    needs: read-contents
+    if: always() && github.head_ref == 'claude/project-thread-tofn3b'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env: { GH_TOKEN: "${{ github.token }}", PR: "${{ github.event.pull_request.number }}", REPO: "${{ github.repository }}" }
+    steps:
+      - run: |
+          echo "draft before: $(gh pr view $PR --repo $REPO --json isDraft --jq .isDraft)"
+          gh pr ready $PR --repo $REPO && echo "RESULT ready: OK" || echo "RESULT ready: FAILED"
+          gh pr ready $PR --repo $REPO --undo && echo "RESULT undo: OK" || echo "RESULT undo: FAILED"
+          echo "draft after: $(gh pr view $PR --repo $REPO --json isDraft --jq .isDraft)"
+  write-all:
+    needs: write-contents
+    if: always() && github.head_ref == 'claude/project-thread-tofn3b'
+    runs-on: ubuntu-latest
+    permissions: write-all
+    env: { GH_TOKEN: "${{ github.token }}", PR: "${{ github.event.pull_request.number }}", REPO: "${{ github.repository }}" }
+    steps:
+      - run: |
+          echo "draft before: $(gh pr view $PR --repo $REPO --json isDraft --jq .isDraft)"
+          gh pr ready $PR --repo $REPO && echo "RESULT ready: OK" || echo "RESULT ready: FAILED"
+          gh pr ready $PR --repo $REPO --undo && echo "RESULT undo: OK" || echo "RESULT undo: FAILED"
+          echo "draft after: $(gh pr view $PR --repo $REPO --json isDraft --jq .isDraft)"
