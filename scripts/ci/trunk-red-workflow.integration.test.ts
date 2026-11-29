@@ -40,6 +40,8 @@ interface Fixtures {
   /** The newest completed CI run, as the runs endpoint answers. */
   readonly newest: Run;
   readonly open?: readonly Issue[];
+  /** The open issues labelled blocked-by-trunk, as the issues endpoint answers that label. */
+  readonly waiting?: readonly Issue[];
   readonly closed?: readonly Issue[];
 }
 
@@ -91,6 +93,7 @@ async function runStep(
   const runs = data("runs", { workflow_runs: [fixtures.newest] });
   const open = data("open", fixtures.open ?? []);
   const closed = data("closed", fixtures.closed ?? []);
+  const waiting = data("waiting", fixtures.waiting ?? []);
   const created = data("created", { number: 9 });
   writeFileSync(
     join(bin, "gh"),
@@ -102,6 +105,7 @@ filter=.
 while [ $# -gt 0 ]; do [ "$1" = --jq ] && filter=$2; shift; done
 case "$line" in
   *"status=completed"*) file=${runs} ;;
+  *"labels=blocked-by-trunk"*) file=${waiting} ;;
   *"state=open"*) file=${open} ;;
   *"state=closed"*) file=${closed} ;;
   *"status=success"*) echo '{"workflow_runs":[]}' > ${bin}/none.json; file=${bin}/none.json ;;
@@ -194,4 +198,55 @@ test("an issue a green run closed is no repair: the next red run opens a ready i
     "labels[]=ready",
   );
   expect(calls).toContain("curl");
+});
+
+function owners(number: number, labels: readonly string[]): Issue {
+  return { ...issue(number, labels), user: { login: "owner" } };
+}
+
+test("a green newest run puts an issue blocked by the red trunk back to work, once", async () => {
+  const { code, calls } = await runStep({
+    newest: GREEN,
+    waiting: [owners(7, ["blocked", "blocked-by-trunk"])],
+  });
+
+  expect(code).toBe(0);
+  const seven = calls.filter((call) => call.includes("repos/o/r/issues/7") || call === "curl");
+  expect(seven).toEqual([
+    "gh api -X POST repos/o/r/issues/7/labels -f labels[]=ready --silent",
+    "gh api -X POST repos/o/r/issues/7/comments --silent -f body=The CI workflow is green on dev at abcdef1: https://ci/11. This issue goes back to work.",
+    "curl",
+    "gh api -X DELETE repos/o/r/issues/7/labels/blocked-by-trunk --silent",
+    "gh api -X DELETE repos/o/r/issues/7/labels/blocked --silent",
+  ]);
+});
+
+test("a green newest run leaves an issue blocked for another reason blocked", async () => {
+  const { code, calls } = await runStep({
+    newest: GREEN,
+    // The endpoint filters by label; the step reads the label again.
+    waiting: [owners(8, ["blocked"])],
+  });
+
+  expect(code).toBe(0);
+  expect(calls.filter((call) => call.includes("repos/o/r/issues/8"))).toEqual([]);
+  expect(calls).not.toContain("curl");
+});
+
+test("a green newest run with no issue blocked by the trunk fires nothing", async () => {
+  const { code, calls } = await runStep({ newest: GREEN });
+
+  expect(code).toBe(0);
+  expect(calls).not.toContain("curl");
+  expect(calls.filter((call) => call.includes("-X "))).toEqual([]);
+});
+
+test("a red newest run restarts no issue blocked by the trunk", async () => {
+  const { calls } = await runStep({
+    newest: { ...GREEN, conclusion: "failure" },
+    open: [issue(3, ["trunk-red", "in-progress"])],
+    waiting: [owners(7, ["blocked", "blocked-by-trunk"])],
+  });
+
+  expect(calls.filter((call) => call.includes("repos/o/r/issues/7"))).toEqual([]);
 });

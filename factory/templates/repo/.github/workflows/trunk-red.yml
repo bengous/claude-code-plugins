@@ -1,7 +1,7 @@
 name: Trunk red
 # When the CI of {{BRANCH}} fails, this workflow opens the one issue the owner did not write and fires the routine
 # on it: a Worker repairs {{BRANCH}} through a pull request, like any issue. Two repairs in a row that leave it red
-# stop the factory.
+# stop the factory. A green run puts back to work each issue a Worker labelled blocked-by-trunk.
 on:
   workflow_run:
     workflows: ["{{CI}}"]
@@ -57,6 +57,21 @@ jobs:
                   -f body="The $CI workflow is green on $BRANCH at ${sha:0:7}: $url. No repair is needed, and this issue closes as not planned."
                 gh api -X PATCH "repos/$REPO/issues/$issue" -f state=closed -f state_reason=not_planned --silent
                 echo "Closed #$issue: $BRANCH is green."
+              done
+              # An issue its Worker blocked on the red trunk goes back to work: ready, then the routine, then the
+              # block's labels come off, so a fire that fails leaves it for the next green run. Labels this token
+              # adds start no workflow, so the routine is fired here, as for a repair issue. Once its labels are
+              # off, a later green run passes it by.
+              waiting=$(gh api "repos/$REPO/issues?state=open&labels=blocked-by-trunk&per_page=100" \
+                --jq '.[] | select(.pull_request == null and ([.labels[].name] | index("blocked-by-trunk") != null)) | .number')
+              for issue in $waiting; do
+                gh api -X POST "repos/$REPO/issues/$issue/labels" -f "labels[]=ready" --silent
+                gh api -X POST "repos/$REPO/issues/$issue/comments" --silent \
+                  -f body="The $CI workflow is green on $BRANCH at ${sha:0:7}: $url. This issue goes back to work."
+                fire "$issue"
+                gh api -X DELETE "repos/$REPO/issues/$issue/labels/blocked-by-trunk" --silent
+                gh api -X DELETE "repos/$REPO/issues/$issue/labels/blocked" --silent || true
+                echo "Restarted #$issue: $BRANCH is green."
               done
             fi
             exit 0

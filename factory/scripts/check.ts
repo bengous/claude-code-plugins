@@ -31,6 +31,10 @@ export const LABELS: readonly { readonly name: string; readonly description: str
   { name: "ready", description: "The owner hands this issue to the factory" },
   { name: "in-progress", description: "A factory session works on this issue" },
   { name: "blocked", description: "Stopped by something outside the issue" },
+  {
+    name: "blocked-by-trunk",
+    description: "Blocked by the red default branch: restarts once it is green",
+  },
   { name: "needs-human", description: "A bound was reached: the factory stopped" },
   { name: "trunk-red", description: "The repair issue of a red default branch" },
   { name: "tier:low", description: "The head commit lands once its checks are green" },
