@@ -113,6 +113,7 @@ describe("evaluate", () => {
       "label ready",
       "label in-progress",
       "label blocked",
+      "label blocked-by-trunk",
       "label needs-human",
       "label trunk-red",
       "label tier:low",

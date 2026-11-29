@@ -37,9 +37,9 @@ Two cases have no event of their own on a pull request, and each has a workflow:
 | Case | Workflow | What it does |
 |------|----------|--------------|
 | A pull request conflicts with the default branch | `conflict.yml`, on each push to it, and when a pull request against it opens or is pushed | Sets a failed `conflict` status on the head commit, which auto-fix delivers to the session; on a pull request's own event, a head that merges cleanly gets a green one. A third conflict, or a conflict after a force-push, labels the pull request `needs-human` |
-| The default branch's CI turns red | `trunk-red.yml`, when the CI workflow completes | Opens a `trunk-red` issue and fires the routine on it. After two repairs that leave it red, the issue is `needs-human` and no Worker starts. A green run closes, as not planned, an open one no Worker claimed |
+| The default branch's CI turns red | `trunk-red.yml`, when the CI workflow completes | Opens a `trunk-red` issue and fires the routine on it. After two repairs that leave it red, the issue is `needs-human` and no Worker starts. A green run closes, as not planned, an open one no Worker claimed, and puts back to work each issue labelled `blocked-by-trunk` that the owner once labelled `ready` without an app, or that is its own repair issue: it labels it `ready`, fires the routine on it and takes `blocked` and `blocked-by-trunk` off, so the next green run passes it by |
 
-A session stopped by something outside its issue comments on the issue and labels it `blocked`; the owner labels it `ready` again once the way is clear.
+A session stopped by something outside its issue comments on the issue and labels it `blocked`; the owner labels it `ready` again once the way is clear. A session stopped by a test that fails on the red default branch itself adds `blocked-by-trunk`, and `trunk-red.yml` restarts it once that branch is green: the restarted Worker merges the branch into its open pull request, whose checks run again, and a `tier:human` one still waits for the owner's `human-approved`.
 
 A Renovate update that turns `test` red gets a `renovate-red` issue from `renovate-red.yml`, which fires the routine on it: one attempt per update, the next failure is `needs-human`. This repository runs it; it reaches `templates/` once a trial repository has run it.
 
@@ -68,9 +68,10 @@ Each repository has its own environment on claude.ai, which keeps its own copy o
 
 | Label | On | Set by | Meaning |
 |-------|----|--------|---------|
-| `ready` | issue | the owner, without an app; `trunk-red.yml` and `renovate-red.yml` on their own issues | Start a Worker on it |
+| `ready` | issue | the owner, without an app; `trunk-red.yml` and `renovate-red.yml` on their own issues; `trunk-red.yml` on an issue blocked by the trunk | Start a Worker on it |
 | `in-progress` | issue | the Worker; removed by `unclaim.yml` when the issue closes | Claimed |
-| `blocked` | issue | the Worker | Something outside the issue stops it |
+| `blocked` | issue | the Worker; removed by `trunk-red.yml` beside `blocked-by-trunk` | Something outside the issue stops it |
+| `blocked-by-trunk` | issue | the Worker; removed by `trunk-red.yml` | The block is the red default branch: the next green run restarts the issue |
 | `needs-human` | issue and pull request | the round cap, the conflict bound, the trunk bound, the Renovate bound | A bound was reached: the factory stopped |
 | `trunk-red` | issue | `trunk-red.yml` | The repair issue of a red default branch |
 | `renovate-red` | issue | `renovate-red.yml` | The repair issue of a Renovate update that turned `test` red |
