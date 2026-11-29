@@ -33,7 +33,7 @@ The `review` check fails while the review has findings, and only the next review
 
 ## Stop
 
-Read a pull request's labels before any change to it. One labelled `needs-human` is stopped: `review` or `test` failed on three of its commits, it conflicted with `dev` a third time, or its branch was force-pushed. Make no change, push nothing and reply to nothing until the label is gone.
+Read a pull request's labels before any change to it, and again just before each push: a label can land while you work. One labelled `needs-human` is stopped: `review` or `test` failed on three of its commits, it conflicted with `dev` a third time, or its branch was force-pushed. Make no change, push nothing and reply to nothing until the label is gone.
 
 Never force-push a pull request's branch, and never rebase it: the failed rounds and the conflicts are counted on its commits, so a force-push stops the pull request. Bring `dev` in with a merge.
 
@@ -50,3 +50,7 @@ The `owner-gate` check gives every pull request a tier from its change. `tier:lo
 A pull request against another base than `dev` stays red on `owner-gate` and `review`; after its base is changed to `dev`, a push runs them again.
 
 A red `owner-gate` is the owner's to clear: push nothing for it, and never add `human-approved` yourself. A push removes that label, so push to an approved pull request only to fix a red check.
+
+## Waiting
+
+A check that turns green wakes no one, so a pull request waiting on its checks or its review is still yours. Subscribe to its activity, or schedule a look every five minutes, until it merges or waits on the owner alone. Tell the owner at once, in the conversation he follows: that it merged, or the one thing he has to do, such as adding `human-approved` or answering a `needs-human`. He never has to come back and ask.
