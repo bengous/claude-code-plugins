@@ -84,7 +84,12 @@ interface Fixture {
 
 /** What the fake `gh` answers on an endpoint: the open pull requests, the commits of #7 or the
  * statuses of a commit. */
-type Answer = readonly { readonly number: number }[] | readonly Commit[] | readonly Status[];
+type Answer =
+  | readonly { readonly number: number }[]
+  | readonly Commit[]
+  | readonly Status[]
+  | { readonly draft: boolean }
+  | { readonly workflow_runs: readonly { readonly id: number; readonly status: string }[] };
 
 interface Status {
   readonly context: string;
@@ -101,6 +106,8 @@ interface Event {
   /** Each earlier commit of #7, by its sha, with the description of the failed conflict status it
    * carries. */
   readonly earlier?: Readonly<Record<string, string>>;
+  /** Whether #7 is a draft: true unless said, the worker's turn. */
+  readonly draft?: boolean;
 }
 
 const CONFLICTS = "Conflicts with dev: merge dev into this branch and resolve.";
@@ -175,6 +182,15 @@ async function runStep(
     )
     .join("\n");
 
+  const pull = data("pull", { draft: event.draft ?? true });
+
+  const runs = data("runs", {
+    workflow_runs: [
+      { id: 41, status: "in_progress" },
+      { id: 42, status: "completed" },
+    ],
+  });
+
   const empty = data("empty", []);
 
   writeFileSync(
@@ -189,6 +205,8 @@ case "$line" in
   *"-X POST"*) exit 0 ;;
   *"/pulls/7/commits"*) file=${commits} ;;
   *"/pulls?state=open"*) file=${pulls} ;;
+  *"/pulls/7 "*) file=${pull} ;;
+  *"/workflows/review.yml/runs"*) file=${runs} ;;
 ${statuses}
   *) file=${empty} ;;
 esac
@@ -334,4 +352,22 @@ test("a push that conflicts over a head with no failed status is a new conflict,
   expect(calls).toContainEqual(
     `gh api -X POST repos/o/r/statuses/${head} -f state=failure -f context=conflict -f description=${CONFLICTS} --silent`,
   );
+});
+
+test("a ready pull request that conflicts turns back into a draft, and its running review is cancelled", async () => {
+  const { work, head } = repo(true);
+  const { code, calls } = await runStep(work, head, { pr: "7", draft: false });
+
+  expect(code).toBe(0);
+  expect(calls).toContainEqual("gh pr ready 7 --repo o/r --undo");
+  expect(calls).toContainEqual("gh api -X POST repos/o/r/actions/runs/41/cancel --silent");
+  expect(calls.filter((call) => call.includes("/runs/42/cancel"))).toEqual([]);
+});
+
+test("a draft that conflicts stays a draft, and no review is cancelled", async () => {
+  const { work, head } = repo(true);
+  const { code, calls } = await runStep(work, head, { pr: "7" });
+
+  expect(code).toBe(0);
+  expect(calls.filter((call) => call.includes("pr ready") || call.includes("/cancel"))).toEqual([]);
 });
