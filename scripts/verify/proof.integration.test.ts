@@ -51,8 +51,13 @@ interface Ran {
 }
 
 function proof(...args: string[]): Ran {
+  return proofWith({}, ...args);
+}
+
+function proofWith(env: Record<string, string>, ...args: string[]): Ran {
   const result = Bun.spawnSync(["bun", SCRIPT, ...args], {
     cwd: repo,
+    env: { ...process.env, ...env },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -114,15 +119,44 @@ describe("red-green", () => {
     expect(code).toBe(0);
   });
 
-  test("a directory is copied file by file", () => {
-    write("sum.ts", FIXED);
-    write("sum.test.ts", testImporting("./fixtures/cases.ts"));
+  test("a directory is copied file by file: tracked, untracked, never ignored", () => {
+    write(".gitignore", "fixtures/ignored.ts\n");
     write("fixtures/cases.ts", "export const empty = 0;\n");
+    write("fixtures/gone.ts", "export {};\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "fixture");
+    rmSync(join(repo, "fixtures/gone.ts"));
+    write("fixtures/more.ts", "export const none: number[] = [];\n");
+    write("fixtures/ignored.ts", "export {};\n");
+    write("sum.ts", FIXED);
+
+    write(
+      "sum.test.ts",
+      [
+        'import { existsSync } from "node:fs";',
+        'import { join } from "node:path";',
+        'import { expect, test } from "bun:test";',
+        'import { sum } from "./sum.ts";',
+        'import { empty } from "./fixtures/cases.ts";',
+        'import { none } from "./fixtures/more.ts";',
+        'test("an empty list sums to 0", () => {',
+        "  expect(sum(none)).toBe(empty);",
+        "});",
+        // The working tree has both; a base the ignored file reached would have it with no .git.
+        'test("the ignored file stays where git is", () => {',
+        "  const here = (path: string) => existsSync(join(import.meta.dir, path));",
+        '  expect(here("fixtures/ignored.ts")).toBe(here(".git"));',
+        "});",
+        "",
+      ].join("\n"),
+    );
 
     const { code, out } = proof("red-green", "--base", "dev", "sum.test.ts", "fixtures");
 
     expect(out).not.toContain("Cannot find module");
-    expect(out).toEndWith("red on the base, green on the change\n");
+    expect(out).toMatch(/^base [0-9a-f]{7} \(merge-base with dev\): exit 1, 1 pass, 1 fail$/mu);
+    expect(out).toContain("(fail) an empty list sums to 0");
+    expect(out).toContain("change (the working tree): exit 0, 2 pass, 0 fail");
     expect(code).toBe(0);
   });
 
@@ -137,6 +171,40 @@ describe("red-green", () => {
 
     expect(out).not.toContain("Cannot find");
     expect(out).toContain("(fail) an empty list sums to 0");
+    expect(out).toContain("change (the working tree): exit 0, 1 pass, 0 fail");
+    expect(code).toBe(0);
+  });
+
+  test("a node_modules the base holds already is kept", () => {
+    write("node_modules/dep/package.json", '{ "name": "dep", "main": "index.ts" }\n');
+    write("node_modules/dep/index.ts", "export const empty = 0;\n");
+    // A global excludes file may ignore node_modules: the base holds it all the same.
+    git("add", "-f", "node_modules");
+    git("commit", "-q", "-m", "vendored dep");
+    write("sum.ts", FIXED);
+    write("sum.test.ts", testImporting("dep"));
+
+    // The base is this branch, whose commit holds node_modules.
+    const { code, out } = proof("red-green", "--base", "fix", "sum.test.ts");
+
+    expect(out).toContain("(fail) an empty list sums to 0");
+    expect(out).toEndWith("red on the base, green on the change\n");
+    expect(code).toBe(0);
+  });
+
+  test("a FORCE_COLOR of the caller leaves the counts readable", () => {
+    write("sum.ts", FIXED);
+    write("sum.test.ts", TEST);
+
+    const { code, out } = proofWith(
+      { FORCE_COLOR: "1" },
+      "red-green",
+      "--base",
+      "dev",
+      "sum.test.ts",
+    );
+
+    expect(out).toMatch(/^base [0-9a-f]{7} \(merge-base with dev\): exit 1, 0 pass, 1 fail$/mu);
     expect(out).toContain("change (the working tree): exit 0, 1 pass, 0 fail");
     expect(code).toBe(0);
   });
@@ -168,8 +236,10 @@ describe("assertions", () => {
     git("commit", "-q", "-m", "test");
     git("checkout", "-q", "-b", "edit");
     write("sum.test.ts", TEST.replace("toBe(0)", "toBeNaN()"));
-    // A user's config that would name the files c/ and w/.
+    // A user's config that would name the files c/ and w/, colour the lines, or hand the diff to a tool.
     git("config", "diff.mnemonicPrefix", "true");
+    git("config", "color.diff", "always");
+    git("config", "diff.external", "true");
 
     const { code, out } = proof("assertions", "--base", "fix");
 
@@ -183,6 +253,33 @@ describe("assertions", () => {
       ].join("\n"),
     );
     expect(code).toBe(0);
+  });
+
+  test("names only the test files given", () => {
+    write("sum.test.ts", TEST);
+    write("other.test.ts", TEST);
+    git("add", "-A");
+    git("commit", "-q", "-m", "tests");
+    write("sum.test.ts", TEST.replace("toBe(0)", "toBeNaN()"));
+    write("other.test.ts", TEST.replace("toBe(0)", "toBe(1)"));
+
+    const { out } = proof("assertions", "--base", "fix", "other.test.ts");
+
+    expect(out).toContain("other.test.ts");
+    expect(out).not.toContain("sum.test.ts");
+  });
+
+  test("a renamed test is read as the lines it changed, not as a file removed", () => {
+    write("sum.test.ts", TEST);
+    git("add", "-A");
+    git("commit", "-q", "-m", "test");
+    git("mv", "sum.test.ts", "total.test.ts");
+    // A user's config that turns rename detection off.
+    git("config", "diff.renames", "false");
+
+    expect(proof("assertions", "--base", "fix").out).toBe(
+      "no line of an existing test removed or changed\n",
+    );
   });
 
   test("a new test file changes no existing test", () => {

@@ -16,7 +16,7 @@
  * `node_modules` is linked into the base. Exit 2 on a usage error or a git command that failed.
  */
 
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -105,9 +105,10 @@ export function testRunOf(code: number, output: string): TestRun {
   return { code, pass: count("pass"), fail: count("fail"), failures };
 }
 
+// FORCE_COLOR would colour the summary lines the counts are read from.
 function runTests(cwd: string, tests: readonly string[], pattern: string | null): TestRun {
   const argv = ["bun", "test", ...(pattern === null ? [] : ["-t", pattern]), ...tests];
-  const { code, raw, err } = runRaw(argv, cwd, undefined, { NO_COLOR: "1" });
+  const { code, raw, err } = runRaw(argv, cwd, undefined, { FORCE_COLOR: undefined });
 
   return testRunOf(code, `${raw.toString()}\n${err}`);
 }
@@ -152,7 +153,7 @@ async function filesOf(root: string, paths: readonly string[]): Promise<string[]
     files.push(...listed.split("\0").filter((file) => file !== "" && existsSync(join(root, file))));
   }
 
-  return [...new Set(files)];
+  return files;
 }
 
 async function redGreen(root: string, sha: string, args: Args): Promise<number> {
@@ -182,7 +183,6 @@ async function redGreen(root: string, sha: string, args: Args): Promise<number> 
       const modules = join(root, owner, "node_modules");
 
       if (existsSync(modules) && !existsSync(join(dir, owner, "node_modules"))) {
-        mkdirSync(join(dir, owner), { recursive: true });
         await symlink(modules, join(dir, owner, "node_modules"), "dir");
       }
     }
@@ -313,7 +313,6 @@ async function assertions(root: string, sha: string, args: Args): Promise<number
       "--src-prefix=a/",
       "--dst-prefix=b/",
       "--find-renames",
-      "--diff-filter=a",
       sha,
       "--",
       ...pathspecs,
