@@ -18,7 +18,7 @@ Remove the label `ready` from the issue and add `in-progress`. A second run fire
 
 ## 3. Work
 
-If a pull request of yours that closes the issue is already open, the issue was restarted: work on its branch, merge `{{BRANCH}}` into it (never rebase), resolve so that both changes hold, run the tests, and push; then follow section 4. Otherwise, implement the issue per `CLAUDE.md`. Then run the repository's `verify` skill on your change, before the pull request and again after any later edit.
+If a pull request of yours that closes the issue is already open, the issue was restarted: work on its branch and keep auto-fix on for it until it merges, merge `{{BRANCH}}` into it (never rebase), resolve so that both changes hold, run the tests, and push; then follow section 4. Otherwise, implement the issue per `CLAUDE.md`. Then run the repository's `verify` skill on your change, before the pull request and again after any later edit.
 
 Open a pull request against `{{BRANCH}}` that closes the issue, ready for review, not a draft, its body written with the `pr` skill of the github-flow plugin. Enable auto-merge on it and keep auto-fix on until it merges. Where the repository has a merge queue, it squashes whatever method auto-merge reports: do not retry to change it.
 

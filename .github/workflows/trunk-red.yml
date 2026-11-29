@@ -22,6 +22,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
+      OWNER: bengous
       BRANCH: dev
       WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
       CI: ${{ github.event.workflow_run.name }}
@@ -61,10 +62,18 @@ jobs:
               # An issue its Worker blocked on the red trunk goes back to work: ready, then the routine, then the
               # block's labels come off, so a fire that fails leaves it for the next green run. Labels this token
               # adds start no workflow, so the routine is fired here, as for a repair issue. Once its labels are
-              # off, a later green run passes it by.
+              # off, a later green run passes it by. A label any app or triager can add spends no Worker on its own:
+              # the issue was handed to the factory once, by a ready of the owner without an app, as dispatch.yml
+              # reads it, or of this repository's own workflows on their repair issues.
               waiting=$(gh api "repos/$REPO/issues?state=open&labels=blocked-by-trunk&per_page=100" \
                 --jq '.[] | select(.pull_request == null and ([.labels[].name] | index("blocked-by-trunk") != null)) | .number')
               for issue in $waiting; do
+                handed=$(gh api --paginate "repos/$REPO/issues/$issue/events?per_page=100" \
+                  --jq ".[] | select(.event == \"labeled\" and .label.name == \"ready\" and ((.actor.login == \"$OWNER\" and .performed_via_github_app == null) or .actor.login == \"github-actions[bot]\")) | .id")
+                if [ -z "$handed" ]; then
+                  echo "::warning::#$issue carries blocked-by-trunk but $OWNER never handed it to the factory: it stays blocked."
+                  continue
+                fi
                 gh api -X POST "repos/$REPO/issues/$issue/labels" -f "labels[]=ready" --silent
                 gh api -X POST "repos/$REPO/issues/$issue/comments" --silent \
                   -f body="The $CI workflow is green on $BRANCH at ${sha:0:7}: $url. This issue goes back to work."
