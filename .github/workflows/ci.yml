@@ -490,8 +490,9 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     # The flip back to draft and the cancel of the review's run, on a red pull request; this job runs no code of it.
+    # GitHub refuses the flip without contents: write.
     permissions:
-      contents: read
+      contents: write
       pull-requests: write
       actions: write
     steps:
