@@ -50,6 +50,24 @@ function body({ extra = [] }: { extra?: string[] } = {}): string {
   ].join("\n");
 }
 
+/** A Mermaid diagram under a `**<label>**` lead-in, seven lines. */
+function diagram(label: string, state: string): string[] {
+  return [
+    `**${label}**: the loop.`,
+    "",
+    "```mermaid",
+    "stateDiagram-v2",
+    `  draft --> ${state}`,
+    "```",
+    "",
+  ];
+}
+
+/** `view` replaces the diff under **Start at**, from line 9. */
+function flowBody(view: string[]): string {
+  return body().replace(/```diff\n[^`]*```\n/u, `${view.join("\n")}\n`);
+}
+
 function words(n: number): string {
   return Array.from({ length: n }, () => "word").join(" ");
 }
@@ -93,8 +111,14 @@ function run(args: string[], cwd: string, script = SCRIPT, stdin?: string) {
 describe("bodies in the shape", () => {
   const files = readdirSync(BODIES).filter((f) => f.endsWith(".md"));
 
-  test("a fix, a feature, a UI change and a cross-module change are each a worked body", () => {
-    expect(files.toSorted()).toEqual(["cross-module.md", "feature.md", "fix.md", "ui.md"]);
+  test("a fix, a feature, a flow, a UI change and a cross-module change are each a worked body", () => {
+    expect(files.toSorted()).toEqual([
+      "cross-module.md",
+      "feature.md",
+      "fix.md",
+      "flow.md",
+      "ui.md",
+    ]);
   });
 
   for (const file of files) {
@@ -356,6 +380,51 @@ describe("clips", () => {
     const row = "| ![](/a.mp4) | ![](/b.mp4) | ![](/c.mp4) | ![](/d.mp4) |";
 
     expect(checks(body({ extra: [row, protocol, e2e, ""] }))).toEqual(["clip@20"]);
+  });
+});
+
+describe("flow", () => {
+  const diff = ["```diff", "+ handBack(pr)", "```", ""];
+
+  test("a flow before and after, ahead of the other views, passes", () => {
+    expect(
+      checks(flowBody([...diagram("Before", "ready"), ...diagram("After", "review"), ...diff])),
+    ).toEqual([]);
+  });
+
+  test("a body with no diagram is asked for none", () => {
+    expect(checks(body())).toEqual([]);
+  });
+
+  test("a diagram after another view is refused on the diagram", () => {
+    // The diff takes lines 9-12, the label 13, the fence opens on 15.
+    expect(checks(flowBody([...diff, ...diagram("After", "review")]))).toEqual(["flow@15"]);
+  });
+
+  test("a table is a view too: a diagram after it is refused", () => {
+    const table = ["| | Before | After |", "|---|---|---|", "| a | b | c |", ""];
+
+    expect(checks(flowBody([...table, ...diagram("After", "review")]))).toEqual(["flow@15"]);
+  });
+
+  test("a Before diagram with no After one is refused on the Before", () => {
+    expect(checks(flowBody(diagram("Before", "ready")))).toEqual(["flow@11"]);
+  });
+
+  test("a Before diagram after the After one is refused on the Before", () => {
+    expect(
+      checks(flowBody([...diagram("After", "review"), ...diagram("Before", "ready")])),
+    ).toEqual(["flow@18"]);
+  });
+
+  test("one diagram with no label, a topology, passes", () => {
+    const topology = ["```mermaid", "flowchart TB", "  a --> b", "```", ""];
+
+    expect(checks(flowBody([...topology, ...diff]))).toEqual([]);
+  });
+
+  test("a diagram under Proof is not the view", () => {
+    expect(checks(body({ extra: diagram("Before", "ready") }))).toEqual([]);
   });
 });
 
