@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { assertionLinesOf, assertionReport, parseArgs, testRunOf, verdictOf } from "./proof.ts";
+import { changedLinesOf, changedReport, parseArgs, testRunOf, verdictOf } from "./proof.ts";
 
 describe("parseArgs", () => {
   test("red-green takes a base, a pattern and the paths, and strips a leading ./", () => {
@@ -60,6 +60,19 @@ describe("testRunOf", () => {
     });
   });
 
+  test("an error outside any test, such as an import the base lacks", () => {
+    const output = [
+      "# Unhandled error between tests",
+      "SyntaxError: Export named 'parse' not found in module './a.ts'.",
+      " 0 pass",
+      " 1 fail",
+    ].join("\n");
+
+    expect(testRunOf(1, output).failures).toEqual([
+      "SyntaxError: Export named 'parse' not found in module './a.ts'.",
+    ]);
+  });
+
   test("a run with no summary counts nothing", () => {
     expect(testRunOf(1, "error: Cannot find module './sum.ts'")).toEqual({
       code: 1,
@@ -88,8 +101,8 @@ describe("verdictOf", () => {
   });
 });
 
-describe("assertionLinesOf", () => {
-  test("each assertion line removed or added, at its line in the old or the new file", () => {
+describe("changedLinesOf", () => {
+  test("each hunk that removes a line, whole, at its line in the old or the new file", () => {
     const diff = [
       "diff --git a/a.test.ts b/a.test.ts",
       "--- a/a.test.ts",
@@ -103,25 +116,47 @@ describe("assertionLinesOf", () => {
       "+  assert.equal(a, b);",
     ].join("\n");
 
-    expect(assertionLinesOf(diff)).toEqual([
+    expect(changedLinesOf(diff)).toEqual([
       { file: "a.test.ts", sign: "-", line: 4, text: "expect(sum([1, 2])).toBe(3);" },
+      { file: "a.test.ts", sign: "-", line: 5, text: "const total = 3;" },
       { file: "a.test.ts", sign: "+", line: 4, text: "expect(sum([1, 2])).toBeGreaterThan(0);" },
-      { file: "a.test.ts", sign: "+", line: 21, text: "assert.equal(a, b);" },
+      { file: "a.test.ts", sign: "+", line: 5, text: "const total = 4;" },
+    ]);
+  });
+
+  test("the argument of an assertion that spans lines", () => {
+    const diff = [
+      "--- a/b.test.ts",
+      "+++ b/b.test.ts",
+      "@@ -9 +9 @@ test(",
+      '-      "Run the verify skill again.",',
+      '+      "Run it.",',
+    ];
+
+    expect(changedLinesOf(diff.join("\n")).map((line) => line.sign)).toEqual(["-", "+"]);
+  });
+
+  test("a removed line that reads as a file header once its sign is on", () => {
+    const diff = ["--- a/t.test.ts", "+++ b/t.test.ts", "@@ -3 +3 @@", "--- a/x", "+++ b/y"];
+
+    expect(changedLinesOf(diff.join("\n"))).toEqual([
+      { file: "t.test.ts", sign: "-", line: 3, text: "-- a/x" },
+      { file: "t.test.ts", sign: "+", line: 3, text: "++ b/y" },
     ]);
   });
 
   test("a deleted test file keeps its name", () => {
     const diff = ["--- a/gone.test.ts", "+++ /dev/null", "@@ -1 +0,0 @@", "-expect(x).toBe(1);"];
 
-    expect(assertionLinesOf(diff.join("\n"))).toEqual([
+    expect(changedLinesOf(diff.join("\n"))).toEqual([
       { file: "gone.test.ts", sign: "-", line: 1, text: "expect(x).toBe(1);" },
     ]);
   });
 });
 
-describe("assertionReport", () => {
-  test("lists each file's lines, then asks for each removed one to be named", () => {
-    const report = assertionReport([
+describe("changedReport", () => {
+  test("lists each file's lines, then asks for each assertion among them to be named", () => {
+    const report = changedReport([
       { file: "a.test.ts", sign: "-", line: 4, text: "expect(a).toBe(3);" },
       { file: "a.test.ts", sign: "+", line: 4, text: "expect(a).toBe(4);" },
     ]);
@@ -131,12 +166,12 @@ describe("assertionReport", () => {
         "a.test.ts",
         "  - 4: expect(a).toBe(3);",
         "  + 4: expect(a).toBe(4);",
-        "1 assertion lines removed or changed, 1 added: name each one in the pull request",
+        "1 lines of existing tests removed or changed: name each assertion among them in the pull request",
       ].join("\n"),
     );
   });
 
   test("no line removed", () => {
-    expect(assertionReport([])).toBe("no assertion removed or changed, 0 added");
+    expect(changedReport([])).toBe("no line of an existing test removed or changed");
   });
 });

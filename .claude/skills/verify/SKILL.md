@@ -69,11 +69,11 @@ What the pull request's **Proof** shows: for each situation the change meets, th
 |---|---|---|
 | Code that reads an open input: Markdown, a command line, a JSON a hook receives, a file a user writes | A scratch script, in the `mktemp -d` directory, that feeds the parser generated inputs, a few hundred from a fixed seed, the edge cases among them: empty, one character, unclosed, nested, repeated, non-ASCII, CRLF, the longest the format allows. It asserts what holds for every input (no throw, a round trip, an invariant the change states) | The generator's command and what it returned: inputs run, failures, each failing input and its fix |
 | A new behaviour | `bun ./scripts/verify/proof.ts red-green <test file>... [-t <test name>]`, with any new helper or fixture the test reads among the paths | Its output: the test red on the base, green on the change. Exit 1 when the base passes it: the test proves nothing, rewrite it |
-| An edit of an existing test | `bun ./scripts/verify/proof.ts assertions` | Each assertion line it lists as removed or changed, named, with why the new one is no weaker. One that is weaker is put back |
+| An edit of an existing test | `bun ./scripts/verify/proof.ts assertions` | Each assertion among the lines it lists, every hunk of an existing test that removes or changes a line, named, with why the new one is no weaker. One that is weaker is put back |
 | A bug fix | A test whose input reproduces the bug, written before the fix, then `proof.ts red-green` on it | The input, and the output: red on the base, green on the change |
 | A behaviour section 5 names, which this container cannot play | Nothing here | Named as not played, by its cause: no regression is claimed for it |
 
-`proof.ts` measures from the merge-base with `origin/dev`; `--base <ref>` names another. It copies the given paths into the base's tree and runs `bun test` there and in the working tree: a red base whose only failure is an `error: Cannot find module` names a path the copy lacks, not the bug.
+`proof.ts` measures from the merge-base with `origin/dev`; `--base <ref>` names another. It copies the given paths into the base's tree and runs `bun test` there and in the working tree: it prints each failure line under its run. A red base whose only failure is an import error, `Cannot find module` or `Export named … not found`, proves no bug: it names a path the copy lacks, or a function the base has under another name. Pass that path too, or name the test whose code the base has with `-t`. A new script or module is red on the base that way alone, and **Proof** says so.
 
 ## 5. What this cannot show
 

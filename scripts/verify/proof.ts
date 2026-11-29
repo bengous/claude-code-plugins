@@ -8,8 +8,8 @@
  *       `bun test` on the test files among them there and in the working tree. Exit 0 when the run fails on the
  *       base and passes on the change, 1 otherwise.
  *   bun ./scripts/verify/proof.ts assertions [--base <ref>] [<test file>...]
- *       Each assertion line of a test file that the working tree removed or changed since the merge-base, and each
- *       one it added; every test file when none is named. Exit 0.
+ *       Each hunk of a test file the base had that removes or changes a line since the merge-base, for the pull
+ *       request to name each assertion among them; every test file when none is named. Exit 0.
  *
  * The base is `origin/dev` unless `--base` names another ref. A path the base does not have yet, a helper or a
  * fixture the new test reads, is copied with the test. Exit 2 on a usage error or a git command that failed.
@@ -36,9 +36,10 @@ export interface Args {
   readonly paths: readonly string[];
 }
 
-export const TEST_FILE = /\.(?:test|spec)\.tsx?$/u;
+/** A line of `bun test` output that says what failed: a failed test, an assertion, an error thrown outside a test. */
+const FAILURE_LINE = /^(?:\(fail\) |error: |[A-Z]\w*Error: )/u;
 
-const ASSERTION = /\bexpect\s*\(|\bassert\w*\s*[.(]/u;
+export const TEST_FILE = /\.(?:test|spec)\.tsx?$/u;
 
 const USAGE = [
   "usage: bun ./scripts/verify/proof.ts red-green [--base <ref>] [-t <pattern>] <path>...",
@@ -98,7 +99,7 @@ export function testRunOf(code: number, output: string): TestRun {
   const failures = output
     .split("\n")
     .map((line) => line.trim())
-    .filter((line) => line.startsWith("(fail) ") || line.startsWith("error: "));
+    .filter((line) => FAILURE_LINE.test(line));
 
   return { code, pass: count("pass"), fail: count("fail"), failures };
 }
@@ -186,51 +187,77 @@ async function redGreen(root: string, sha: string, args: Args): Promise<number> 
   }
 }
 
-/** An assertion line a diff removed or added, at its line in the old or the new file. */
-export interface AssertionLine {
+/** A line of a hunk that removes a line: the removed lines at their old number, the added ones at their new one. */
+export interface ChangedLine {
   readonly file: string;
   readonly sign: "-" | "+";
   readonly line: number;
   readonly text: string;
 }
 
-/** The assertion lines of a `git diff -U0` of test files. */
-export function assertionLinesOf(diff: string): AssertionLine[] {
-  const found: AssertionLine[] = [];
+/**
+ * Each hunk of a `git diff -U0` that removes a line, whole: a line it changes may sit inside an assertion that
+ * spans several lines, so no line is filtered by its text. A hunk that only adds lines weakens nothing.
+ */
+export function changedLinesOf(diff: string): ChangedLine[] {
+  const found: ChangedLine[] = [];
+  let hunkLines: ChangedLine[] = [];
   let file = "";
   let oldFile = "";
   let oldLine = 0;
   let newLine = 0;
+  // The lines the current hunk has yet to show, from its header: a removed "-- x" reads "--- x", no file header.
+  let oldLeft = 0;
+  let newLeft = 0;
+
+  const flush = (): void => {
+    if (hunkLines.some((line) => line.sign === "-")) found.push(...hunkLines);
+    hunkLines = [];
+  };
 
   for (const row of diff.split("\n")) {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/u.exec(row);
+    const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u.exec(row);
+    const inHunk = oldLeft > 0 || newLeft > 0;
 
-    if (row.startsWith("--- ")) {
+    if (inHunk && (row.startsWith("-") || row.startsWith("+"))) {
+      const sign = row.startsWith("-") ? "-" : "+";
+
+      hunkLines.push({
+        file,
+        sign,
+        line: sign === "-" ? oldLine : newLine,
+        text: row.slice(1).trim(),
+      });
+
+      if (sign === "-") {
+        oldLine += 1;
+        oldLeft -= 1;
+      } else {
+        newLine += 1;
+        newLeft -= 1;
+      }
+    } else if (row.startsWith("--- ")) {
+      flush();
       oldFile = row.replace(/^--- (?:a\/)?/u, "");
     } else if (row.startsWith("+++ ")) {
       file = row === "+++ /dev/null" ? oldFile : row.replace(/^\+\+\+ (?:b\/)?/u, "");
     } else if (hunk !== null) {
+      flush();
       oldLine = Number(hunk[1]);
-      newLine = Number(hunk[2]);
-    } else if (row.startsWith("-") || row.startsWith("+")) {
-      const sign = row.startsWith("-") ? "-" : "+";
-      const text = row.slice(1).trim();
-
-      if (ASSERTION.test(text))
-        found.push({ file, sign, line: sign === "-" ? oldLine : newLine, text });
-
-      if (sign === "-") oldLine += 1;
-      else newLine += 1;
+      oldLeft = Number(hunk[2] ?? 1);
+      newLine = Number(hunk[3]);
+      newLeft = Number(hunk[4] ?? 1);
     }
   }
+
+  flush();
 
   return found;
 }
 
-/** The report of `assertions`: each file, its removed then added lines, then the counts. */
-export function assertionReport(lines: readonly AssertionLine[]): string {
+/** The report of `assertions`: each file, the lines of its hunks that remove a line, then the count. */
+export function changedReport(lines: readonly ChangedLine[]): string {
   const removed = lines.filter((line) => line.sign === "-").length;
-  const added = lines.length - removed;
   const files = [...new Set(lines.map((line) => line.file))];
 
   const body = files.flatMap((file) => [
@@ -242,8 +269,8 @@ export function assertionReport(lines: readonly AssertionLine[]): string {
 
   const summary =
     removed === 0
-      ? `no assertion removed or changed, ${added} added`
-      : `${removed} assertion lines removed or changed, ${added} added: name each one in the pull request`;
+      ? "no line of an existing test removed or changed"
+      : `${removed} lines of existing tests removed or changed: name each assertion among them in the pull request`;
 
   return [...body, summary].join("\n");
 }
@@ -253,11 +280,21 @@ async function assertions(root: string, sha: string, args: Args): Promise<number
     args.paths.length > 0 ? args.paths : ["*.test.ts", "*.test.tsx", "*.spec.ts", "*.spec.tsx"];
 
   const diff = await gitRead(
-    ["diff", "-U0", "--no-ext-diff", "--no-color", "--find-renames", sha, "--", ...pathspecs],
+    [
+      "diff",
+      "-U0",
+      "--no-ext-diff",
+      "--no-color",
+      "--find-renames",
+      "--diff-filter=a",
+      sha,
+      "--",
+      ...pathspecs,
+    ],
     { cwd: root, raw: true },
   );
 
-  console.log(assertionReport(assertionLinesOf(diff)));
+  console.log(changedReport(changedLinesOf(diff)));
 
   return 0;
 }

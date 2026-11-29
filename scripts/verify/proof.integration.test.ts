@@ -108,11 +108,21 @@ describe("assertions", () => {
         "sum.test.ts",
         "  - 4: expect(sum([])).toBe(0);",
         "  + 4: expect(sum([])).toBeNaN();",
-        "1 assertion lines removed or changed, 1 added: name each one in the pull request",
+        "1 lines of existing tests removed or changed: name each assertion among them in the pull request",
         "",
       ].join("\n"),
     );
     expect(code).toBe(0);
+  });
+
+  test("a new test file changes no existing test", () => {
+    write("sum.test.ts", TEST);
+    git("add", "-A");
+    git("commit", "-q", "-m", "new test");
+
+    expect(proof("assertions", "--base", "dev").out).toBe(
+      "no line of an existing test removed or changed\n",
+    );
   });
 
   test("a base git cannot resolve", () => {
