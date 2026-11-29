@@ -104,3 +104,35 @@ export function mergeSettings(current: string | null, fragment: string): Setting
     ? { kind: "merged", text: `${JSON.stringify(merged, null, 2)}\n` }
     : { kind: "identical" };
 }
+
+/** What a settings file holds of the factory's settings. */
+export interface Installed {
+  readonly hooks: boolean;
+  readonly plugins: boolean;
+}
+
+/** What `current` holds of `fragment`: all of its hooks, and each of its plugins and marketplaces as it gives them. */
+export function installedIn(current: string, fragment: string): Installed {
+  const wanted = parseObject(fragment, "the factory's settings");
+
+  if (typeof wanted === "string") throw new Error(wanted);
+
+  const settings = parseObject(current, ".claude/settings.json");
+
+  if (typeof settings === "string") return { hooks: false, plugins: false };
+
+  const plugins = NAMED.every((key) => {
+    const entries = wanted[key];
+    const present = settings[key];
+
+    return (
+      !isRecord(entries) ||
+      (isRecord(present) &&
+        Object.entries(entries).every(([name, value]) => Bun.deepEquals(present[name], value)))
+    );
+  });
+
+  const hooks = mergeSettings(current, JSON.stringify({ hooks: wanted["hooks"] }));
+
+  return { hooks: hooks.kind === "identical", plugins };
+}

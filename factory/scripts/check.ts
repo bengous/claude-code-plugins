@@ -13,7 +13,7 @@ import {
 } from "../templates/repo/.github/factory/tier.ts";
 import { declarationProblems, ENVIRONMENT, REDACTED, SETUP_SCRIPT } from "./environment.ts";
 import { isRepo } from "./render.ts";
-import { mergeSettings } from "./settings.ts";
+import { installedIn } from "./settings.ts";
 import { ENVIRONMENT_FILES, readTemplates, REPO_PREFIX, SETTINGS_FRAGMENT } from "./templates.ts";
 
 const USAGE = `Usage: check.ts --repo <owner/name>
@@ -176,7 +176,8 @@ export type Facts = {
   readonly labels: ReadonlySet<string>;
   /** Each required file the default branch holds, with its text. */
   readonly files: ReadonlyMap<string, string>;
-  readonly settingsInstalled: boolean;
+  readonly hooksInstalled: boolean;
+  readonly pluginOn: boolean;
   readonly ci: Ci;
   /** Why the owner gate runs the floor alone, as `tier.ts` decides it; `null` when the classifier judges. */
   readonly tierStale: string | null;
@@ -530,9 +531,14 @@ export function evaluate(facts: Facts): Item[] {
         : [{ name: `${path} ${says}`, ok: holds(text), fix: `${fix}, then land it on ${branch}` }];
     }),
     {
-      name: `${SETTINGS} runs the factory's hooks and turns on the github-flow plugin`,
-      ok: facts.settingsInstalled,
-      fix: `run install.ts repo, which merges them into it, then land it on ${branch}`,
+      name: `${SETTINGS} runs the factory's hooks`,
+      ok: facts.hooksInstalled,
+      fix: `run install.ts repo, which merges the hooks into it, then land it on ${branch}`,
+    },
+    {
+      name: `${SETTINGS} turns on the github-flow plugin, from its marketplace's main branch`,
+      ok: facts.pluginOn,
+      fix: `set its enabledPlugins and extraKnownMarketplaces entries to those of the factory's settings.json, true for the plugin: install.ts repo keeps a value the file already holds; then land it on ${branch}`,
     },
     ...ciItems(facts),
     ...REQUIRED_CHECKS.map((check) => ({
@@ -701,13 +707,15 @@ async function readFacts(repo: string): Promise<Facts> {
 
   const settings = files.get(SETTINGS) ?? null;
   const fragment = readTemplates().find(({ path }) => path === SETTINGS_FRAGMENT)?.content ?? "{}";
+  const installed = settings === null ? null : installedIn(settings, fragment);
 
   return {
     repo,
     ...repository,
     labels: new Set(lines(labels)),
     files,
-    settingsInstalled: settings !== null && mergeSettings(settings, fragment).kind === "identical",
+    hooksInstalled: installed?.hooks ?? false,
+    pluginOn: installed?.plugins ?? false,
     ci: await ciOf(repo, branch, files.get(TRUNK_RED) ?? null),
     tierStale: tierStalenessOf(files.get(TIER_CASES) ?? null, files.get(TIER_PROMPT) ?? null),
     workflowToken: token.kind === "ok" ? token.stdout.trim() : null,

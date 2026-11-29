@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { mergeSettings } from "./settings.ts";
+import { installedIn, mergeSettings } from "./settings.ts";
 import { SETTINGS_FRAGMENT, TEMPLATES_DIR } from "./templates.ts";
 
 const FRAGMENT = readFileSync(join(TEMPLATES_DIR, SETTINGS_FRAGMENT), "utf8");
@@ -158,5 +158,43 @@ describe("mergeSettings", () => {
 
     expect(result.kind).toBe("refused");
     expect(JSON.stringify(result)).toContain(why);
+  });
+});
+
+/** The settings file the install writes into a repository that had none. */
+function full(): string {
+  const result = mergeSettings(null, FRAGMENT);
+
+  if (result.kind !== "merged") throw new Error("not merged");
+
+  return result.text;
+}
+
+describe("installedIn", () => {
+  test("a file the install wrote holds the hooks and the plugin", () => {
+    expect(installedIn(full(), FRAGMENT)).toEqual({ hooks: true, plugins: true });
+  });
+
+  test("a file that turned the plugin off, or names another source for its marketplace, has no plugin", () => {
+    const off = full().replace(`"${PLUGIN}": true`, `"${PLUGIN}": false`);
+
+    const elsewhere = full().replace(
+      '"repo": "bengous/claude-code-plugins"',
+      '"repo": "fork/plugins"',
+    );
+
+    expect(installedIn(off, FRAGMENT)).toEqual({ hooks: true, plugins: false });
+    expect(installedIn(elsewhere, FRAGMENT)).toEqual({ hooks: true, plugins: false });
+  });
+
+  test("a file with the plugin and no hook has no hooks", () => {
+    // SAFETY: the merge of no file writes every key of the fragment, the hooks included.
+    const { hooks: _, ...plugins } = JSON.parse(full()) as Settings;
+
+    expect(installedIn(JSON.stringify(plugins), FRAGMENT)).toEqual({ hooks: false, plugins: true });
+  });
+
+  test("a file that does not read holds nothing", () => {
+    expect(installedIn("{ not json", FRAGMENT)).toEqual({ hooks: false, plugins: false });
   });
 });

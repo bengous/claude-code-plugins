@@ -154,14 +154,6 @@ Left out, for refusing good plans as often as bad ones. Measured on 2026-10-17 o
 
 The kept checks hit 0.9% of the approved plans and 3.6% of those sent back.
 
-## Writing a pull request through the GitHub MCP tools
-
-A session that opens or edits its pull request with the GitHub MCP tools skips the check the `pr` skill runs before `gh pr create`.
-
-| Hook | Event | What it does |
-|---|---|---|
-| `scripts/gate-pr-body.ts` | `PreToolUse` on `mcp__github__create_pull_request` and `mcp__github__update_pull_request` | Runs the `pr` skill's check on the body the call would write, with the repository's caps from `.github/github-flow.json`, and denies the call with the check's findings when it refuses the body or the caps do not read. A call with no body goes through. |
-
 ## Closing a pull request
 
 A pull request integrated by squash, rebase or cherry-pick stays "closed" on GitHub, with nothing on it to say where its work went.

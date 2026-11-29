@@ -25,7 +25,6 @@ export interface ToolInput {
   plan?: string;
   file_path?: string;
   content?: string;
-  body?: string;
 }
 
 export interface HookPayload {

@@ -96,7 +96,7 @@ Run it from the repository's root. Each file prints `wrote`, `identical`, `overw
 
 Then, with the owner:
 
-- `.claude/settings.json` now turns on the `github-flow` plugin, whose `pr` and `issue` skills the Worker writes a pull request's body and an issue with, and whose hook refuses a body the `pr` check refuses; `setup.sh` installs it for the cloud sessions. The checks' caps, the words of prose, the decided facts and the lines past which a check refuses, are the defaults until the repository writes `.github/github-flow.json`; the install never writes or overwrites it. Ask the owner whether he tunes them.
+- `.claude/settings.json` now turns on the `github-flow` plugin, whose `pr` and `issue` skills the Worker writes a pull request's body and an issue with, each running its check before it writes; `setup.sh` installs it for the cloud sessions. The checks' caps, the words of prose, the decided facts and the lines past which a check refuses, are the defaults until the repository writes `.github/github-flow.json`; the install never writes or overwrites it. Ask the owner whether he tunes them.
 - `.github/deep-review-paths` lists `/.github/` alone. Add this repository's sensitive paths, one prefix per line: the review reads every caller and test of a change there, at a higher effort.
 - Merge the sections of `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-sections.md` into `CLAUDE.md`: the cloud session and the review both follow them. Write `<BRANCH>` where the file says `{{BRANCH}}`. Its test command and its *Code* rules are the trial's: adapt them to this repository and show the owner the result.
 
