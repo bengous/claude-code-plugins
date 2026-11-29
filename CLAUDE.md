@@ -53,4 +53,4 @@ A red `owner-gate` is the owner's to clear: push nothing for it, and never add `
 
 ## Waiting
 
-A check that turns green wakes no one, so a pull request waiting on its checks or its review is still yours. Subscribe to its activity, or schedule a look every five minutes, until it merges or waits on the owner alone. Tell the owner at once, in the conversation he follows: that it merged, or the one thing he has to do, such as adding `human-approved` or answering a `needs-human`. He never has to come back and ask.
+A check that turns green wakes no one. So a session the owner talks to, on his machine or in a conversation, keeps each pull request it opened in sight while it waits on its checks or its review: it subscribes to its activity, or looks every five minutes, until it merges or waits on the owner alone. Then it tells him at once, in that conversation: that it merged, or the one thing he has to do, such as adding `human-approved` or answering a `needs-human`. He never has to come back and ask. The session a `ready` issue started sends him nothing: its routine prompt says so.
