@@ -231,7 +231,7 @@ describe("cloud-tools.sh", () => {
   });
 });
 
-/** The programs `setup.sh` starts beside the four each test stubs. */
+/** The programs `setup.sh` starts beside the five each test stubs. */
 const SETUP_PROGRAMS = ["mktemp", "rm", "tee"] as const;
 
 /** `setup.sh` as the clone holds it. */
@@ -240,7 +240,8 @@ const setupText = (): string => readFileSync(join(REPOSITORY, SETUP), "utf8");
 /**
  * Runs `setup.sh` as claude.ai does, from a copy without the file's final newline, with no network: `apt-get`
  * answers as the test says, `curl` writes a file that is not the release, and `tar` and `install` do what their
- * arguments ask, so a script that skipped the checksum would leave a `mise` behind.
+ * arguments ask, so a script that skipped the checksum would leave a `mise` behind; `claude` records its call and
+ * answers as the test says.
  */
 async function runSetup(env: Record<string, string> = {}) {
   const copy = join(root, "setup-as-claude-ai-runs-it.sh");
@@ -256,6 +257,7 @@ async function runSetup(env: Record<string, string> = {}) {
   );
   stub("tar", 'mkdir -p "$4/mise/bin" && : >"$4/mise/bin/mise"');
   stub("install", ': >"$4"');
+  stub("claude", 'printf \'%s\\n\' "$*" >>"$HOME/claude.calls"\nexit "${STUB_CLAUDE_EXIT:-0}"');
 
   const { exitCode } = await runScript(copy, env);
 
@@ -283,6 +285,22 @@ describe("setup.sh", () => {
     expect(readFileSync(join(home, ".config/mise/config.toml"), "utf8")).toBe(
       '[settings]\nyes = true\ntrusted_config_paths = ["/"]\ndisable_tools = ["claude"]\n',
     );
+  });
+
+  test("installs the github-flow plugin of the released marketplace for the sessions", async () => {
+    const { exitCode } = await runSetup();
+
+    expect(exitCode).toBe(0);
+    expect(readFileSync(join(home, "claude.calls"), "utf8")).toBe(
+      "plugin marketplace add bengous/claude-code-plugins#main\nplugin install github-flow@bengous-plugins\n",
+    );
+  });
+
+  test("lets the sessions start when the plugin does not install", async () => {
+    const { exitCode, log } = await runSetup({ STUB_CLAUDE_EXIT: "1" });
+
+    expect(exitCode).toBe(0);
+    expect(log).toContain("FAILED  plugin github-flow@bengous-plugins");
   });
 
   test("installs no mise from a download whose checksum differs, and lets the sessions start", async () => {
