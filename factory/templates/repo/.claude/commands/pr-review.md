@@ -24,7 +24,7 @@ Review every pull request, however small. Do not run the code.
 
 The last round stopped at the newer of these two commits of the pull request:
 
-- the commit your newest earlier comment was posted on, its `original_commit_id`; your comments are those whose `user.login` is `claude[bot]`;
+- the commit your newest earlier comment was posted on, its `original_commit_id`; your comments are those whose `user.login` is `github-actions[bot]`, which posts them for you, or `claude[bot]`, which posted them before;
 - the newest commit whose `review` check succeeded, which a clean round leaves behind: `gh api repos/<owner>/<repo>/pulls/<number>/commits --paginate` lists the commits, and `gh api repos/<owner>/<repo>/commits/<sha>/check-runs` gives the checks of one.
 
 When there is neither commit, or you are not sure where the last round stopped, this is the first round: read everything section 1 lists.

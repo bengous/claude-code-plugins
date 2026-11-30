@@ -17,12 +17,12 @@ jobs:
     # one from a fork: this job holds the owner's token, which pull_request_target would hand to it.
     if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false && github.event.pull_request.base.ref == '{{BRANCH}}'
     runs-on: ubuntu-latest
-    # Read access, and an OIDC token for claude-code-action: this job hands the pull request's text to a model.
+    # Read access, and the write the model's inline comments need: this job hands the pull request's text to a
+    # model, which runs no code of it.
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write
       issues: read
-      id-token: write
     outputs:
       verdict: ${{ steps.review.outputs.structured_output }}
     env:
@@ -76,6 +76,9 @@ jobs:
         id: review
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Anthropic's token exchange refuses the OIDC token of a pull_request_target run: the action works with
+          # this job's token instead of the Claude app's.
+          github_token: ${{ github.token }}
           prompt: "/pr-review --comment ${{ steps.change.outputs.target }}"
           # The repository's settings are a workstation's: SessionStart hooks that start headless runs, and an
           # allow-list that lets a session fetch and run code. Neither belongs in a job that reads a pull

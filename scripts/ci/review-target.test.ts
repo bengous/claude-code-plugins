@@ -141,6 +141,15 @@ describe.each(WORKFLOWS)("%s", (file) => {
     expect(args).toContain("checked out in pr-head/: read each changed file there");
   });
 
+  test("the action works with the job's token: no OIDC exchange, which pull_request_target is refused", async () => {
+    const action = stepsOf(await workflowOf(file), "read").find((step) =>
+      step.uses?.startsWith("anthropics/claude-code-action"),
+    );
+
+    expect(action?.with?.["github_token"]).toBe("${{ github.token }}");
+    expect(await textOf(file)).not.toContain("id-token");
+  });
+
   test("a change to the review workflow has no branch of its own: no notice, no Split it", async () => {
     const text = await textOf(file);
 
