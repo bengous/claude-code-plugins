@@ -17,20 +17,23 @@ import {
 } from "./templates.ts";
 
 const USAGE = `Usage: install.ts environment [--target <dir>] [--force]
-       install.ts repo --owner <login> --routine <trig_id> --branch <default branch>
-                       --ci <CI workflow name> [--target <dir>] [--force]
-       install.ts prompt --owner <login> --repo <owner/name> --branch <default branch>
+       install.ts repo --owner <login> --repo <owner/name> --routine <trig_id>
+                       --branch <default branch> --ci <CI workflow name>
+                       [--target <dir>] [--force]
+       install.ts prompt --repo <owner/name> --branch <default branch>
                          --dir <routine dir> [--force]
 
   environment  writes the declaration of the repository's cloud environment,
                .github/factory/environment.json and .github/factory/setup.sh, into
                the working tree of --target, this directory by default.
-  repo         writes the factory's workflows, tier files, CODEOWNERS, deep-review-paths,
-               review command and hooks into the working tree of --target, and merges
+  repo         writes the factory's workflows, tier files, the Worker's instructions,
+               CODEOWNERS, deep-review-paths, review command and hooks into the working tree of --target, and merges
                the factory's hook entries and the github-flow plugin, with its
                marketplace, into its .claude/settings.json, keeping what the file holds.
                It leaves the declaration to environment: --force never reaches it.
-  prompt       writes the routine's prompt.md into --dir, created when missing.
+  prompt       writes the routine's prompt.md into --dir, created when missing: a fixed
+               prompt that has the Worker read .github/factory/worker.md on --branch
+               and follow it.
 
   Each takes exactly the flags shown. Each file prints wrote, identical, overwrote
   or refused: a file whose content differs is refused unless --force overwrites it.
