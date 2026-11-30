@@ -43,7 +43,7 @@ At the third failed round the factory's recap says that fixing finding after fin
 ## Turn
 
 - The owner comments while the pull request is ready: mark it draft at once, which cancels the running round and counts none, follow his comment, then mark it ready again.
-- A red `test` or a conflict while it is ready turns it back into a draft and cancels the running review, which counts for nothing; the red `test` is a failed round of its own. Fix it, then mark it ready again.
+- A red `test` or a conflict while it is ready turns it back into a draft and cancels the running review, which counts for nothing; the red `test` is a failed round of its own, unless the CI of `dev` was red when it ended: the workflow reads that from `dev`'s own runs, and no comment or label of yours changes it. Fix it, then mark it ready again.
 
 ## Stop
 
