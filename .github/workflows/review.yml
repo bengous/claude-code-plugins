@@ -1,6 +1,9 @@
 name: Code Review
+# pull_request_target runs this file as it is on dev, so a pull request cannot edit the review that judges it, this
+# file included: its head is checked out in pr-head/ as data, read by the model and never run. The cost: a broken
+# review on dev judges its own fix, which may need the owner to lift the ruleset for one merge.
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, ready_for_review, reopened, converted_to_draft]
   merge_group:
 # A push cancels the review of the commit it replaces, so a stale run posts nothing. So does a pull request marked
@@ -16,7 +19,7 @@ jobs:
   # stopped it and the owner has not restarted it: he restarts it with a comment of his own since the stop, after
   # which a ready runs a round with a fresh count.
   turn:
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.base.ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'needs-human')
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false && github.event.pull_request.base.ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'needs-human')
     runs-on: ubuntu-latest
     # GitHub refuses this token a flip between draft and ready without contents: write. The job runs only the
     # script below: no checkout, no code of the pull request, no model.
@@ -86,8 +89,9 @@ jobs:
     needs: turn
     # A draft is reviewed once, when it becomes ready. A pull request against another base is not reviewed. Nor is
     # one the factory stopped, which waits for the owner: a push to it runs no model, and the verdict job below
-    # holds it red until he restarts it. Nor one the turn job handed back.
-    if: needs.turn.outputs.go == 'true'
+    # holds it red until he restarts it. Nor one the turn job handed back. Nor one from a fork: this job holds the
+    # owner's token, which pull_request_target would hand to it.
+    if: needs.turn.outputs.go == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     # Read access, and an OIDC token for claude-code-action: this job hands the pull request's text to a model.
     permissions:
@@ -98,8 +102,6 @@ jobs:
       id-token: write
     outputs:
       verdict: ${{ steps.review.outputs.structured_output }}
-      outside: ${{ steps.change.outputs.outside }}
-      self: ${{ steps.change.outputs.self }}
       started: ${{ steps.start.outputs.started }}
       who: ${{ steps.start.outputs.who }}
     env:
@@ -111,6 +113,7 @@ jobs:
       AUTHOR: ${{ github.event.pull_request.user.login }}
       OWNER: bengous
     steps:
+      # The root is dev, whose files run: the review command, the settings, the scripts below.
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 1
@@ -159,26 +162,35 @@ jobs:
           files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')
           # The list is optional: a repository without it gets the normal depth everywhere.
           sensitive=$(gh api "repos/$REPO/contents/.github/deep-review-paths?ref=$BASE" --jq .content 2>/dev/null | base64 -d | awk '!/^#/ && NF {print $1}' || true)
-          owned=$(gh api "repos/$REPO/contents/.github/CODEOWNERS?ref=$BASE" --jq .content 2>/dev/null | base64 -d | awk '!/^#/ && NF {print $1}' || true)
           effort=high
           deep=""
-          outside=0
           while IFS= read -r f; do
             for p in $sensitive; do
               case "/$f" in "$p"*) effort=xhigh; deep="--deep " ;; esac
             done
-            held=0
-            for p in $owned; do
-              case "/$f" in "$p"*) held=1 ;; esac
-            done
-            if [ "$held" -eq 0 ]; then outside=$((outside + 1)); fi
           done <<<"$files"
           {
             echo "effort=$effort"
             echo "target=$deep$REPO/pull/$PR"
-            echo "outside=$outside"
-            echo "self=$(grep -cx '\.github/workflows/review\.yml' <<<"$files" || true)"
           } >> "$GITHUB_OUTPUT"
+      # The pull request's head, as data: the model reads it, nothing runs it. No credential stays in its git config.
+      # Claude Code loads a skill, a command or an agent of a .claude/ folder below the root once the model reads a
+      # file beside it: the head's are left out of the checkout, and the reviewer reads them in the diff.
+      - name: Check out the pull request's head in pr-head/
+        if: steps.start.outputs.started == 'true'
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr-head
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/.claude/skills/
+            !**/.claude/commands/
+            !**/.claude/agents/
       - uses: anthropics/claude-code-action@v1.0.289
         id: review
         if: steps.start.outputs.started == 'true'
@@ -189,11 +201,14 @@ jobs:
           prompt: "/pr-review --comment ${{ steps.change.outputs.target }}"
           # The repository's settings are a workstation's: SessionStart hooks that start headless runs, and an
           # allow-list that lets a session fetch and run code. Neither belongs in a job that reads a pull
-          # request's text with a token in its environment: the hooks are off, and those tools are denied.
+          # request's text with a token in its environment: the hooks are off, and those tools are denied. The
+          # pull request's own CLAUDE.md, rules and skills in pr-head/ are text to judge: none loads as an
+          # instruction, and no skill runs a shell command.
           claude_args: |
             --model claude-opus-5-5
             --effort ${{ steps.change.outputs.effort }}
-            --settings '{"disableAllHooks":true}'
+            --settings '{"disableAllHooks":true,"disableSkillShellExecution":true,"claudeMdExcludes":["**/pr-head/**"]}'
+            --append-system-prompt "The root of the working directory is the base branch. The head of the pull request is checked out in pr-head/: read each changed file there, and give every path you return, in comments and in read, from the root of the repository, without the pr-head/ prefix."
             --disallowedTools "WebSearch" "WebFetch" "Bash(curl:*)" "Bash(node:*)" "Bash(npm:*)" "Bash(npx:*)" "Bash(pnpm:*)" "Bash(pnpx:*)" "Bash(bun:*)"
             --json-schema '{"type":"object","properties":{"findings":{"type":"integer","minimum":0},"nits":{"type":"integer","minimum":0},"comments":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"line":{"type":"integer","minimum":1},"body":{"type":"string"}},"required":["path","line","body"]}},"read":{"type":"array","items":{"type":"string"}},"issue":{"type":["integer","null"]},"round":{"type":"string","enum":["first","later"]}},"required":["findings","nits","comments","read","issue","round"]}'
   review:
@@ -201,7 +216,7 @@ jobs:
     # The merge queue requires every required check on its merge group; a skipped job reports success. On a
     # draft the job runs and fails: skipped, it would read green on a head no round has read, and stay the
     # head's verdict from the moment the draft is marked ready until its review ends.
-    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request_target' }}
     runs-on: ubuntu-latest
     # The recap of the round, the flip back to draft and the label of a stop need write access, which no model
     # gets: this job runs none. GitHub refuses the flip without contents: write.
@@ -219,14 +234,18 @@ jobs:
       OWNER: bengous
       TRUNK_CI: CI
       VERDICT: ${{ needs.read.outputs.verdict }}
-      OUTSIDE: ${{ needs.read.outputs.outside }}
-      SELF: ${{ needs.read.outputs.self }}
       STARTED: ${{ needs.read.outputs.started }}
       GO: ${{ needs.turn.outputs.go }}
       WHY: ${{ needs.turn.outputs.why }}
       RESTARTED: ${{ needs.turn.outputs.restarted }}
       WHO: ${{ needs.read.outputs.who }}
     steps:
+      # A fork's pull request gets no run of the job that holds the owner's token, so no round reads it.
+      - name: Hold a pull request from a fork
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "::error::A pull request from a fork is not reviewed: the review runs on pull requests from this repository only."
+          exit 1
       - name: Hold a draft, which no round reads
         if: github.event.pull_request.draft == true
         run: |
@@ -288,16 +307,6 @@ jobs:
               echo "::notice::Not reviewed: no move of $OWNER started this pull request. He labels it ready to have it reviewed."
             fi
             exit 0
-          fi
-          # claude-code-action skips itself when this file differs from dev. Only a pull request that stays
-          # inside the paths of CODEOWNERS goes through unreviewed: the owner gate holds it for the owner.
-          if [ -z "$VERDICT" ] && [ "${SELF:-0}" -gt 0 ]; then
-            if [ "${OUTSIDE:-1}" -eq 0 ]; then
-              echo "::notice::Not reviewed: this pull request changes the review workflow."
-              exit 0
-            fi
-            echo "::error::This pull request changes the review workflow and files outside the paths of CODEOWNERS: the review cannot run on it. Split it."
-            exit 1
           fi
           # `findings` counts the Important ones alone, which block; a Nit is posted and blocks nothing.
           findings=$(jq -er .findings <<<"$VERDICT")

@@ -27,9 +27,8 @@ The last round stopped at the newer of these two commits of the pull request:
 - the commit your newest earlier comment was posted on, its `original_commit_id`; your comments are those whose `user.login` is `github-actions[bot]`, which posts them for you in the round's review, or `claude[bot]`, which posted them before;
 - the newest commit whose `review` check succeeded, which a clean round leaves behind: `gh api repos/<owner>/<repo>/pulls/<number>/commits --paginate` lists the commits, and `gh api repos/<owner>/<repo>/commits/<sha>/check-runs` gives the checks of one.
 
-A `review` check can succeed without a round. The workflow lets three pull requests through unread, and says so in a notice that starts `Not reviewed`:
+A `review` check can succeed without a round. The workflow lets two pull requests through unread, and says so in a notice that starts `Not reviewed`:
 
-- one that changes the review workflow;
 - one that no move of the owner started: someone else opened it, and the owner has not labeled it `ready`;
 - a dependency update of Renovate the owner gate does not hold for the owner, a `tier:low` that is not a `major`, and that the owner has not labeled `ready`: a held update is read with no label of his.
 
