@@ -94,6 +94,20 @@ describe.each(WORKFLOWS)("%s", (file) => {
     });
   });
 
+  test("no skill, command or agent of the head reaches pr-head/, at any depth", async () => {
+    const head = stepsOf(await workflowOf(file), "read").find(
+      (step) => step.with?.["path"] === "pr-head",
+    );
+
+    expect(head?.with?.["sparse-checkout-cone-mode"]).toBe(false);
+    expect(String(head?.with?.["sparse-checkout"]).trim().split("\n")).toEqual([
+      "/*",
+      "!**/.claude/skills/",
+      "!**/.claude/commands/",
+      "!**/.claude/agents/",
+    ]);
+  });
+
   test("nothing from pr-head/ runs: no script, no working directory, no action of it", async () => {
     const workflow = await workflowOf(file);
 

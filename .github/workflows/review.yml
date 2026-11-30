@@ -174,6 +174,8 @@ jobs:
             echo "target=$deep$REPO/pull/$PR"
           } >> "$GITHUB_OUTPUT"
       # The pull request's head, as data: the model reads it, nothing runs it. No credential stays in its git config.
+      # Claude Code loads a skill, a command or an agent of a .claude/ folder below the root once the model reads a
+      # file beside it: the head's are left out of the checkout, and the reviewer reads them in the diff.
       - name: Check out the pull request's head in pr-head/
         if: steps.start.outputs.started == 'true'
         uses: actions/checkout@v7.0.1
@@ -183,6 +185,12 @@ jobs:
           path: pr-head
           fetch-depth: 1
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !**/.claude/skills/
+            !**/.claude/commands/
+            !**/.claude/agents/
       - uses: anthropics/claude-code-action@v1.0.289
         id: review
         if: steps.start.outputs.started == 'true'
