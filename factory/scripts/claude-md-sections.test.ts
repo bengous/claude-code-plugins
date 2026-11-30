@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { CLAUDE_MD_SECTIONS, ROUTINE_PROMPT, TEMPLATES_DIR } from "./templates.ts";
+import { CLAUDE_MD_SECTIONS, TEMPLATES_DIR } from "./templates.ts";
 
 /** The lines of a template that speak of a pull request's body without sending to the `pr` skill. */
 function bodyRules(path: string): string[] {
@@ -23,6 +23,6 @@ test("the verify hook sends a session back to verify, and leaves the pull reques
   expect(bodyRules("repo/.claude/hooks/require-verify.sh")).toEqual([]);
 });
 
-test("the routine's prompt leaves how to write a pull request body to the pr skill", () => {
-  expect(bodyRules(ROUTINE_PROMPT)).toEqual([]);
+test("the Worker's instructions leave how to write a pull request body to the pr skill", () => {
+  expect(bodyRules("repo/.github/factory/worker.md")).toEqual([]);
 });

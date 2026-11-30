@@ -2,6 +2,36 @@
 
 One worked example per row of the views table in `SKILL.md`, then the line a decision hangs on and the stills of a UI proof. Most come from bengous/arbre-genealogique-bengolea-src#76: 152 files, about 120 of them moved into `archive/`, a pipeline taken out of every tool, a data model changed. Its first body was six sections of prose; the shape below is what it should have led with. The call tree and the component tree come from Matt Pocock's `pr` and Dex Horthy's `show-me`: `../CREDITS.md`.
 
+## A flow: before and after
+
+A change that moves a flow, a state or who acts at a step shows the flow twice, first under **Start at**: `**Before**` then `**After**`, each a diagram, the delta coloured in the After. A `stateDiagram-v2` for states, a `sequenceDiagram` for who acts. The worked body: `bodies/flow.md`.
+
+**Before**: the agent hands the review to the factory, and the owner learns nothing.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant A as agent
+  participant F as factory
+  participant O as owner
+  A->>F: marks the pull request ready
+  F->>A: review round, Important finding
+```
+
+**After**: the third failed round hands it to the owner.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant A as agent
+  participant F as factory
+  participant O as owner
+  A->>F: marks the pull request ready
+  F->>A: review round, Important finding
+  F->>O: third failed round: needs-human
+  O->>A: a comment that says what to do
+```
+
 ## An architecture: the shape changes
 
 Nodes vanish and the flow reroutes. The body holds one view, the After: what replaced the old shape is in blue, what was archived is dashed, and the Before is what the issue describes. The legend comes first.

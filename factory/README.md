@@ -28,7 +28,7 @@ sequenceDiagram
 
 1. The owner labels his own issue `ready`; `dispatch.yml` fires a claude.ai routine through its API trigger.
 2. The routine's cloud session, the Worker, reads its instructions, `.github/factory/worker.md` as it is on the default branch, then replaces `ready` with `in-progress`, implements the issue per `CLAUDE.md`, runs the repository's `verify` skill, and opens a pull request with auto-merge on. A hook keeps it from ending its turn on a working tree it has not verified.
-3. `review.yml` reviews each push and fails while it has a finding. At the third commit on which `review` or `test` failed, or at a force-push, which drops the commits the count reads, it labels the pull request and its issue `needs-human`, and the Worker stops until the owner comments what to do and removes the label.
+3. `review.yml` reviews each push and fails while it has a finding. A red `test` counts as a failed round only when the default branch was green as it ended: `review.yml` reads that from the default branch's own CI runs, the newest push whose run had ended by then, since a pull request's `test` runs on its merge with that branch; no comment, label or check of the Worker's changes it. At the third commit on which `review` or `test` failed, or at a force-push, which drops the commits the count reads, it labels the pull request and its issue `needs-human`, and the Worker stops until the owner comments what to do and removes the label.
 4. `owner-gate.yml` gives the head commit a tier. A floor decides first: a path of `CODEOWNERS`, a path or a line cap of `tier.json`. Past it, Claude Haiku reads the diff alone and answers whether a revert undoes the change and a check catches a mistake in it. `tier:low` lands once `test`, `review` and `owner-gate` are green; `tier:human` waits for the owner's `human-approved` label, which any push removes. A pull request against another base than the default branch stays red on `owner-gate` and `review`; after its base is changed, a push runs them again.
 5. Auto-merge squashes the pull request, through the merge queue where the repository has one.
 
@@ -36,12 +36,14 @@ Two cases have no event of their own on a pull request, and each has a workflow:
 
 | Case | Workflow | What it does |
 |------|----------|--------------|
-| A pull request conflicts with the default branch | `conflict.yml`, on each push to it | Sets a failed `conflict` status on the head commit, which auto-fix delivers to the session. A third conflict, or a conflict after a force-push, labels the pull request `needs-human` |
-| The default branch's CI turns red | `trunk-red.yml`, when the CI workflow completes | Opens a `trunk-red` issue and fires the routine on it. After two repairs that leave it red, the issue is `needs-human` and no Worker starts. A green run closes, as not planned, an open one no Worker claimed |
+| A pull request conflicts with the default branch | `conflict.yml`, on each push to it, and when a pull request against it opens or is pushed | Sets a failed `conflict` status on the head commit, which auto-fix delivers to the session; on a pull request's own event, a head that merges cleanly gets a green one. A third conflict, or a conflict after a force-push, labels the pull request `needs-human` |
+| The default branch's CI turns red | `trunk-red.yml`, when the CI workflow completes | Opens a `trunk-red` issue and fires the routine on it. After two repairs that leave it red, the issue is `needs-human` and no Worker starts. A green run closes, as not planned, an open one no Worker claimed, and puts back to work each issue labelled `blocked-by-trunk` that the owner once labelled `ready` without an app, or that is its own repair issue: it labels it `ready`, fires the routine on it and takes `blocked` and `blocked-by-trunk` off, so the next green run passes it by |
 
-A session stopped by something outside its issue comments on the issue and labels it `blocked`; the owner labels it `ready` again once the way is clear.
+A session stopped by something outside its issue comments on the issue and labels it `blocked`; the owner labels it `ready` again once the way is clear. A session stopped by a test that fails on the red default branch itself adds `blocked-by-trunk`, and `trunk-red.yml` restarts it once that branch is green: the restarted Worker merges the branch into its open pull request, whose checks run again, and a `tier:human` one still waits for the owner's `human-approved`.
 
 A Renovate update that turns `test` red gets a `renovate-red` issue from `renovate-red.yml`, which fires the routine on it: one attempt per update, the next failure is `needs-human`. This repository runs it; it reaches `templates/` once a trial repository has run it.
+
+A `tier:human` pull request whose `test` and `review` are green waits on the owner's `human-approved` alone, and no check that turns green tells him. `owner-mention.yml`, each time the `CI`, `Code Review` or `Owner gate` workflow ends, reads every ready pull request against `dev` at its head: one labelled `tier:human`, without `human-approved` or `needs-human`, whose latest `test` and `review` are green and whose `owner-gate` has ended on that head gets one comment from `github-actions[bot]` that mentions the owner, once per head commit, whoever opened it. A comment under his own login, as the Worker and his sessions write, would not notify him. `scripts/ci/owner-mention.ts`, from `dev`, reads GitHub's JSON and decides. This repository runs it, like `renovate-red.yml`.
 
 The merge closes the issue through its pull request's `Closes #N`, which wakes no session: `unclaim.yml`, on the issue's close, removes `in-progress`.
 
@@ -66,9 +68,10 @@ Each repository has its own environment on claude.ai, which keeps its own copy o
 
 | Label | On | Set by | Meaning |
 |-------|----|--------|---------|
-| `ready` | issue | the owner, without an app; `trunk-red.yml` and `renovate-red.yml` on their own issues | Start a Worker on it |
+| `ready` | issue | the owner, without an app; `trunk-red.yml` and `renovate-red.yml` on their own issues; `trunk-red.yml` on an issue blocked by the trunk | Start a Worker on it |
 | `in-progress` | issue | the Worker; removed by `unclaim.yml` when the issue closes | Claimed |
-| `blocked` | issue | the Worker | Something outside the issue stops it |
+| `blocked` | issue | the Worker; removed by `trunk-red.yml` beside `blocked-by-trunk` | Something outside the issue stops it |
+| `blocked-by-trunk` | issue | the Worker; removed by `trunk-red.yml` | The block is the red default branch: the next green run restarts the issue |
 | `needs-human` | issue and pull request | the round cap, the conflict bound, the trunk bound, the Renovate bound | A bound was reached: the factory stopped |
 | `trunk-red` | issue | `trunk-red.yml` | The repair issue of a red default branch |
 | `renovate-red` | issue | `renovate-red.yml` | The repair issue of a Renovate update that turned `test` red |

@@ -1,33 +1,49 @@
 name: Conflict
 # GitHub emits no event when a push to dev makes a pull request conflict, so its session never hears of it.
 # This workflow turns the conflict into a failed commit status, which auto-fix delivers like any red check.
+# A pull request that already conflicts when it opens, or after a push to its branch, is checked on that event:
+# pull_request_target fires there where pull_request does not, and it runs this file as it is on dev.
 on:
   push:
     branches: [dev]
+  pull_request_target:
+    branches: [dev]
+    types: [opened, synchronize, reopened]
 jobs:
   conflict:
     runs-on: ubuntu-latest
-    # A label on a pull request needs pull-requests: write; issues: write alone is refused there.
+    # A label on a pull request needs pull-requests: write; issues: write alone is refused there. The flip back to
+    # draft needs contents: write, without which GitHub refuses it; no code of the pull request runs here.
     permissions:
-      contents: read
+      contents: write
       pull-requests: write
       issues: write
       statuses: write
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
+      # Set on a pull request's event alone: the run then checks that pull request, not every open one.
+      PR: ${{ github.event.pull_request.number }}
+      # The head a push to the pull request replaced; a push to $BRANCH has a before of its own, left out.
+      BEFORE: ${{ github.event_name == 'pull_request_target' && github.event.before || '' }}
       BRANCH: dev
       OWNER: bengous
     steps:
-      # The pushed commit with its whole history: git needs the common ancestor to compute a merge. A pull
-      # request's commits are fetched as data and merged in memory; none of its code runs.
+      # The tip of dev with its whole history: git needs the common ancestor to compute a merge. On a pull
+      # request's event too, checkout takes dev, not the pull request. Its commits are fetched as data and
+      # merged in memory; none of its code runs.
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
       - name: Set a failed conflict status on each pull request of the factory that conflicts
         run: |
           set -euo pipefail
-          prs=$(gh api --paginate "repos/$REPO/pulls?state=open&base=$BRANCH&per_page=100" --jq '.[].number')
+          if [ -n "${PR:-}" ]; then
+            prs=$PR
+          else
+            prs=$(gh api --paginate "repos/$REPO/pulls?state=open&base=$BRANCH&per_page=100" --jq '.[].number')
+          fi
           for pr in $prs; do
             # A pull request of the factory is one whose commits carry a Claude-Session trailer.
             commits=$(gh api --paginate "repos/$REPO/pulls/$pr/commits?per_page=100" --jq '.[] | "\(.sha) \(.commit.message | test("(^|\n)Claude-Session: "))"')
@@ -42,21 +58,33 @@ jobs:
             git merge-tree --write-tree HEAD "$head" >/dev/null 2>&1 || merged=$?
             if [ "$merged" -eq 0 ]; then
               echo "#$pr: merges cleanly"
+              # A push to the pull request may have resolved a conflict its previous head carried: the new head
+              # says so. A push to $BRANCH leaves the heads that merge cleanly alone, as each one adds a status.
+              if [ -n "${PR:-}" ]; then
+                gh api -X POST "repos/$REPO/statuses/$head" -f state=success -f context=conflict \
+                  -f description="Merges cleanly with $BRANCH." --silent
+              fi
               continue
             fi
             if [ "$merged" -ne 1 ]; then
               echo "::warning::#$pr: git could not compute its merge with $BRANCH (exit $merged). The next push to $BRANCH tries again."
               continue
             fi
+            # The bound counts conflicts with $BRANCH, not pushes: a head pushed while its conflict stands gets
+            # a "Still conflicts" status, which the count leaves out.
             marked=0
             on_head=0
             while read -r sha _; do
-              failed=$(gh api "repos/$REPO/commits/$sha/statuses?per_page=100" --jq '[.[] | select(.context == "conflict" and .state == "failure")] | length')
-              if [ "$failed" -gt 0 ]; then
-                marked=$((marked + 1))
-                if [ "$sha" = "$head" ]; then on_head=1; fi
-              fi
+              counts=$(gh api "repos/$REPO/commits/$sha/statuses?per_page=100" \
+                --jq '[.[] | select(.context == "conflict" and .state == "failure")] | "\(length) \([.[] | select((.description // "") | startswith("Conflicts with"))] | length)"')
+              read -r failed first <<<"$counts"
+              if [ "$first" -gt 0 ]; then marked=$((marked + 1)); fi
+              if [ "$failed" -gt 0 ] && [ "$sha" = "$head" ]; then on_head=1; fi
             done <<<"$commits"
+            still=0
+            if [ -n "${BEFORE:-}" ]; then
+              still=$(gh api "repos/$REPO/commits/$BEFORE/statuses?per_page=100" --jq '[.[] | select(.context == "conflict" and .state == "failure")] | length')
+            fi
             # A force-push drops the commits that carried the status, so the count cannot hold: one since the
             # owner last removed needs-human stops the pull request too.
             events=$(gh api --paginate "repos/$REPO/issues/$pr/events?per_page=100" \
@@ -65,6 +93,10 @@ jobs:
             forced=$(awk -v since="$restarted" '$1 == "head_ref_force_pushed" && $3 > since' <<<"$events" | wc -l)
             if [ "$on_head" -eq 1 ]; then
               echo "#$pr: conflicts, and its head already carries the status"
+            elif [ "$forced" -eq 0 ] && [ "$still" -gt 0 ]; then
+              gh api -X POST "repos/$REPO/statuses/$head" -f state=failure -f context=conflict \
+                -f description="Still conflicts with $BRANCH: merge $BRANCH into this branch and resolve." --silent
+              echo "#$pr: still conflicts after a push, status set on $head"
             elif [ "$marked" -ge 2 ] || [ "$forced" -gt 0 ]; then
               # Two commits already carried the status and it conflicts again, or a force-push hid how many
               # did: the factory stops here. A label already on is left alone, so the time of the stop holds.
@@ -77,5 +109,17 @@ jobs:
               gh api -X POST "repos/$REPO/statuses/$head" -f state=failure -f context=conflict \
                 -f description="Conflicts with $BRANCH: merge $BRANCH into this branch and resolve." --silent
               echo "#$pr: conflicts, status set on $head"
+              # A ready pull request is the factory's turn: a conflict hands it back to its worker as a draft and
+              # cancels the round that reads it, which then counts for nothing.
+              draft=$(gh api "repos/$REPO/pulls/$pr" --jq .draft)
+              if [ "$draft" = false ]; then
+                gh pr ready "$pr" --repo "$REPO" --undo || echo "::warning::#$pr could not be turned back into a draft."
+                runs=$(gh api "repos/$REPO/actions/workflows/review.yml/runs?head_sha=$head&per_page=100" \
+                  --jq '.workflow_runs[] | select(.status != "completed") | .id')
+                for run in $runs; do
+                  gh api -X POST "repos/$REPO/actions/runs/$run/cancel" --silent || true
+                done
+                echo "#$pr: a draft again"
+              fi
             fi
           done

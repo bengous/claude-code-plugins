@@ -1,17 +1,93 @@
 name: Code Review
 on:
   pull_request:
-    types: [opened, synchronize, ready_for_review, reopened]
+    types: [opened, synchronize, ready_for_review, reopened, converted_to_draft]
   merge_group:
-# A push cancels the review of the commit it replaces, so a stale run posts nothing.
+# A push cancels the review of the commit it replaces, so a stale run posts nothing. So does a pull request marked
+# draft: the worker hands it back that way when the owner comments during a round, and the cancelled round counts
+# for nothing. A flip the factory makes itself, with this token, starts no run.
 concurrency:
   group: review-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 jobs:
+  # A draft is the worker's turn, a ready pull request the factory's: marking it ready hands it over and starts a
+  # round. This job runs no model and decides whether the round may start. It hands the pull request back, as a
+  # draft with one comment, when it is marked ready while a review thread waits for an answer, or while the factory
+  # stopped it and the owner has not restarted it: he restarts it with a comment of his own since the stop, after
+  # which a ready runs a round with a fresh count.
+  turn:
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.base.ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'needs-human')
+    runs-on: ubuntu-latest
+    # GitHub refuses this token a flip between draft and ready without contents: write. The job runs only the
+    # script below: no checkout, no code of the pull request, no model.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      go: ${{ steps.turn.outputs.go }}
+      why: ${{ steps.turn.outputs.why }}
+      restarted: ${{ steps.turn.outputs.restarted }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      AUTHOR: ${{ github.event.pull_request.user.login }}
+      OWNER: bengous
+    steps:
+      - name: Whose turn it is
+        id: turn
+        run: |
+          set -euo pipefail
+          # A stop is the recap of the round that stopped the pull request, a review of this workflow that carries
+          # the marker. GitHub records no app behind a ready: the worker's, made under the owner's login through
+          # the Claude app, reads as his. It records one behind a comment, so the owner restarts a stopped pull
+          # request with a comment of his own, with no app behind it, written since the stop.
+          stopped=$(gh api --paginate "repos/$REPO/pulls/$PR/reviews?per_page=100" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- factory:stopped -->"))) | .submitted_at' | tail -n1)
+          restarted=""
+          if [ -n "$stopped" ]; then
+            restarted=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+              --jq ".[] | select(.user.login == \"$OWNER\" and .performed_via_github_app == null and .created_at > \"$stopped\") | .created_at" | head -n1)
+          fi
+          why=""
+          if [ -n "$stopped" ] && [ -z "$restarted" ]; then
+            why="The factory stopped this pull request at its last round, and no round runs until @$OWNER restarts it: a comment of his on this pull request that says what to do. A ready after it runs a round with a fresh count of three."
+          elif [ "$AUTHOR" != "renovate[bot]" ]; then
+            # A thread is answered once it is resolved or someone replied in it. Actions reports no resolved
+            # thread, so the threads are read here, when the pull request comes back to the factory.
+            # shellcheck disable=SC2016
+            open=$(gh api graphql --paginate -F owner="${REPO%/*}" -F name="${REPO#*/}" -F pr="$PR" -f query='
+              query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
+                repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+                  reviewThreads(first: 100, after: $endCursor) {
+                    pageInfo { hasNextPage endCursor }
+                    nodes { isResolved comments(first: 1) { totalCount nodes { url path } } }
+                  } } } }' \
+              --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false and .comments.totalCount == 1) | .comments.nodes[0] | "- `\(.path)`: \(.url)"')
+            if [ -n "$open" ]; then
+              why=$(printf 'Marked ready while a review thread waits for an answer: resolve the thread you fixed, reply in the one you decline, then mark it ready again. No round ran.\n\n%s' "$open")
+            fi
+          fi
+          go=true
+          if [ -n "$why" ]; then
+            go=false
+            # A flip refused leaves the pull request ready, and the comment still says why no round ran.
+            gh pr ready "$PR" --repo "$REPO" --undo || echo "::warning::#$PR could not be turned back into a draft."
+            gh api -X POST "repos/$REPO/issues/$PR/comments" --silent -f body="$why"
+          fi
+          {
+            echo "go=$go"
+            echo "restarted=$restarted"
+            echo "why=${why%%$'\n'*}"
+          } >> "$GITHUB_OUTPUT"
   read:
     name: review (read)
-    # A draft is reviewed once, when it becomes ready. A pull request against another base is not reviewed.
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.base.ref == 'dev'
+    needs: turn
+    # A draft is reviewed once, when it becomes ready. A pull request against another base is not reviewed. Nor is
+    # one the factory stopped, which waits for the owner: a push to it runs no model, and the verdict job below
+    # holds it red until he restarts it. Nor one the turn job handed back.
+    if: needs.turn.outputs.go == 'true'
     runs-on: ubuntu-latest
     # Read access, and an OIDC token for claude-code-action: this job hands the pull request's text to a model.
     permissions:
@@ -119,19 +195,20 @@ jobs:
             --effort ${{ steps.change.outputs.effort }}
             --settings '{"disableAllHooks":true}'
             --disallowedTools "WebSearch" "WebFetch" "Bash(curl:*)" "Bash(node:*)" "Bash(npm:*)" "Bash(npx:*)" "Bash(pnpm:*)" "Bash(pnpx:*)" "Bash(bun:*)"
-            --allowedTools "mcp__github_inline_comment__create_inline_comment"
-            --json-schema '{"type":"object","properties":{"findings":{"type":"integer","minimum":0},"read":{"type":"array","items":{"type":"string"}},"issue":{"type":["integer","null"]},"round":{"type":"string","enum":["first","later"]}},"required":["findings","read","issue","round"]}'
+            --json-schema '{"type":"object","properties":{"findings":{"type":"integer","minimum":0},"nits":{"type":"integer","minimum":0},"comments":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"line":{"type":"integer","minimum":1},"body":{"type":"string"}},"required":["path","line","body"]}},"read":{"type":"array","items":{"type":"string"}},"issue":{"type":["integer","null"]},"round":{"type":"string","enum":["first","later"]}},"required":["findings","nits","comments","read","issue","round"]}'
   review:
-    needs: read
+    needs: [turn, read]
     # The merge queue requires every required check on its merge group; a skipped job reports success. On a
     # draft the job runs and fails: skipped, it would read green on a head no round has read, and stay the
     # head's verdict from the moment the draft is marked ready until its review ends.
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
-    # The label and the comment of the round cap need write access, which no model gets: this job runs none.
+    # The recap of the round, the flip back to draft and the label of a stop need write access, which no model
+    # gets: this job runs none. GitHub refuses the flip without contents: write.
     permissions:
-      contents: read
+      contents: write
       checks: read
+      actions: read
       pull-requests: write
       issues: write
     env:
@@ -140,10 +217,14 @@ jobs:
       PR: ${{ github.event.pull_request.number }}
       HEAD: ${{ github.event.pull_request.head.sha }}
       OWNER: bengous
+      TRUNK_CI: CI
       VERDICT: ${{ needs.read.outputs.verdict }}
       OUTSIDE: ${{ needs.read.outputs.outside }}
       SELF: ${{ needs.read.outputs.self }}
       STARTED: ${{ needs.read.outputs.started }}
+      GO: ${{ needs.turn.outputs.go }}
+      WHY: ${{ needs.turn.outputs.why }}
+      RESTARTED: ${{ needs.turn.outputs.restarted }}
       WHO: ${{ needs.read.outputs.who }}
     steps:
       - name: Hold a draft, which no round reads
@@ -169,8 +250,8 @@ jobs:
             echo "::error::needs-human: the factory stopped this pull request. $OWNER comments what to do and removes the label."
             exit 1
           fi
-      # A clean round posts nothing on the pull request: the run's summary is its trace. The reviewer's answer is
-      # text an agent's pull request can steer, so no shell reads it: jq takes it from the environment, and every
+      # The run's summary is the trace of what the round read; the pull request gets its recap below. The reviewer's
+      # answer is text an agent's pull request can steer, so no shell reads it: jq takes it from the environment, and every
       # field reaches the summary HTML-escaped inside <pre>, as text, never as Markdown or markup.
       - name: Write what the round read to the summary
         if: env.VERDICT != ''
@@ -189,8 +270,13 @@ jobs:
               ($read[] | "  " + .),
               "</pre>"
           ' >> "$GITHUB_STEP_SUMMARY"
+      - name: Hold a pull request the turn job handed back
+        if: env.GO == 'false'
+        run: |
+          echo "::error::Back to draft, no round ran: $WHY"
+          exit 1
       # The author's session can resolve a review thread it declines, so the thread rule alone does not hold a finding.
-      - name: Fail while the review has findings, and stop at the third failed round
+      - name: Fail while the review has findings, recap the round, ask for a new approach at the third failed round, and stop at the fourth
         run: |
           set -euo pipefail
           # No move of the owner started it, so no round read it: the owner gate holds it for the owner,
@@ -213,13 +299,18 @@ jobs:
             echo "::error::This pull request changes the review workflow and files outside the paths of CODEOWNERS: the review cannot run on it. Split it."
             exit 1
           fi
+          # `findings` counts the Important ones alone, which block; a Nit is posted and blocks nothing.
           findings=$(jq -er .findings <<<"$VERDICT")
-          echo "Review: $findings finding(s)." >> "$GITHUB_STEP_SUMMARY"
-          # A failed round is a commit of the pull request on which review or test failed. The count starts again
-          # when the owner restarts a stopped pull request: he comments what to do and removes needs-human.
-          # GitHub records the app behind a comment and behind a label added, not behind a label removed, so the
-          # author's session can remove the label under the owner's login. The removal counts only with a
-          # comment the owner wrote himself since the stop.
+          nits=$(jq -er .nits <<<"$VERDICT")
+          echo "Review: $findings Important finding(s), $nits Nit(s)." >> "$GITHUB_STEP_SUMMARY"
+          # A failed round is a commit of the pull request on which review or test failed; a red test or a conflict
+          # also hands the pull request back as a draft, and the review round that flip cancels counts for nothing.
+          # The count starts again when the
+          # owner restarts a stopped pull request: by a comment of his since the stop, which the turn job reports, or, for
+          # one labelled needs-human, by commenting what to do and removing the label. GitHub records the app
+          # behind a comment and behind a label added, not behind a label removed, so the author's session can
+          # remove the label under the owner's login. The removal counts only with a comment the owner wrote
+          # himself since the stop.
           events=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" \
             --jq '.[] | select(.label.name == "needs-human") | "\(.event) \(.actor.login) \(.created_at)"')
           stopped=$(awk '$1 == "labeled" {print $3}' <<<"$events" | tail -n1)
@@ -230,48 +321,67 @@ jobs:
               --jq ".[] | select(.user.login == \"$OWNER\" and .performed_via_github_app == null and .created_at > \"$stopped\") | .created_at" | tail -n1)
             if [ -n "$said" ]; then since=$removed; fi
           fi
+          if [ -n "$RESTARTED" ] && [[ "$RESTARTED" > "$since" ]]; then since=$RESTARTED; fi
+          # A red test while the trunk was red is the trunk's, not the pull request's: no failed round. The workflow
+          # reads the trunk from the runs of its CI on the pushes to dev, never from the worker: no comment, label or
+          # check of the pull request changes the count. A test is the trunk's when, at the moment it ended, the
+          # newest push of dev whose CI run had ended had failed: the pull request's test ran on its merge with that
+          # dev, not on the base commit it branched from. A pull request red for its own reason while the trunk is
+          # red loses no round either; the count resumes once the trunk is green. A test older than the newest 100
+          # runs of the trunk finds none and counts, as before.
+          ci=$(gh api --paginate "repos/$REPO/actions/workflows?per_page=100" \
+            --jq ".workflows[] | select(.name == \"$TRUNK_CI\") | .id")
+          ci=${ci%%$'\n'*}
+          TRUNK='[]'
+          if [ -n "$ci" ]; then
+            TRUNK=$(gh api "repos/$REPO/actions/workflows/$ci/runs?branch=dev&event=push&status=completed&per_page=100" \
+              --jq '[.workflow_runs[] | {created_at, ended: .updated_at, conclusion}]')
+          fi
+          # The two filters below read it from the environment, each with the same `own`: a test the trunk excuses
+          # is not its own. With no run of the trunk, every red test is the pull request's.
+          export TRUNK
           commits=$(gh api --paginate "repos/$REPO/pulls/$PR/commits?per_page=100" --jq '.[].sha')
           # This commit counts when the review has a finding, or when its test already failed. Every earlier
           # one counts whatever this one gives: a test that fails after its review ended is counted by the next push.
           rounds=0
           while IFS= read -r sha; do
             if [ "$sha" = "$HEAD" ]; then continue; fi
-            # A red review counts when its run read the commit. On a draft, and against another base, this job
-            # fails with `review (read)` skipped: no round judged that head, and a branch pushed three times as
-            # a draft would be stopped the moment it is marked ready. A workflow run is one check suite, which
-            # keeps every attempt of a job: the last attempt speaks, so a red job re-run green is no round.
+            # A red review counts when its run read the commit. On a draft, on a pull request the turn job handed
+            # back, and against another base, this job fails with `review (read)` skipped: no round judged that
+            # head. A workflow run is one check suite, which keeps every attempt of a job: the last attempt
+            # speaks, so a red job re-run green is no round.
             red=$(gh api --paginate --slurp "repos/$REPO/commits/$sha/check-runs?filter=all&per_page=100" \
-              | jq --arg since "$since" '[.[].check_runs[] | select(.completed_at != null)] as $runs
+              | jq --arg since "$since" 'def own: .completed_at as $at | ([env.TRUNK // "[]" | fromjson | .[] | select(.ended <= $at)] | max_by(.created_at)) as $dev
+                  | $dev == null or ($dev.conclusion != "failure" and $dev.conclusion != "timed_out");
+                [.[].check_runs[] | select(.completed_at != null)] as $runs
                 | def ended($name):
                     [$runs[] | select(.name == $name)] | group_by(.check_suite.id) | map(max_by(.completed_at));
                   [ended("review (read)")[] | select(.conclusion == "success") | .check_suite.id] as $read
-                | [ended("test")[], (ended("review")[] | select(.check_suite.id as $suite | any($read[]; . == $suite)))]
+                | [(ended("test")[] | select(own)), (ended("review")[] | select(.check_suite.id as $suite | any($read[]; . == $suite)))]
                 | map(select(.conclusion == "failure" and .completed_at > $since))
                 | length')
             if [ "$red" -gt 0 ]; then rounds=$((rounds + 1)); fi
           done <<<"$commits"
+          # The round's number: the failed rounds before it, plus this one.
+          round=$((rounds + 1))
           this=0
           if [ "$findings" -gt 0 ]; then
             this=1
           else
             this=$(gh api "repos/$REPO/commits/$HEAD/check-runs?check_name=test&per_page=100" \
-              --jq "[.check_runs[] | select(.conclusion == \"failure\" and .completed_at > \"$since\")] | length | if . > 0 then 1 else 0 end")
+              | jq --arg since "$since" 'def own: .completed_at as $at | ([env.TRUNK // "[]" | fromjson | .[] | select(.ended <= $at)] | max_by(.created_at)) as $dev
+                  | $dev == null or ($dev.conclusion != "failure" and $dev.conclusion != "timed_out");
+                [.check_runs[] | select(.conclusion == "failure" and .completed_at > $since) | select(own)] | length | if . > 0 then 1 else 0 end')
           fi
           rounds=$((rounds + this))
-          echo "Failed rounds since the owner last removed needs-human: $rounds." >> "$GITHUB_STEP_SUMMARY"
+          echo "Failed rounds since the owner last restarted it: $rounds." >> "$GITHUB_STEP_SUMMARY"
           # A force-push drops the earlier commits from the pull request, and the failed rounds counted on them:
           # the count cannot hold, so a force-push since the owner's last restart stops the pull request too.
           # Renovate's own are left out: it keeps its branch on its base by writing its one commit again, and
           # no session counts rounds on a pull request it opened.
           forced=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" \
             --jq ".[] | select(.event == \"head_ref_force_pushed\" and .actor.login != \"renovate[bot]\" and .created_at > \"$since\") | .created_at" | wc -l)
-          stop=""
           if [ "$forced" -gt 0 ]; then
-            stop="The branch was force-pushed, which drops the commits the failed rounds are counted on."
-          elif [ "$rounds" -ge 3 ]; then
-            stop="Third failed round: \`review\` or \`test\` failed on $rounds commits of this pull request."
-          fi
-          if [ -n "$stop" ]; then
             labels=$(gh api "repos/$REPO/issues/$PR/labels" --paginate --jq '.[].name')
             if ! grep -qx needs-human <<<"$labels"; then
               gh api -X POST "repos/$REPO/issues/$PR/labels" -f "labels[]=needs-human" --silent
@@ -280,12 +390,59 @@ jobs:
                 gh api -X POST "repos/$REPO/issues/$issue/labels" -f "labels[]=needs-human" --silent
               done
               gh api -X POST "repos/$REPO/issues/$PR/comments" --silent \
-                -f body="$stop The factory stops here and labels it \`needs-human\`. @$OWNER: comment what to do, then remove the label. The count starts again from there."
+                -f body="The branch was force-pushed, which drops the commits the failed rounds are counted on. The factory stops here and labels it \`needs-human\`. @$OWNER: comment what to do, then remove the label. The count starts again from there."
             fi
             echo "::error::needs-human: the factory stopped this pull request. $OWNER comments what to do and removes the label."
             exit 1
           fi
-          if [ "$findings" -gt 0 ]; then
-            echo "::error::The review found $findings issue(s). Push a fix: the next review judges it."
-            exit 1
+          # Each round ends with one recap: a review of this job, in the Comment state, whose body names the round
+          # and carries its findings. The third failed round asks the author once for another approach, not one
+          # more fix of the same one; the next failed round stops the pull request, a draft whose recap names
+          # the owner. A re-run of the same run finds its recap and posts none again; a new round, on the same head
+          # too, posts its own.
+          rethink="<!-- factory:rethink -->"
+          reviews=$(gh api --paginate "repos/$REPO/pulls/$PR/reviews?per_page=100" \
+            --jq '.[] | select(.user.login == "github-actions[bot]") | "\(.submitted_at) \(.body | contains("<!-- factory:round '"$GITHUB_RUN_ID"' -->")) \(.body | contains("'"$rethink"'"))"')
+          posted=$(awk '$2 == "true"' <<<"$reviews" | wc -l)
+          asked=$(awk -v since="$since" '$3 == "true" && $1 > since' <<<"$reviews" | wc -l)
+          state=clean
+          if [ "$rounds" -ge 4 ]; then
+            state=stopped
+          elif [ "$this" -eq 1 ] && [ "$rounds" -ge 3 ] && [ "$asked" -eq 0 ]; then
+            state=rethink
+          elif [ "$findings" -gt 0 ]; then
+            state=blocked
           fi
+          case "$state" in
+            clean) text="Tour $round/3: no blocking finding. Ready to merge." ;;
+            blocked) text="Tour $round/3: $findings Important finding(s), $nits Nit(s). Fix the Important ones, answer every thread, then mark it ready: that starts round $((round + 1))." ;;
+            rethink) text="$rethink Tour $round/3: $findings Important finding(s), $nits Nit(s), and fixing finding after finding has not converged. Rethink the approach once: say on this pull request what you change and why, push it, then mark it ready. The next failed round goes to the owner." ;;
+            stopped) text="<!-- factory:stopped --> Tour $round/3: \`review\` or \`test\` failed on $rounds commits of this pull request, after the new approach the third round asked for; $findings Important finding(s) in this one. The factory stops here: a ready of the worker's is refused. @$OWNER: comment on this pull request what to do; a ready after your comment runs a round with a fresh count of three." ;;
+          esac
+          if [ "$posted" -eq 0 ]; then
+            # The reviewer's comments are text an agent's pull request can steer: jq takes them from the
+            # environment and builds the request, no shell reads them.
+            body="<!-- factory:round $GITHUB_RUN_ID --> $text"
+            if ! jq -n --arg body "$body" --arg sha "$HEAD" \
+                '{commit_id: $sha, event: "COMMENT", body: $body, comments: [env.VERDICT | fromjson | .comments[]? | {path, line, side: "RIGHT", body}]}' \
+                | gh api -X POST "repos/$REPO/pulls/$PR/reviews" --input - --silent; then
+              # GitHub refuses the whole review when one comment's line is outside the diff: the findings then
+              # go in its body.
+              jq -n --arg body "$body" --arg sha "$HEAD" \
+                '{commit_id: $sha, event: "COMMENT",
+                  body: ([$body] + [env.VERDICT | fromjson | .comments[]? | "**`\(.path):\(.line)`**\n\n\(.body)"] | join("\n\n---\n\n"))}' \
+                | gh api -X POST "repos/$REPO/pulls/$PR/reviews" --input - --silent
+            fi
+          fi
+          if [ "$state" = clean ]; then exit 0; fi
+          # A blocking round hands the pull request back to the worker. A flip refused leaves it ready, and the
+          # red check and the recap still say what to do.
+          gh pr ready "$PR" --repo "$REPO" --undo || echo "::warning::#$PR could not be turned back into a draft."
+          if [ "$state" = stopped ]; then
+            echo "::error::Stopped: review or test failed on $rounds commits, after the new approach. $OWNER restarts it with a comment."
+          elif [ "$state" = rethink ]; then
+            echo "::error::Third failed round: rethink the approach once and say so on the pull request. The next failed round stops it."
+          else
+            echo "::error::The review found $findings issue(s). Fix them, answer every thread, then mark it ready: the next review judges it."
+          fi
+          exit 1

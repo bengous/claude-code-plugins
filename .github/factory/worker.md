@@ -18,7 +18,7 @@ Remove the label `ready` from the issue and add `in-progress`. A second run fire
 
 ## 3. Work
 
-Implement the issue per `CLAUDE.md`. Then run the repository's `verify` skill on your change, before the pull request and again after any later edit.
+If a pull request of yours that closes the issue is already open, the issue was restarted: work on its branch and keep auto-fix on for it until it merges, merge `dev` into it (never rebase), resolve so that both changes hold, run the tests, and push; then follow section 4. Otherwise, implement the issue per `CLAUDE.md`. Then run the repository's `verify` skill on your change, before the pull request and again after any later edit.
 
 Open a pull request against `dev` that closes the issue, ready for review, not a draft, its body written with the `pr` skill of the github-flow plugin. Enable auto-merge on it and keep auto-fix on until it merges. Where the repository has a merge queue, it squashes whatever method auto-merge reports: do not retry to change it.
 
@@ -34,6 +34,8 @@ Auto-fix wakes you on what happens to the pull request. Read its labels before a
 ## 5. Blocked
 
 When something outside the issue stops you, such as a test that already fails on `dev` before your change, do not repair it and push nothing. On a `trunk-red` or a `renovate-red` issue that failing test is the issue itself, not something outside it: repair it. Write one comment on the issue that says what blocks it, with the failing test or the error. Replace the label `in-progress` with `blocked`, and end the run. The owner labels the issue `ready` again once the way is clear.
+
+When what blocks you is a test that fails on `dev` itself while its CI is red there, add the label `blocked-by-trunk` beside `blocked`. Once the CI of `dev` is green again, `trunk-red.yml` labels the issue `ready`, takes `blocked` and `blocked-by-trunk` off and fires the routine on it, with no action from the owner. Add it for no other block.
 
 When what stops you is a host this session cannot reach or a system package it lacks, name it in that comment, and open a pull request against `dev` that adds it to `.github/factory/environment.json` or to `PACKAGES` in `.github/factory/setup.sh`, and changes nothing else, with auto-merge on like any pull request of yours: it waits for the owner's `human-approved`. The owner then applies it to the cloud environment, which a session cannot change.
 

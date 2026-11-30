@@ -1,0 +1,284 @@
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+
+import { parse } from "yaml";
+
+import {
+  type ApiCheckRun,
+  type ApiCheckRunPage,
+  type ApiComment,
+  type ApiPull,
+  decide,
+  type Gh,
+  markerOf,
+  mention,
+  parseArgs,
+} from "./owner-mention.ts";
+
+const HEAD = "abc1230000000000000000000000000000000000";
+
+const EARLIER = "fff9990000000000000000000000000000000000";
+
+/** A pull request of the listing, with fields GitHub returns that are not read here beside the ones that are. */
+function pull(number: number, labels: readonly string[], fields: Partial<ApiPull> = {}): ApiPull {
+  return {
+    number,
+    draft: false,
+    head: { sha: HEAD },
+    labels: labels.map((name) => ({ name, color: "ededed" })),
+    ...fields,
+  };
+}
+
+let nextId = 100;
+
+function run(
+  name: string,
+  conclusion: string | null,
+  fields: Partial<ApiCheckRun> = {},
+): ApiCheckRun {
+  nextId += 1;
+
+  return {
+    id: nextId,
+    name,
+    status: conclusion === null ? "in_progress" : "completed",
+    conclusion,
+    app: { slug: "github-actions" },
+    ...fields,
+  };
+}
+
+const green = (): ApiCheckRun[] => [
+  run("test", "success"),
+  run("review", "success"),
+  run("owner-gate", "failure"),
+];
+
+const bot = (body: string): ApiComment => ({ user: { login: "github-actions[bot]" }, body });
+
+describe("decide", () => {
+  test("a ready tier:human pull request with test and review green gets one mention of the owner", () => {
+    const decision = decide(pull(7, ["tier:human"]), green(), [], "bengous");
+
+    expect(decision.kind).toBe("mention");
+
+    if (decision.kind !== "mention") return;
+
+    expect(decision.body).toStartWith("@bengous ");
+    expect(decision.body).toContain("waits on your `human-approved` label alone");
+    expect(decision.body).toContain(markerOf(HEAD));
+  });
+
+  test("a comment of github-actions[bot] with this head's marker: no second mention", () => {
+    const comments = [bot(`@bengous … alone.\n\n${markerOf(HEAD)}`)];
+
+    expect(decide(pull(7, ["tier:human"]), green(), comments, "bengous")).toEqual({
+      kind: "skip",
+      why: `bengous was already mentioned on ${HEAD}`,
+    });
+  });
+
+  test("an earlier head's marker, or this head's marker under another login, still gets the mention", () => {
+    const comments: ApiComment[] = [
+      bot(markerOf(EARLIER)),
+      { user: { login: "bengous" }, body: markerOf(HEAD) },
+      { user: null, body: markerOf(HEAD) },
+      { user: { login: "github-actions[bot]" }, body: null },
+    ];
+
+    expect(decide(pull(7, ["tier:human"]), green(), comments, "bengous").kind).toBe("mention");
+  });
+
+  test.each<[string, ApiPull]>([
+    ["a draft", pull(7, ["tier:human"], { draft: true })],
+    ["a tier:low pull request", pull(7, ["tier:low"])],
+    ["one already labelled human-approved", pull(7, ["tier:human", "human-approved"])],
+    ["one the factory stopped", pull(7, ["tier:human", "needs-human"])],
+  ])("%s gets no mention", (_, pr) => {
+    expect(decide(pr, green(), [], "bengous").kind).toBe("skip");
+  });
+
+  test.each<[string, () => ApiCheckRun[]]>([
+    [
+      "a red test",
+      () => [run("test", "failure"), run("review", "success"), run("owner-gate", "failure")],
+    ],
+    [
+      "a test still running",
+      () => [run("test", null), run("review", "success"), run("owner-gate", "failure")],
+    ],
+    ["no review yet", () => [run("test", "success"), run("owner-gate", "failure")]],
+    [
+      "an owner gate that has not ended",
+      () => [run("test", "success"), run("review", "success"), run("owner-gate", null)],
+    ],
+    ["a newer red review behind an older green one", () => [...green(), run("review", "failure")]],
+    ["a newer test run that started again", () => [...green(), run("test", null)]],
+    [
+      "a green review reported by another app alone",
+      () => [
+        run("test", "success"),
+        run("review", "success", { app: { slug: "other" } }),
+        run("owner-gate", "failure"),
+      ],
+    ],
+  ])("%s gets no mention", (_, runs) => {
+    expect(decide(pull(7, ["tier:human"]), runs(), [], "bengous").kind).toBe("skip");
+  });
+
+  test("the newest run of each check speaks, by id, whatever the order GitHub lists them in", () => {
+    const older = run("review", "failure");
+    const newer = run("review", "success");
+
+    expect(decide(pull(7, ["tier:human"]), [newer, ...green(), older], [], "bengous").kind).toBe(
+      "mention",
+    );
+  });
+});
+
+/** A page as GitHub's REST API returns it, for the listings read here. */
+type Page =
+  | readonly ApiPull[]
+  | (ApiCheckRunPage & { readonly total_count: number })
+  | readonly ApiComment[];
+
+/** What a fake `gh` answers: the raw pages of each read, by the start of its path. */
+type Answers = Readonly<Record<string, readonly Page[]>>;
+
+interface FakeGh {
+  readonly gh: Gh;
+  readonly calls: string[][];
+}
+
+/** A gh that answers `api --paginate --slurp <path>` with the pages of `answers`, and records every call. */
+function fakeGh(answers: Answers): FakeGh {
+  const calls: string[][] = [];
+
+  const gh: Gh = (args) => {
+    calls.push([...args]);
+
+    if (args.includes("POST")) return Promise.resolve("");
+
+    const path = args.at(-1) ?? "";
+    const answer = Object.entries(answers).find(([prefix]) => path.startsWith(prefix));
+
+    return Promise.resolve(JSON.stringify(answer?.[1] ?? []));
+  };
+
+  return { gh, calls };
+}
+
+describe("mention", () => {
+  test("reads the API's raw pages and posts on the one pull request that waits on the owner", async () => {
+    const { gh, calls } = fakeGh({
+      "repos/o/r/pulls?state=open&base=dev": [
+        [pull(7, ["tier:human"]), pull(8, ["tier:low"])],
+        [
+          pull(9, ["tier:human"], { draft: true }),
+          pull(10, ["tier:human"], { head: { sha: EARLIER } }),
+        ],
+      ],
+      [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: green() }],
+      [`repos/o/r/commits/${EARLIER}/check-runs`]: [{ total_count: 3, check_runs: green() }],
+      "repos/o/r/issues/10/comments": [[bot(`older\n\n${markerOf(EARLIER)}`)]],
+    });
+
+    const lines = await mention(gh, "o/r", "bengous", "dev");
+
+    expect(lines[0]).toBe(`#7: mentioned bengous on ${HEAD}`);
+    expect(lines[1]).toStartWith("#8: labels [tier:low]");
+    expect(lines[2]).toBe("#9: a draft");
+    expect(lines[3]).toBe(`#10: bengous was already mentioned on ${EARLIER}`);
+
+    const posts = calls.filter((call) => call.includes("POST"));
+
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toContain("repos/o/r/issues/7/comments");
+    expect(posts[0]?.find((arg) => arg.startsWith("body="))).toContain(markerOf(HEAD));
+    expect(calls[0]).toEqual([
+      "api",
+      "--paginate",
+      "--slurp",
+      "repos/o/r/pulls?state=open&base=dev&per_page=100",
+    ]);
+  });
+
+  test("no open pull request against the base: one call, no post", async () => {
+    const { gh, calls } = fakeGh({});
+
+    expect(await mention(gh, "o/r", "bengous", "dev")).toEqual([]);
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe("parseArgs", () => {
+  test("reads the repository, the owner and the base, and refuses anything else", () => {
+    expect(parseArgs(["--repo", "o/r", "--owner", "bengous", "--base", "dev"])).toEqual({
+      repo: "o/r",
+      owner: "bengous",
+      base: "dev",
+    });
+    expect(parseArgs(["--repo", "o/r"])).toBeNull();
+    expect(parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "extra"])).toBeNull();
+  });
+});
+
+interface Step {
+  readonly uses?: string;
+  readonly run?: string;
+  readonly with?: Readonly<Record<string, string | boolean>>;
+}
+
+interface Workflow {
+  readonly name: string;
+  readonly on: { readonly workflow_run?: { readonly workflows: readonly string[] } };
+  readonly concurrency?: { readonly group: string; readonly "cancel-in-progress": boolean };
+  readonly jobs: Readonly<
+    Record<
+      string,
+      { readonly permissions?: Readonly<Record<string, string>>; readonly steps?: readonly Step[] }
+    >
+  >;
+}
+
+async function workflowOf(file: string): Promise<Workflow> {
+  const workflow: Workflow = parse(
+    await Bun.file(join(import.meta.dir, "../../.github/workflows", file)).text(),
+  );
+
+  return workflow;
+}
+
+describe("owner-mention.yml", () => {
+  test("runs the script from dev when CI, the review or the owner gate ends, one run at a time", async () => {
+    const workflow = await workflowOf("owner-mention.yml");
+
+    const watched = await Promise.all(
+      ["ci.yml", "review.yml", "owner-gate.yml"].map(async (file) => (await workflowOf(file)).name),
+    );
+
+    expect(workflow.on).toMatchObject({
+      workflow_run: { workflows: watched, types: ["completed"] },
+    });
+    expect(workflow.concurrency).toEqual({ group: "owner-mention", "cancel-in-progress": false });
+
+    const job = workflow.jobs["mention"];
+
+    expect(job?.permissions).toMatchObject({
+      "pull-requests": "write",
+      issues: "write",
+      checks: "read",
+    });
+
+    const steps = job?.steps ?? [];
+
+    expect(steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with).toMatchObject({
+      ref: "dev",
+      "sparse-checkout": "scripts/ci/owner-mention.ts",
+    });
+    expect(steps.at(-1)?.run).toBe(
+      'bun ./scripts/ci/owner-mention.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH"',
+    );
+  });
+});

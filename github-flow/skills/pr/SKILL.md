@@ -7,7 +7,7 @@ allowed-tools: Bash(git status:*), Bash(git log:*), Bash(git diff:*), Bash(git b
 
 # PR
 
-Agents review the PR first. The body is for the reader who opens it afterwards, human or agent, and needs to act: why the change exists, what breaks if it is wrong, where to start reading, one view of it, and the proof. It leaves nothing open: every open point is something the next agent reads and loops on. Every view is text, so an agent reads the same facts. The body repeats no check: the pull request shows what CI ran.
+Agents review the PR first. The body is for the reader who opens it afterwards, human or agent, and needs to act: why the change exists, what breaks if it is wrong, where to start reading, one view of it, and the proof. It leaves nothing open: every open point is something the next agent reads and loops on. Every view is text, so an agent reads the same facts. The body repeats no CI check, which the pull request shows; its proof shows the runs of the change.
 
 ## Input
 
@@ -29,10 +29,17 @@ Agents review the PR first. The body is for the reader who opens it afterwards, 
    - When the issue has an Out of scope section: every file of `git diff --name-only origin/<base>...HEAD` that it names.
    - The validation commands: the repository's `AGENTS.md` or `CLAUDE.md` names them. Its `GLOSSARY.md` or `CONTEXT.md` when one exists: the words that name the nodes of a view.
 4. **View.** One, the smallest that makes the key point clear, from the table under [Views](#views).
+   - A change that moves a flow (a state machine, a loop, a sequence of steps, a handoff between actors), a state, or who acts at a step: the flow before and after, two Mermaid diagrams labelled `**Before**` then `**After**`, first under **Start at**, ahead of any other view. A change that moves no flow gets no diagram: a picture that shows no change is noise.
    - Moved, added or deleted directories: `${CLAUDE_PLUGIN_ROOT}/scripts/tree-diff.ts origin/<base>` prints the tree diff. A directory moved, added or deleted whole is one line, and a directory where more than three files changed, all of them only modified, is a count. Keep the lines the reader needs and comment each one with what it owns now. Where the skill runs outside its plugin, with no `scripts/tree-diff.ts` beside it, write that tree by hand from `git diff --name-status origin/<base>...HEAD`, by the same rules.
-   - A Mermaid diagram, for a topology only: read `references/mermaid.md` first. GitHub's renderer has traps a terminal never shows.
+   - A Mermaid diagram, for a flow or a topology only: read `references/mermaid.md` first. GitHub's renderer has traps a terminal never shows.
    - Worked examples of every view: `references/views.md`.
-5. **Proof.** The issue's situations, before → after: a table, one row per situation, the before observed on the base and the after on the branch.
+5. **Proof.** The issue's situations, before → after: a table, one row per situation, the before observed on the base and the after on the branch. Each before and after is a run, and the body shows its command and what it returned:
+   - a new behaviour, or a bug fix from the input that reproduces it: its test red on the base and green on the branch;
+   - code that reads an open input (Markdown, a command line): the run on generated inputs, the inputs run and the failures;
+   - an edited test: each assertion removed or changed, named, with why the new one is no weaker;
+   - a behaviour the session cannot run: named as not played, with no regression claimed.
+
+   The repository's verify recipe, when it has one, gives the commands.
 
    A change the reader sees (a page, a view, a component, a stylesheet) proves a state with two stills, Before then After, when `$ARGUMENTS` gave none. The browser tool of the session captures the base state (the live page, else the base branch served) and the branch, one state per file, outside the repo, in a directory from `mktemp -d`. No reachable base: After alone, and the caption says what it shows.
 
@@ -68,13 +75,14 @@ Agents review the PR first. The body is for the reader who opens it afterwards, 
 | The change | The view |
 |---|---|
 | Logic, an algorithm | pseudocode as a `diff` |
+| A flow, a state, or who acts at a step | a Mermaid `stateDiagram-v2` or `sequenceDiagram`, **Before** then **After**, ahead of any other view |
 | Runtime control flow | a call tree, as a `diff` when it changes |
 | Moved, added or deleted directories | the tree diff of step 4, in a `diff` block |
 | UI structure | a component tree, with the state and module boundaries that matter |
 | A topology: an architecture, a data flow, a data model | a Mermaid `flowchart TB` |
 | Contrasts that share no shape | a Before / After table, one line per cell |
 
-**One view.** Use `diff` when the point is what changes and the surrounding shape already exists; match the diff shape to the topic: a tree, a call tree, a component tree, pseudocode. A topology whose shape changes is one Mermaid diagram, the delta marked by a `classDef` colour.
+**One view.** A flow that moves is the exception: its two diagrams come first, and one other view may follow them. Use `diff` when the point is what changes and the surrounding shape already exists; match the diff shape to the topic: a tree, a call tree, a component tree, pseudocode. A topology whose shape changes is one Mermaid diagram, the delta marked by a `classDef` colour.
 
 Place each visual next to the short text it supports. Keep only the calls, files, props, states, and boundaries needed to answer the reader's question; a table cell that runs past one line is prose in a grid. What a user sees is not the view: its stills and clips are the proof.
 
@@ -82,14 +90,14 @@ Borrowed text and its licences: `CREDITS.md`.
 
 ## Body
 
-Each section is a bold lead-in at the start of its line, in this order, each once; no heading, no other section. Worked bodies, which the check passes: `references/bodies/` (a fix, a feature, a UI change, a change across modules).
+Each section is a bold lead-in at the start of its line, in this order, each once; no heading, no other section. Worked bodies, which the check passes: `references/bodies/` (a fix, a feature, a flow, a UI change, a change across modules).
 
 ```markdown
 Closes #N.
 **Why** one sentence: why the change exists.
 **Danger** one-way door or two-way door · reach: what breaks if the change is wrong.
 **Start at** the test or the contract the reader opens first; for a change across modules, "read in this order:" then the files.
-<the view of step 4>
+<the flow before and after, when the change moves one; then the view of step 4>
 **Proof** the situations, before → after; for a UI change, the stills, the clips with their protocol line and their e2e test.
 **Decided** three facts at most, never a question. Omitted when empty.
 <sub>Written by <the model that wrote the body></sub>
@@ -98,9 +106,9 @@ Closes #N.
 - `Closes #N.` when there is an issue.
 - **Danger**: a one-way door cannot be undone by reverting the commit (a migration, a published name, a deleted file someone reads); a two-way door can.
 - **Proof** writes the stills as `**Before**, <where>:` then `![<what the reader sees>](<capture dir>/before.png)`, the same string as its `--attach`, the same for After. The alt text names what is in the picture, not the file. A clip is `![](<capture dir>/after.mp4)`, with no alt text: GitHub renders it as a player, and the line above it says what to watch for.
-- **Proof** shows a changed output (an error message, a printed report) before and after. That the build, the linter and the tests pass goes without saying: the checks of the pull request show it.
+- **Proof** shows a changed output (an error message, a printed report) before and after, and the command of each run beside what it returned. That the build, the linter and the whole suite pass goes without saying: the checks of the pull request show it.
 
-The check, `scripts/check-pr.ts`, reads the structure, not the prose: a required section missing, out of order or twice, a heading or a section the shape does not have (*Ask*, *Left open*, *Checks*...), no view under **Start at**, no footer, a question anywhere outside code, more than 120 words of prose outside views, tables and code, more than three facts under **Decided**, more than three clips, and a clip with no protocol line or no e2e test named under it. What the prose says is the review's to judge. A repository sets its own caps in `.github/github-flow.json`, under the key `pr`: `{ "pr": { "proseWords": 120, "decided": 3, "clips": 3 } }`; a cap it leaves out keeps its default.
+The check, `scripts/check-pr.ts`, reads the structure, not the prose: a required section missing, out of order or twice, a heading or a section the shape does not have (*Ask*, *Left open*, *Checks*...), no view under **Start at**, a Mermaid diagram under **Start at** after another view, a `**Before**` diagram with no `**After**` one under it, no footer, a question anywhere outside code, more than 120 words of prose outside views, tables and code, more than three facts under **Decided**, more than three clips, and a clip with no protocol line or no e2e test named under it. Whether the change moves a flow, and so needs its diagrams, is the skill's to judge: a body with no diagram is asked for none. What the prose says is the review's to judge. A repository sets its own caps in `.github/github-flow.json`, under the key `pr`: `{ "pr": { "proseWords": 120, "decided": 3, "clips": 3 } }`; a cap it leaves out keeps its default.
 
 **Session line.** Under the footer, rendered by GitHub as nothing:
 
