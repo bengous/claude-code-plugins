@@ -66,6 +66,12 @@
   leads nowhere resolves, with `isLink` and no `realPath`. Measured on Linux
   in a live session: in the kit nothing beneath the plugins answers
   `fs.stat`, and a test answers it with `on("fs.stat", ...)`.
+- With `{ resolve: true }`, a look the engine's rules refuse resolves as
+  unknown, `{ kind: "other", size: 0, mtimeMs: 0, isLink: true }` with no
+  `realPath`, never as missing; `$.fs.exists` rejects it. The engine refuses a
+  plugin's own look only through another mod's `tool.check` hook whose matcher
+  names `op`, under a managed deny rule. Read in `claude-code.d.ts`, not
+  measured; a guard that denies without `realPath` holds either way.
 - The network refusal is decided where a path lands, not on its
   spelling: on Linux `//host/share/x.md` reaches the hooks resolved as
   `/host/share/x.md` (POSIX folds `//`), a local path, while `/net/host/share/x.md`
