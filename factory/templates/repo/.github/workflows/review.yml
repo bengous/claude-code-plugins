@@ -96,7 +96,7 @@ jobs:
       PR: ${{ github.event.pull_request.number }}
       HEAD: ${{ github.event.pull_request.head.sha }}
       OWNER: {{OWNER}}
-      TRUNK_CI: {{CI}}
+      TRUNK_CI: "{{CI}}"
       VERDICT: ${{ needs.read.outputs.verdict }}
       OUTSIDE: ${{ needs.read.outputs.outside }}
       SELF: ${{ needs.read.outputs.self }}
