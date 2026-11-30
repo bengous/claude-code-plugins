@@ -27,7 +27,7 @@ sequenceDiagram
 ```
 
 1. The owner labels his own issue `ready`; `dispatch.yml` fires a claude.ai routine through its API trigger.
-2. The routine's cloud session, the Worker, replaces `ready` with `in-progress`, implements the issue per `CLAUDE.md`, runs the repository's `verify` skill, and opens a pull request with auto-merge on. A hook keeps it from ending its turn on a working tree it has not verified.
+2. The routine's cloud session, the Worker, reads its instructions, `.github/factory/worker.md` as it is on the default branch, then replaces `ready` with `in-progress`, implements the issue per `CLAUDE.md`, runs the repository's `verify` skill, and opens a pull request with auto-merge on. A hook keeps it from ending its turn on a working tree it has not verified.
 3. `review.yml` reviews each push and fails while it has a finding. A red `test` counts as a failed round only when the default branch was green as it ended: `review.yml` reads that from the default branch's own CI runs, the newest push whose run had ended by then, since a pull request's `test` runs on its merge with that branch; no comment, label or check of the Worker's changes it. At the third commit on which `review` or `test` failed, or at a force-push, which drops the commits the count reads, it labels the pull request and its issue `needs-human`, and the Worker stops until the owner comments what to do and removes the label.
 4. `owner-gate.yml` gives the head commit a tier. A floor decides first: a path of `CODEOWNERS`, a path or a line cap of `tier.json`. Past it, Claude Haiku reads the diff alone and answers whether a revert undoes the change and a check catches a mistake in it. `tier:low` lands once `test`, `review` and `owner-gate` are green; `tier:human` waits for the owner's `human-approved` label, which any push removes. A pull request against another base than the default branch stays red on `owner-gate` and `review`; after its base is changed, a push runs them again.
 5. Auto-merge squashes the pull request, through the merge queue where the repository has one.
@@ -108,7 +108,8 @@ templates/
 │   │   │   ├── tier.ts            the floor, the call to the classifier, the replay of the cases
 │   │   │   ├── tier.json          the line cap and the paths that always wait for the owner
 │   │   │   ├── tier-prompt.md     the classifier's question
-│   │   │   └── tier-cases.json    the cases, and the model and prompt they validated
+│   │   │   ├── tier-cases.json    the cases, and the model and prompt they validated
+│   │   │   └── worker.md          the Worker's instructions, which the routine reads on the default branch
 │   │   └── workflows/             dispatch, review, owner-gate, conflict, trunk-red, unclaim
 │   └── .claude/
 │       ├── commands/pr-review.md
@@ -116,13 +117,15 @@ templates/
 │           ├── require-verify.sh  sends a session back to verify what it changed
 │           └── cloud-tools.sh     installs a session's tools, and names an environment that is behind
 ├── settings.json                  the factory's hooks and the github-flow plugin, merged into .claude/settings.json
-├── routine/prompt.md              the routine's prompt
+├── routine/prompt.md              the routine's prompt: read worker.md on the default branch, follow it
 └── claude-md-sections.md          the CLAUDE.md sections the session and the review follow
 ```
 
 `review.yml` runs the reviewer with the repository's hooks off and its web and run tools denied, holds a draft red until it is marked ready, counts a red `review` as a failed round only when its run read the commit, and writes what each round read, the issue it judged against and whether it was a first round to the run's summary. `pr-review.md` judges each situation of the issue's *Done when*, those of its HTML artifacts included, judges a pull request that closes no issue against its own title and body, and exempts from a test only workflows and the text of a skill, a command, a rule or a prompt.
 
 The `pr` and `issue` skills, with their checks, come from the `github-flow` plugin, never from a copy. `settings.json` turns it on with its marketplace, at `main`, for a local session; a cloud session installs none of the plugins a repository turns on, so `setup.sh` installs it before Claude Code starts. The checks' caps, in `.github/github-flow.json`, are the repository's own: the install never writes that file.
+
+The routine's prompt holds no instruction of its own: it names the repository, the branch and the file to read, and the Worker reads `worker.md` from `origin/<branch>` at the start of each run, not from its working tree. A change to the instructions is a pull request on `worker.md`, which `CODEOWNERS` gives the owner, and it reaches the next Worker once it merges, with no change to the routine. A routine installed before `worker.md` carries the old instructions in its prompt: once `worker.md` is on the default branch, the owner replaces that prompt with the one `install.ts prompt` renders, once, with `RemoteTrigger` `update` from his machine or from the routine's page; a cloud session cannot update a routine created through the API.
 
 `.claude/skills/verify/SKILL.md`, the repository's own verify recipe, has no template: the install records it. `environment.json` and `setup.sh` are adapted to each repository by the install, which may add `.github/factory/mise.toml` and its lockfile beside them. `tier.json`, `tier-prompt.md` and `tier-cases.json` are rewritten for each repository by the install; until a replay validated the cases, the floor runs alone and every change that passes it waits for the owner.
 
@@ -133,8 +136,8 @@ A template changes only after the same change has run in a trial repository. A p
 | Script | What it does |
 |--------|--------------|
 | `scripts/install.ts environment [--target] [--force]` | Writes the declaration of the repository's cloud environment, `.github/factory/environment.json` and `.github/factory/setup.sh`, into a working tree: the environment exists before the routine that runs in it. |
-| `scripts/install.ts repo --owner --routine --branch --ci [--target] [--force]` | Renders `templates/repo/` into a working tree, but for the declaration `environment` writes, and merges the factory's hooks into its `.claude/settings.json`, keeping what the file holds. Refuses to overwrite a file that differs unless `--force`; prints `wrote`, `identical`, `overwrote` or `refused` per file, `merged`, `identical` or `refused` for the settings. No GitHub call, no commit. |
-| `scripts/install.ts prompt --owner --repo --branch --dir [--force]` | Renders the routine's `prompt.md` into a directory. |
+| `scripts/install.ts repo --owner --repo --routine --branch --ci [--target] [--force]` | Renders `templates/repo/` into a working tree, but for the declaration `environment` writes, and merges the factory's hooks into its `.claude/settings.json`, keeping what the file holds. Refuses to overwrite a file that differs unless `--force`; prints `wrote`, `identical`, `overwrote` or `refused` per file, `merged`, `identical` or `refused` for the settings. No GitHub call, no commit. |
+| `scripts/install.ts prompt --repo --branch --dir [--force]` | Renders the routine's `prompt.md` into a directory: the fixed prompt that has the Worker read `.github/factory/worker.md` on the branch and follow it. |
 | `scripts/check.ts --repo <owner/name>` | Reads, through `gh`, the labels, the files on the default branch and what the gate, the review, `CODEOWNERS`, the verify skill, `CLAUDE.md` and the environment's declaration say, the hooks of its `.claude/settings.json`, the CI workflow `trunk-red.yml` names (a job that reports the check `test` on pull requests and on pushes to the default branch, with no paths filter), the ruleset (required checks, resolved threads, merge queue, no bypass actor), the auto-merge and squash merge settings, whether GitHub Actions runs the workflows' actions, and the secret names; one line per item, `ok` or `missing` with its fix, an item the token cannot read marked `not visible`. Exit 1 while one is missing. On a private repository it prints what a workflow's token may do by default. Never reads a secret's value. |
 
 In the target repository:

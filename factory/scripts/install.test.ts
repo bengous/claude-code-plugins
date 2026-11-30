@@ -23,7 +23,11 @@ const current = (dest: string): string | null => ON_DISK.get(dest) ?? null;
 describe("placements", () => {
   test("repo puts the repo/ files under the target, and nothing else", () => {
     expect(placements(FILES, { kind: "repo", target: "/t" })).toEqual([
-      { dest: "/t/.github/CODEOWNERS", shown: ".github/CODEOWNERS", content: "owners" },
+      {
+        dest: "/t/.github/CODEOWNERS",
+        shown: ".github/CODEOWNERS",
+        content: "owners",
+      },
       {
         dest: "/t/.github/workflows/review.yml",
         shown: ".github/workflows/review.yml",
@@ -87,6 +91,8 @@ describe("main", () => {
     "main",
     "--ci",
     "CI",
+    "--repo",
+    "octo/w",
   ];
 
   let root = "";
@@ -170,23 +176,20 @@ describe("main", () => {
 
   test.each([
     [["repo", "--target", ""], "install: --target is empty"],
-    [
-      ["prompt", "--owner", "octo", "--repo", "octo/w", "--branch", "main", "--dir", ""],
-      "install: --dir is empty",
-    ],
+    [["prompt", "--repo", "octo/w", "--branch", "main", "--dir", ""], "install: --dir is empty"],
     [["repo", "--target", "  "], "install: --target is empty"],
-    [
-      ["prompt", "--owner", "octo", "--repo", "octo/w", "--branch", "main", "--dir", " "],
-      "install: --dir is empty",
-    ],
+    [["prompt", "--repo", "octo/w", "--branch", "main", "--dir", " "], "install: --dir is empty"],
   ])("refuses an empty or blank path %p", (argv, reason) => {
     expect(run(...argv)).toBe(2);
     expect(err.join("\n")).toContain(reason);
   });
 
   test("each subject takes exactly the flags its templates name", () => {
-    expect(run("repo", ...REPO_FLAGS, "--repo", "octo/w", "--target", root)).toBe(2);
-    expect(err.join("\n")).toContain("install: --repo is not used by install.ts repo");
+    expect(run("repo", ...REPO_FLAGS, "--dir", root)).toBe(2);
+    expect(err.join("\n")).toContain("install: --dir belongs to install.ts prompt");
+
+    expect(run("environment", "--repo", "octo/w", "--target", root)).toBe(2);
+    expect(err.join("\n")).toContain("install: --repo is not used by install.ts environment");
 
     const dir = join(root, "routine");
 
@@ -194,12 +197,13 @@ describe("main", () => {
       run("prompt", "--owner", "octo", "--repo", "octo/w", "--routine", "trig_1", "--dir", dir),
     ).toBe(2);
     expect(err.join("\n")).toContain("install: --routine is not used by install.ts prompt");
+    expect(err.join("\n")).toContain("install: --owner is not used by install.ts prompt");
     expect(err.join("\n")).toContain("install: --branch is missing");
 
-    expect(
-      run("prompt", "--owner", "octo", "--repo", "octo/w", "--branch", "dev", "--dir", dir),
-    ).toBe(0);
-    expect(readFileSync(join(dir, "prompt.md"), "utf8")).toContain("pull request against `dev`");
+    expect(run("prompt", "--repo", "octo/w", "--branch", "dev", "--dir", dir)).toBe(0);
+    expect(readFileSync(join(dir, "prompt.md"), "utf8")).toContain(
+      "git show origin/dev:.github/factory/worker.md",
+    );
   });
 
   test("refuses a destination that is a directory, in one line naming it, and writes nothing", () => {
@@ -217,6 +221,7 @@ describe("main", () => {
     ).toBe(2);
     expect(err.join("\n")).toContain('install: --branch is not a git branch name: "a..b"');
     expect(err.join("\n")).toContain("install: --ci is missing");
+    expect(err.join("\n")).toContain("install: --repo is missing");
   });
 
   test("writes every piece of the factory, the tier script and the two new workflows included", () => {
@@ -227,6 +232,7 @@ describe("main", () => {
       ".github/factory/tier.json",
       ".github/factory/tier-prompt.md",
       ".github/factory/tier-cases.json",
+      ".github/factory/worker.md",
       ".github/workflows/owner-gate.yml",
       ".github/workflows/review.yml",
       ".github/workflows/dispatch.yml",
@@ -243,6 +249,9 @@ describe("main", () => {
 
     expect(readFileSync(join(root, ".github/workflows/trunk-red.yml"), "utf8")).toContain(
       'workflows: ["CI"]',
+    );
+    expect(readFileSync(join(root, ".github/factory/worker.md"), "utf8")).toContain(
+      "Open a pull request against `main`",
     );
   });
 

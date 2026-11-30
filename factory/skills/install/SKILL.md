@@ -72,27 +72,31 @@ The routine needs the environment's `env_…` id: the `schedule` skill prints th
 
 ### The routine
 
-A repository that already has its routine keeps it, and its `trig_…` id is `ROUTINE_ID`: render the prompt as item 2 below says, then move the routine into the environment and give it that prompt with the `RemoteTrigger` tool, action `update`, sending its whole `job_config` with the new `environment_id` and the new prompt. Saving a routine from its page on claude.ai adds an outcome branch it did not have. Version it as item 4 says, then go to step 3.
+The Worker's instructions are not in the routine: they are `.github/factory/worker.md`, which step 3 writes into the repository, under `/.github/` of `CODEOWNERS`, so a change to them waits for the owner. The routine's prompt is short and fixed: it has the Worker read that file as it is on `<BRANCH>` and follow it. A change to the instructions that merges reaches the next Worker, with no change to the routine.
+
+A repository that already has its routine keeps it, and its `trig_…` id is `ROUTINE_ID`: render the prompt as item 2 below says, then move the routine into the environment and give it that prompt with the `RemoteTrigger` tool, action `update`, sending its whole `job_config` with the new `environment_id` and the new prompt. Saving a routine from its page on claude.ai adds an outcome branch it did not have. A routine whose prompt still holds the Worker's instructions, from an install before `worker.md`, moves to the short prompt this way, once: land `.github/factory/worker.md` on `<BRANCH>` first (step 3, then step 6), then update the routine. Only the owner's machine can do it, or the owner from the routine's page: a cloud session cannot update a routine created through the API. After that, no change to the instructions needs it again. Version it as item 4 says, then go to step 3.
 
 1. Ask the owner to give the Claude GitHub App access to `<REPO>` first, at <https://github.com/apps/claude>, and to confirm it. A routine created before that cannot read the repository, and its cloud session cannot push.
 2. Render the prompt into a scratch directory: `mktemp -d` prints one, then
 
    ```bash
-   "${CLAUDE_PLUGIN_ROOT}/scripts/install.ts" prompt --owner <OWNER> --repo <REPO> --branch <BRANCH> --dir <scratch dir>
+   "${CLAUDE_PLUGIN_ROOT}/scripts/install.ts" prompt --repo <REPO> --branch <BRANCH> --dir <scratch dir>
    ```
 
 3. Create the routine from that prompt with the `RemoteTrigger` tool, action `create` (the owner's own way is `/schedule`): `name` `<repo name>: issue to PR`, `enabled` true, no cron, `model` `claude-opus-5-5`, `effort_level` `medium`, `allowed_tools` `["Bash", "Read", "Write", "Edit", "Glob", "Grep"]`, `sources` `["<REPO>"]`, `persist_session` false, that environment's id as `environment_id`, and `clear_mcp_connections` true: a routine created with no connector named gets every connector of the owner's account, mail and drive included, and the Worker needs none.
-4. Only once the routine exists, version it where the owner keeps his routines: ask him where, and follow what he has. Nothing of the factory reads that copy; it is how the owner sees a routine drift from what he wrote. One convention, given as an example to adapt: a folder `~/dotfiles/cloud/routines/<repo name>-worker/` holds `prompt.md`, written by running the same `install.ts prompt` command again with that folder as `--dir`, and `routine.json` beside it on the model of an existing routine there, with the `trig_…` id; the folder's name joins the list `scripts/routines/routine.test.ts` expects there; then `bun run --cwd ~/dotfiles routines:check` exits 0. An owner who versions no routine keeps the prompt's directory and the id in his report.
+4. Only once the routine exists, version it where the owner keeps his routines: ask him where, and follow what he has. Nothing of the factory reads that copy; it is how the owner sees a routine drift from what he wrote. It is the short prompt: the instructions themselves are versioned in the repository. One convention, given as an example to adapt: a folder `~/dotfiles/cloud/routines/<repo name>-worker/` holds `prompt.md`, written by running the same `install.ts prompt` command again with that folder as `--dir`, and `routine.json` beside it on the model of an existing routine there, with the `trig_…` id; the folder's name joins the list `scripts/routines/routine.test.ts` expects there; then `bun run --cwd ~/dotfiles routines:check` exits 0. An owner who versions no routine keeps the prompt's directory and the id in his report.
 
 The routine has no trigger yet, and only the owner can add one: on the routine's page on claude.ai, *Edit*, the *Trigger* row, **+**, *API*, *Generate token*. The token is shown once. Ask him to do it, then to run `gh secret set ROUTINE_FIRE_TOKEN --repo <REPO>` and paste it there.
 
 ## 3. Files
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/install.ts" repo --owner <OWNER> --routine <ROUTINE_ID> --branch <BRANCH> --ci <CI>
+"${CLAUDE_PLUGIN_ROOT}/scripts/install.ts" repo --owner <OWNER> --repo <REPO> --routine <ROUTINE_ID> --branch <BRANCH> --ci <CI>
 ```
 
 Run it from the repository's root. Each file prints `wrote`, `identical`, `overwrote` or `refused`; `.claude/settings.json` prints `merged` or `identical`, since the factory's hooks are added to what the file already holds, or `refused` when it is not valid JSON: `--force` does not override that one, so fix the file with the owner and run again. Any other `refused` file differs from the template: show the owner the difference and run again with `--force` only on his yes. A file adapted on purpose, the tier files of step 5 among them, stays refused on every later run; that is expected. The declaration of step 2 is not among what this command writes: `--force` never reaches it. A refused `.claude/hooks/require-verify.sh` is not one of those: it is an older script, which the merged settings now run with `start` when a session starts, and it does not know that word. Remove it and run the command again, which writes the template's; `--force` would overwrite every other file that differs too.
+
+Among them is `.github/factory/worker.md`, the Worker's instructions, which the routine reads on `<BRANCH>`: until it lands there, a fired Worker finds no instructions and ends its run.
 
 Then, with the owner:
 

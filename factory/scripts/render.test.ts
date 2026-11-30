@@ -14,7 +14,12 @@ const PARAMS = {
 describe("render", () => {
   test("replaces every parameter and leaves GitHub expressions alone", () => {
     const result = render(
-      [{ path: "a.yml", content: "if: x == '{{OWNER}}'\nrepo: {{REPO}} ${{ github.token }}\n" }],
+      [
+        {
+          path: "a.yml",
+          content: "if: x == '{{OWNER}}'\nrepo: {{REPO}} ${{ github.token }}\n",
+        },
+      ],
       PARAMS,
     );
 
@@ -67,9 +72,10 @@ describe("render", () => {
     expect(dispatch?.content).toContain("/routines/trig_01AbC/fire");
     expect(dispatch?.content).toContain("github.event.issue.user.login == 'octo-cat'");
 
-    const prompt = result.files.find((file) => file.path === "routine/prompt.md");
+    const worker = result.files.find((file) => file.path === "repo/.github/factory/worker.md");
 
-    expect(prompt?.content).toContain("Open a pull request against `trunk`");
+    expect(worker?.content).toContain("Open a pull request against `trunk`");
+    expect(worker?.content).toContain("gh api repos/octo-org/widgets/issues/");
 
     const trunkRed = result.files.find(
       (file) => file.path === "repo/.github/workflows/trunk-red.yml",
@@ -105,13 +111,34 @@ describe("render", () => {
     });
   });
 
-  test("the routine's gate takes the owner's issue and the CI's two repair issues, nothing wider", () => {
+  test("the routine's prompt only points at the Worker's instructions on the default branch", () => {
     const result = render(readTemplates(), PARAMS);
 
     if (result.kind !== "rendered") throw new Error(result.errors.join("\n"));
 
     const prompt = result.files.find((file) => file.path === "routine/prompt.md")?.content ?? "";
-    const gate = prompt.split("## 1. Gate")[1]?.split("## 2.")[0] ?? "";
+
+    const worker =
+      result.files.find((file) => file.path === "repo/.github/factory/worker.md")?.content ?? "";
+
+    const instructions = worker.split("\n").filter((line) => line.trim() !== "");
+
+    expect(prompt).toContain("git show origin/trunk:.github/factory/worker.md");
+    expect(prompt).toContain("octo-org/widgets");
+    expect(instructions.length).toBeGreaterThan(10);
+    expect(instructions.filter((line) => prompt.includes(line))).toEqual([]);
+    expect(prompt).not.toContain("## ");
+  });
+
+  test("the Worker's gate takes the owner's issue and the CI's two repair issues, nothing wider", () => {
+    const result = render(readTemplates(), PARAMS);
+
+    if (result.kind !== "rendered") throw new Error(result.errors.join("\n"));
+
+    const worker =
+      result.files.find((file) => file.path === "repo/.github/factory/worker.md")?.content ?? "";
+
+    const gate = worker.split("## 1. Gate")[1]?.split("## 2.")[0] ?? "";
 
     const authors = gate
       .split("\n")
