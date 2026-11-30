@@ -332,13 +332,14 @@ jobs:
           ci=$(gh api --paginate "repos/$REPO/actions/workflows?per_page=100" \
             --jq ".workflows[] | select(.name == \"$TRUNK_CI\") | .id")
           ci=${ci%%$'\n'*}
-          trunk='[]'
+          TRUNK='[]'
           if [ -n "$ci" ]; then
-            trunk=$(gh api "repos/$REPO/actions/workflows/$ci/runs?branch=dev&event=push&status=completed&per_page=100" \
+            TRUNK=$(gh api "repos/$REPO/actions/workflows/$ci/runs?branch=dev&event=push&status=completed&per_page=100" \
               --jq '[.workflow_runs[] | {created_at, ended: .updated_at, conclusion}]')
           fi
-          own='def own: .completed_at as $at | ([$trunk[] | select(.ended <= $at)] | max_by(.created_at)) as $dev
-            | $dev == null or ($dev.conclusion != "failure" and $dev.conclusion != "timed_out");'
+          # The two filters below read it from the environment, each with the same `own`: a test the trunk excuses
+          # is not its own. With no run of the trunk, every red test is the pull request's.
+          export TRUNK
           commits=$(gh api --paginate "repos/$REPO/pulls/$PR/commits?per_page=100" --jq '.[].sha')
           # This commit counts when the review has a finding, or when its test already failed. Every earlier
           # one counts whatever this one gives: a test that fails after its review ended is counted by the next push.
@@ -350,7 +351,9 @@ jobs:
             # head. A workflow run is one check suite, which keeps every attempt of a job: the last attempt
             # speaks, so a red job re-run green is no round.
             red=$(gh api --paginate --slurp "repos/$REPO/commits/$sha/check-runs?filter=all&per_page=100" \
-              | jq --arg since "$since" --argjson trunk "$trunk" "$own"'[.[].check_runs[] | select(.completed_at != null)] as $runs
+              | jq --arg since "$since" 'def own: .completed_at as $at | ([env.TRUNK // "[]" | fromjson | .[] | select(.ended <= $at)] | max_by(.created_at)) as $dev
+                  | $dev == null or ($dev.conclusion != "failure" and $dev.conclusion != "timed_out");
+                [.[].check_runs[] | select(.completed_at != null)] as $runs
                 | def ended($name):
                     [$runs[] | select(.name == $name)] | group_by(.check_suite.id) | map(max_by(.completed_at));
                   [ended("review (read)")[] | select(.conclusion == "success") | .check_suite.id] as $read
@@ -366,7 +369,9 @@ jobs:
             this=1
           else
             this=$(gh api "repos/$REPO/commits/$HEAD/check-runs?check_name=test&per_page=100" \
-              | jq --arg since "$since" --argjson trunk "$trunk" "$own"'[.check_runs[] | select(.conclusion == "failure" and .completed_at > $since) | select(own)] | length | if . > 0 then 1 else 0 end')
+              | jq --arg since "$since" 'def own: .completed_at as $at | ([env.TRUNK // "[]" | fromjson | .[] | select(.ended <= $at)] | max_by(.created_at)) as $dev
+                  | $dev == null or ($dev.conclusion != "failure" and $dev.conclusion != "timed_out");
+                [.check_runs[] | select(.conclusion == "failure" and .completed_at > $since) | select(own)] | length | if . > 0 then 1 else 0 end')
           fi
           rounds=$((rounds + this))
           echo "Failed rounds since the owner last restarted it: $rounds." >> "$GITHUB_STEP_SUMMARY"
