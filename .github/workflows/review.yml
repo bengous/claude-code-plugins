@@ -93,13 +93,12 @@ jobs:
     # owner's token, which pull_request_target would hand to it.
     if: needs.turn.outputs.go == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    # Read access, and an OIDC token for claude-code-action: this job hands the pull request's text to a model.
+    # Read access only: this job hands the pull request's text to a model.
     permissions:
       contents: read
       pull-requests: read
       issues: read
       checks: read
-      id-token: write
     outputs:
       verdict: ${{ steps.review.outputs.structured_output }}
       started: ${{ steps.start.outputs.started }}
@@ -196,6 +195,9 @@ jobs:
         if: steps.start.outputs.started == 'true'
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # The job's own read token. Without it the action trades an OIDC token for its app's token, and that
+          # exchange answers 401 "Invalid OIDC token" to a pull_request_target run.
+          github_token: ${{ github.token }}
           # The action refuses a pull request a bot opened unless the bot is named here.
           allowed_bots: renovate
           prompt: "/pr-review --comment ${{ steps.change.outputs.target }}"
