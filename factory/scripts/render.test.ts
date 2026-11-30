@@ -94,7 +94,9 @@ describe("render", () => {
 
     expect(review?.content).toContain("- name: Write what the round read to the summary");
     expect(review?.content).toContain('"required":["findings","read","issue","round"]');
-    expect(review?.content).toContain("--settings '{\"disableAllHooks\":true}'");
+    expect(review?.content).toContain(
+      '--settings \'{"disableAllHooks":true,"disableSkillShellExecution":true,"claudeMdExcludes":["**/pr-head/**"]}\'',
+    );
     expect(review?.content).toContain("- name: Hold a draft, which no round reads");
   });
 

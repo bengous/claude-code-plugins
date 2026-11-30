@@ -1,0 +1,152 @@
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+
+import { parse } from "yaml";
+
+interface Step {
+  readonly name?: string;
+  readonly uses?: string;
+  readonly if?: string;
+  readonly run?: string;
+  readonly with?: Readonly<Record<string, string | number | boolean>>;
+  readonly "working-directory"?: string;
+}
+
+interface Job {
+  readonly if?: string;
+  readonly defaults?: { readonly run?: { readonly "working-directory"?: string } };
+  readonly steps?: readonly Step[];
+  readonly with?: Readonly<Record<string, string>>;
+}
+
+interface Workflow {
+  readonly on: Readonly<Record<string, { readonly types?: readonly string[] } | null>>;
+  readonly jobs: Readonly<Record<string, Job>>;
+}
+
+const ROOT = join(import.meta.dir, "../..");
+
+/** The review workflow of this repository, and the template other repositories get. */
+const WORKFLOWS = [
+  ".github/workflows/review.yml",
+  "factory/templates/repo/.github/workflows/review.yml",
+] as const;
+
+const FORK_GUARD = "github.event.pull_request.head.repo.full_name == github.repository";
+
+function textOf(file: string): Promise<string> {
+  return Bun.file(join(ROOT, file)).text();
+}
+
+/** A workflow parsed; a template's placeholders, such as `{{OWNER}}`, read as `__OWNER__`. */
+async function workflowOf(file: string): Promise<Workflow> {
+  return parse((await textOf(file)).replaceAll(/\{\{(?<name>\w+)\}\}/gu, "__$<name>__"));
+}
+
+const stepsOf = (workflow: Workflow, job: string): readonly Step[] =>
+  workflow.jobs[job]?.steps ?? [];
+
+describe.each(WORKFLOWS)("%s", (file) => {
+  test("runs as the default branch holds it: on pull_request_target, never on pull_request", async () => {
+    const workflow = await workflowOf(file);
+
+    expect(Object.keys(workflow.on)).toContain("pull_request_target");
+    expect(Object.keys(workflow.on)).not.toContain("pull_request");
+    expect(await textOf(file)).not.toContain("github.event_name == 'pull_request'");
+  });
+
+  test("the job that holds the model's token runs for a pull request of this repository alone", async () => {
+    const workflow = await workflowOf(file);
+
+    expect(workflow.jobs["read"]?.if).toContain(FORK_GUARD);
+    expect(
+      stepsOf(workflow, "read").some((step) =>
+        step.uses?.startsWith("anthropics/claude-code-action"),
+      ),
+    ).toBe(true);
+  });
+
+  test("a fork's pull request is held red by the verdict job, which no round reads", async () => {
+    const hold = stepsOf(await workflowOf(file), "review").find(
+      (step) => step.name === "Hold a pull request from a fork",
+    );
+
+    expect(hold?.if).toBe("github.event.pull_request.head.repo.full_name != github.repository");
+    expect(hold?.run).toContain("exit 1");
+  });
+
+  test("the root is the default branch; the head goes in pr-head/, with no credential left", async () => {
+    const checkouts = stepsOf(await workflowOf(file), "read").filter((step) =>
+      step.uses?.startsWith("actions/checkout"),
+    );
+
+    const [root, head] = checkouts;
+
+    expect(checkouts).toHaveLength(2);
+    expect(root?.with?.["ref"]).toBeUndefined();
+    expect(root?.with?.["repository"]).toBeUndefined();
+    expect(root?.with?.["path"]).toBeUndefined();
+    expect(head?.with).toMatchObject({
+      repository: "${{ github.event.pull_request.head.repo.full_name }}",
+      ref: "${{ github.event.pull_request.head.sha }}",
+      path: "pr-head",
+      "persist-credentials": false,
+    });
+  });
+
+  test("nothing from pr-head/ runs: no script, no working directory, no action of it", async () => {
+    const workflow = await workflowOf(file);
+
+    for (const [, job] of Object.entries(workflow.jobs)) {
+      expect(job.defaults?.run?.["working-directory"]).toBeUndefined();
+
+      for (const step of job.steps ?? []) {
+        expect(step.run ?? "").not.toContain("pr-head");
+        expect(step["working-directory"]).toBeUndefined();
+        expect(step.uses ?? "").not.toStartWith("./");
+      }
+    }
+  });
+
+  test("the model reads pr-head/ as text: its CLAUDE.md loads as no instruction, its skills run no shell", async () => {
+    const action = stepsOf(await workflowOf(file), "read").find((step) =>
+      step.uses?.startsWith("anthropics/claude-code-action"),
+    );
+
+    const args = String(action?.with?.["claude_args"] ?? "");
+
+    const settings = JSON.parse(
+      /--settings '(?<json>[^']*)'/u.exec(args)?.groups?.["json"] ?? "{}",
+    );
+
+    expect(settings).toEqual({
+      disableAllHooks: true,
+      disableSkillShellExecution: true,
+      claudeMdExcludes: ["**/pr-head/**"],
+    });
+    expect(args).toContain("checked out in pr-head/: read each changed file there");
+  });
+
+  test("a change to the review workflow has no branch of its own: no notice, no Split it", async () => {
+    const text = await textOf(file);
+
+    expect(text).not.toContain("Split it");
+    expect(text).not.toContain("changes the review workflow");
+    expect(text).not.toContain("SELF");
+    expect(text).not.toContain("OUTSIDE");
+  });
+});
+
+test("the owner gate finds the review run of a head among the pull_request_target runs", async () => {
+  const text = await textOf(".github/workflows/owner-gate.yml");
+
+  const lookups = [...text.matchAll(/actions\/workflows\/review\.yml\/runs\?[^"]*/gu)].map(
+    ([query]) => query,
+  );
+
+  expect(lookups).toHaveLength(2);
+
+  for (const query of lookups) {
+    expect(query).toContain("event=pull_request_target&");
+  }
+});
