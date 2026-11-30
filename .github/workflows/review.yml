@@ -93,7 +93,7 @@ jobs:
     # owner's token, which pull_request_target would hand to it.
     if: needs.turn.outputs.go == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    # Read access alone: this job hands the pull request's text to a model, which posts nothing.
+    # Read access only: this job hands the pull request's text to a model.
     permissions:
       contents: read
       pull-requests: read
@@ -195,8 +195,8 @@ jobs:
         if: steps.start.outputs.started == 'true'
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          # Anthropic's token exchange refuses the OIDC token of a pull_request_target run: the action works with
-          # this job's token, read-only, instead of the Claude app's.
+          # The job's own read token. Without it the action trades an OIDC token for its app's token, and that
+          # exchange answers 401 "Invalid OIDC token" to a pull_request_target run.
           github_token: ${{ github.token }}
           # The action refuses a pull request a bot opened unless the bot is named here.
           allowed_bots: renovate
