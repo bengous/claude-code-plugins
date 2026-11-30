@@ -179,6 +179,17 @@ One line per item, `ok` or `missing` with what fixes it; exit 1 while one is mis
 
 On a private repository `check.ts` also prints what a workflow's token may do by default. The factory's workflows declare the permissions they need. A job of the repository's own that calls the API without declaring any, such as a CI step that lists pull requests, fails there: tell the owner which of his workflows declare none.
 
+On a public repository GitHub blocks the `pull_request_target` event unless a GitHub Actions policy allows it, since 2026-12-02. `owner-gate.yml` and `conflict.yml` run on that event, and `owner-gate` is a required check: without the policy it never reports and no pull request merges. The workflows read the pull request as data and never run its code, so allowing the event is safe for them. `check.ts` does not see the policy: ask the owner whether it exists, and if not, have him create it:
+
+1. Settings > Actions > Policies > New policy.
+2. Policy name, for example `allow pull_request_target`.
+3. Target workflows: leave "All workflows".
+4. Tick "Restrict events" and keep the list GitHub prefills, which allows every event, `pull_request_target` included. The list is an allowlist: an event removed from it is blocked.
+5. Enforcement status: "Active". Create.
+6. Check: in Settings > Actions > Policy insights, a new `pull_request_target` run no longer shows "Would block"; older runs keep that badge.
+
+A private repository needs no policy: GitHub does not block the event there.
+
 `check.ts` does not see the Claude GitHub App on the repository, nor the routine, nor the environment on claude.ai: step 2 covers the three.
 
 Run `check.ts` again after the fixes; it exits 0 once everything is in place.
