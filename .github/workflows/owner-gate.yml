@@ -62,7 +62,7 @@ jobs:
         if: github.event.action == 'labeled' && github.event.label.name == 'ready' && steps.start.outputs.by == 'label'
         run: |
           set -euo pipefail
-          run=$(gh api "repos/$REPO/actions/workflows/review.yml/runs?head_sha=$HEAD&event=pull_request&per_page=1" \
+          run=$(gh api "repos/$REPO/actions/workflows/review.yml/runs?head_sha=$HEAD&event=pull_request_target&per_page=1" \
             --jq '.workflow_runs[0].id // empty')
           if [ -z "$run" ]; then
             echo "::warning::No review run on $HEAD to run again: a push starts one."
@@ -152,7 +152,7 @@ jobs:
           appear=$((SECONDS + 120))
           run=""
           while [ -z "$run" ]; do
-            run=$(gh api "repos/$REPO/actions/workflows/review.yml/runs?head_sha=$HEAD&event=pull_request&per_page=1" \
+            run=$(gh api "repos/$REPO/actions/workflows/review.yml/runs?head_sha=$HEAD&event=pull_request_target&per_page=1" \
               --jq '.workflow_runs[0].id // empty')
             if [ -n "$run" ]; then break; fi
             if [ "$SECONDS" -ge "$appear" ]; then
