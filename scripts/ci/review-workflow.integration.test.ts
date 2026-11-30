@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,28 +40,59 @@ function checkRun(
   return { name, conclusion, completed_at: completed, check_suite: { id: suite } };
 }
 
-/** The script of a step of `review.yml`'s verdict job, read from the workflow itself. */
-async function reviewStep(name: string): Promise<string> {
-  const workflow: Workflow = parse(
-    await Bun.file(join(import.meta.dir, "../../.github/workflows/review.yml")).text(),
-  );
+/** The review workflow of this repository, and the template other repositories get. */
+const WORKFLOWS = [
+  ".github/workflows/review.yml",
+  "factory/templates/repo/.github/workflows/review.yml",
+] as const;
+
+/** The script of a step of a review workflow's verdict job, read from the workflow itself. */
+async function reviewStep(name: string, file: string = WORKFLOWS[0]): Promise<string> {
+  // A template's placeholders, such as `OWNER: {{OWNER}}`, are no YAML: each reads as `__OWNER__` here.
+  const text = await Bun.file(join(import.meta.dir, "../..", file)).text();
+  const workflow: Workflow = parse(text.replaceAll(/\{\{(?<name>\w+)\}\}/gu, "__$<name>__"));
 
   return workflow.jobs["review"]?.steps?.find((step) => step.name?.startsWith(name))?.run ?? "";
 }
 
-/** The step of `review.yml` that counts the failed rounds. */
-const roundStep = (): Promise<string> => reviewStep("Fail while the review has findings");
+/** The step of a review workflow that counts the failed rounds. */
+const roundStep = (file: string = WORKFLOWS[0]): Promise<string> =>
+  reviewStep("Fail while the review has findings", file);
 
-async function roundFilter(): Promise<string> {
-  const script = await roundStep();
+/** The round step's jq filters: the earlier commits' first, the head's second. */
+async function roundFilters(file: string = WORKFLOWS[0]): Promise<readonly string[]> {
+  const script = await roundStep(file);
 
-  return /jq --arg since "\$since" '(?<filter>[^']*)'/u.exec(script)?.groups?.["filter"] ?? "";
+  return [...script.matchAll(/jq --arg since "\$since" '(?<filter>[^']*)'/gu)].map(
+    (match) => match.groups?.["filter"] ?? "",
+  );
 }
 
-/** What the filter counts on the pages `gh api --paginate --slurp` gives for one commit. */
-async function failedRounds(pages: readonly (readonly CheckRun[])[], since = ""): Promise<string> {
-  const jq = Bun.spawn(["jq", "--arg", "since", since, await roundFilter()], {
-    stdin: Buffer.from(JSON.stringify(pages.map((runs) => ({ check_runs: runs })))),
+/** A completed run of the trunk's CI on a push, as the runs API gives it once the step picked its fields. */
+interface TrunkRun {
+  readonly created_at: string;
+  readonly ended: string;
+  readonly conclusion: string;
+}
+
+/** One page of `check-runs`, as GitHub's API gives it. */
+interface CheckPage {
+  readonly check_runs: readonly CheckRun[];
+}
+
+/** A filter run as the step runs it: `since` an argument, the trunk's runs in `TRUNK`, which the step exports. */
+async function runJq(
+  filter: string,
+  input: CheckPage | readonly CheckPage[],
+  since: string,
+  trunk: readonly TrunkRun[] | undefined,
+): Promise<string> {
+  const path = process.env["PATH"] ?? "";
+  const env = trunk === undefined ? { PATH: path } : { PATH: path, TRUNK: JSON.stringify(trunk) };
+
+  const jq = Bun.spawn(["jq", "--arg", "since", since, filter], {
+    stdin: Buffer.from(JSON.stringify(input)),
+    env,
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -72,6 +103,34 @@ async function failedRounds(pages: readonly (readonly CheckRun[])[], since = "")
   ]);
 
   return `${counted.trim()}${complaint.trim()}`;
+}
+
+/** What the filter counts on the pages `gh api --paginate --slurp` gives for one commit. */
+async function failedRounds(
+  pages: readonly (readonly CheckRun[])[],
+  since = "",
+  trunk?: readonly TrunkRun[],
+  file: string = WORKFLOWS[0],
+): Promise<string> {
+  const [filter = ""] = await roundFilters(file);
+
+  return runJq(
+    filter,
+    pages.map((runs) => ({ check_runs: runs })),
+    since,
+    trunk,
+  );
+}
+
+/** Whether the head's red test counts, on the one page `check_name=test` gives. */
+async function headRound(
+  runs: readonly CheckRun[],
+  trunk: readonly TrunkRun[],
+  file: string = WORKFLOWS[0],
+): Promise<string> {
+  const [, filter = ""] = await roundFilters(file);
+
+  return runJq(filter, { check_runs: runs }, "", trunk);
 }
 
 test("the filter is fed every attempt of every check of the commit, as one array of pages", async () => {
@@ -182,6 +241,128 @@ test("a round that failed before the owner's restart is not counted again", asyn
       "2026-02-01T00:00:00Z",
     ),
   ).toBe("0");
+});
+
+/** A push of the trunk at `created`, whose CI run ended at `ended`. */
+function trunkRun(created: string, ended: string, conclusion: string): TrunkRun {
+  return { created_at: created, ended, conclusion };
+}
+
+const BEFORE = "2026-01-01T23:00:00Z";
+
+const AFTER = "2026-01-02T02:00:00Z";
+
+/** The trunk turned red before the pull request's test ended, and green only after. */
+const RED_TRUNK = [
+  trunkRun("2026-01-01T20:00:00Z", "2026-01-01T20:30:00Z", "success"),
+  trunkRun("2026-01-01T22:00:00Z", BEFORE, "failure"),
+  trunkRun(SECOND_ATTEMPT, AFTER, "success"),
+];
+
+/** The trunk was green when the pull request's test ended. */
+const GREEN_TRUNK = [
+  trunkRun("2026-01-01T20:00:00Z", "2026-01-01T20:30:00Z", "failure"),
+  trunkRun("2026-01-01T22:00:00Z", BEFORE, "success"),
+];
+
+describe.each(WORKFLOWS)("%s", (file) => {
+  test("a red test while the trunk's CI was red is no failed round, even once the trunk is green", async () => {
+    expect(await failedRounds([[checkRun("test", "failure", CI_SUITE)]], "", RED_TRUNK, file)).toBe(
+      "0",
+    );
+  });
+
+  test("a red test on the head while the trunk's CI was red is no failed round", async () => {
+    expect(await headRound([checkRun("test", "failure", CI_SUITE)], RED_TRUNK, file)).toBe("0");
+  });
+
+  test("a red test while the trunk's CI was green is a failed round", async () => {
+    expect(
+      await failedRounds([[checkRun("test", "failure", CI_SUITE)]], "", GREEN_TRUNK, file),
+    ).toBe("1");
+    expect(await headRound([checkRun("test", "failure", CI_SUITE)], GREEN_TRUNK, file)).toBe("1");
+  });
+
+  test("a red timed-out trunk excuses the test too", async () => {
+    const timedOut = [trunkRun("2026-01-01T22:00:00Z", BEFORE, "timed_out")];
+
+    expect(await failedRounds([[checkRun("test", "failure", CI_SUITE)]], "", timedOut, file)).toBe(
+      "0",
+    );
+  });
+
+  test("the trunk's state is the one when the test ended: a red that ended after it excuses nothing", async () => {
+    const laterRed = [
+      trunkRun("2026-01-01T22:00:00Z", BEFORE, "success"),
+      trunkRun("2026-01-01T23:30:00Z", AFTER, "failure"),
+    ];
+
+    expect(await failedRounds([[checkRun("test", "failure", CI_SUITE)]], "", laterRed, file)).toBe(
+      "1",
+    );
+  });
+
+  test("the newest push that had ended decides, not an older run re-run red", async () => {
+    const rerun = [
+      trunkRun("2026-01-01T20:00:00Z", "2026-01-01T23:30:00Z", "failure"),
+      trunkRun("2026-01-01T22:00:00Z", BEFORE, "success"),
+    ];
+
+    expect(await failedRounds([[checkRun("test", "failure", CI_SUITE)]], "", rerun, file)).toBe(
+      "1",
+    );
+  });
+
+  test("a red trunk excuses a red test alone, not a review that read the commit and failed", async () => {
+    expect(
+      await failedRounds(
+        [
+          [
+            checkRun("review (read)", "success", REVIEW_SUITE),
+            checkRun("review", "failure", REVIEW_SUITE),
+          ],
+        ],
+        "",
+        RED_TRUNK,
+        file,
+      ),
+    ).toBe("1");
+  });
+
+  test("a test red for the trunk carries no claim of the worker the filter reads", async () => {
+    const claimed = {
+      ...checkRun("test", "failure", CI_SUITE),
+      output: { title: "red because of dev", summary: "the same tests fail on dev" },
+    };
+
+    expect(await failedRounds([[claimed]], "", GREEN_TRUNK, file)).toBe("1");
+  });
+
+  test("the trunk is read from the runs of its CI on pushes to the trunk, by the workflow's name", async () => {
+    const script = await roundStep(file);
+    const branch = file.startsWith("factory/") ? "__BRANCH__" : "dev";
+
+    expect(script).toContain('.workflows[] | select(.name == \\"$TRUNK_CI\\") | .id');
+    expect(script).toContain(
+      `TRUNK=$(gh api "repos/$REPO/actions/workflows/$ci/runs?branch=${branch}&event=push&status=completed&per_page=100"`,
+    );
+    expect(script).toContain("export TRUNK\n");
+  });
+
+  test("both filters judge the trunk with the same rule", async () => {
+    const owns = (await roundFilters(file)).map((filter) => /def own: [^;]*;/u.exec(filter)?.[0]);
+
+    expect(owns).toHaveLength(2);
+    expect(owns[0]).toBeDefined();
+    expect(owns[1]).toBe(owns[0]);
+  });
+
+  test("with no run of the trunk read, a red test is a failed round", async () => {
+    expect(await failedRounds([[checkRun("test", "failure", CI_SUITE)]], "", undefined, file)).toBe(
+      "1",
+    );
+    expect(await headRound([checkRun("test", "failure", CI_SUITE)], [], file)).toBe("1");
+  });
 });
 
 /** A reviewer's answer: its schema's fields, which a bent answer may fill with any text. */

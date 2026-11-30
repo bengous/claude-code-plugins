@@ -92,6 +92,19 @@ describe("render", () => {
     expect(review?.content).toContain("- name: Hold a draft, which no round reads");
   });
 
+  test("a CI name YAML reads as syntax reaches the review's TRUNK_CI as it is", () => {
+    const name = "Tests (unit, e2e): main";
+    const result = render(readTemplates(), { ...PARAMS, CI: name });
+
+    if (result.kind !== "rendered") throw new Error(result.errors.join("\n"));
+
+    const review = result.files.find((file) => file.path === "repo/.github/workflows/review.yml");
+
+    expect(Bun.YAML.parse(review?.content ?? "")).toMatchObject({
+      jobs: { review: { env: { TRUNK_CI: name } } },
+    });
+  });
+
   test("the routine's gate takes the owner's issue and the CI's two repair issues, nothing wider", () => {
     const result = render(readTemplates(), PARAMS);
 
