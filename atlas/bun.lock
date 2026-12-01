@@ -6,7 +6,7 @@
       "name": "atlas",
       "dependencies": {
         "@typescript/native-preview": "7.0.0-dev.20260707.2",
-        "elkjs": "0.12.1",
+        "elkjs": "0.12.2",
         "libavoid-js": "0.5.0",
         "oxfmt": "0.80.0",
         "oxlint": "1.91.0",
@@ -115,7 +115,7 @@
 
     "bun-types": ["bun-types@1.4.5", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg=="],
 
-    "elkjs": ["elkjs@0.12.1", "", {}, "sha512-IhMYKHE4S2vtx0QrhBP3lYOIKDeIiJXBrdq9MGYkuB8ZHqhrBnHNfSUndjXFewrX1CPK8chwq+2NA0K0hliYuw=="],
+    "elkjs": ["elkjs@0.12.2", "", {}, "sha512-YC42gyUwsOeKWB/EVTr1abEnNhDEoz+qeLshCBufNW0qrJPcxk+/s1lih4Sbke4BOgjficJGvJ2D9jL/QTC/ew=="],
 
     "libavoid-js": ["libavoid-js@0.5.0", "", {}, "sha512-YCVSiaL8N05nIadQvjlDuS3l0yHX5DoCk4PZTATd4J4J2GbGfmvKTghdHE4qtNKmnDpB6vr9Z0EYCmK9uI2yfg=="],
 
