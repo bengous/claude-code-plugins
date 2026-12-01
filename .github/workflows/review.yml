@@ -211,7 +211,7 @@ jobs:
             --effort ${{ steps.change.outputs.effort }}
             --settings '{"disableAllHooks":true,"disableSkillShellExecution":true,"claudeMdExcludes":["**/pr-head/**"]}'
             --append-system-prompt "The root of the working directory is the base branch. The head of the pull request is checked out in pr-head/: read each changed file there, and give every path you return, in comments and in read, from the root of the repository, without the pr-head/ prefix."
-            --disallowedTools "WebSearch" "WebFetch" "Bash(curl:*)" "Bash(node:*)" "Bash(npm:*)" "Bash(npx:*)" "Bash(pnpm:*)" "Bash(pnpx:*)" "Bash(bun:*)"
+            --disallowedTools "WebSearch" "WebFetch" "Bash(curl:*)" "Bash(node:*)" "Bash(npm:*)" "Bash(npx:*)" "Bash(pnpm:*)" "Bash(pnpx:*)" "Bash(bun:*)" "Bash(sed:*)"
             --json-schema '{"type":"object","properties":{"findings":{"type":"integer","minimum":0},"nits":{"type":"integer","minimum":0},"comments":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"line":{"type":"integer","minimum":1},"body":{"type":"string"}},"required":["path","line","body"]}},"read":{"type":"array","items":{"type":"string"}},"issue":{"type":["integer","null"]},"round":{"type":"string","enum":["first","later"]}},"required":["findings","nits","comments","read","issue","round"]}'
   review:
     needs: [turn, read]

@@ -141,6 +141,21 @@ describe.each(WORKFLOWS)("%s", (file) => {
     expect(args).toContain("checked out in pr-head/: read each changed file there");
   });
 
+  // The repository's allow-list lets sed run, and sed's `e` command runs a shell command; find's `-exec`
+  // and `-delete` Claude Code refuses on its own, so find stays for the search.
+  test("the model runs no command through sed, and keeps find", async () => {
+    const action = stepsOf(await workflowOf(file), "read").find((step) =>
+      step.uses?.startsWith("anthropics/claude-code-action"),
+    );
+
+    const denied = /--disallowedTools (?<list>.*)/u.exec(
+      String(action?.with?.["claude_args"] ?? ""),
+    )?.groups?.["list"];
+
+    expect(denied).toContain('"Bash(sed:*)"');
+    expect(denied).not.toContain("find");
+  });
+
   test("the action works with the job's token: no OIDC exchange, which pull_request_target is refused", async () => {
     const action = stepsOf(await workflowOf(file), "read").find((step) =>
       step.uses?.startsWith("anthropics/claude-code-action"),
