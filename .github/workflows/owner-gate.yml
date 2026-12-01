@@ -99,10 +99,23 @@ jobs:
       # A step that fails from here to the verdict leaves no tier, which the last step reads as human.
       - uses: oven-sh/setup-bun@v2.2.0
         continue-on-error: true
+      # A dependency update of Renovate, every commit its own, past the floor is low: test judges a version bump,
+      # which no one reads. A major, which renovate.json leaves for the owner to merge, goes the way it went: the
+      # classifier, and the review once the gate holds it. Renovate labels a major after it opens it, and the
+      # label's event runs this gate again.
       - name: Tier of the head commit
         id: tier
         continue-on-error: true
-        run: bun .github/factory/tier.ts gate --repo "$REPO" --pr "$PR" --head "$HEAD"
+        env:
+          BY: ${{ steps.start.outputs.by }}
+        run: |
+          set -euo pipefail
+          update=()
+          if [ "$BY" = renovate ]; then
+            labels=$(gh api "repos/$REPO/issues/$PR/labels" --paginate --jq '.[].name')
+            if ! grep -qx major <<<"$labels"; then update=(--renovate); fi
+          fi
+          bun .github/factory/tier.ts gate --repo "$REPO" --pr "$PR" --head "$HEAD" "${update[@]}"
       # A fork's pull request never reaches the classifier: anyone can open one, and each would spend the
       # owner's token on a stranger's text. Nor does one whose tier the last step sets to human whatever a
       # classifier would say: someone else's, labeled ready or not. Either gets no tier, which that step

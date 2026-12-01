@@ -217,6 +217,16 @@ test("the gate holds for the owner an update of tier human and any major, and le
   );
 });
 
+test("the tier step vouches for a Renovate update that is not a major, and for nothing else", async () => {
+  const tier = (await gate()).steps?.find((step) => step.id === "tier");
+
+  expect(tier?.env?.["BY"]).toBe("${{ steps.start.outputs.by }}");
+  expect(lines(tier?.run)).toContain(
+    'update=()\nif [ "$BY" = renovate ]; then\nlabels=$(gh api "repos/$REPO/issues/$PR/labels" --paginate --jq \'.[].name\')\nif ! grep -qx major <<<"$labels"; then update=(--renovate); fi\nfi\nbun .github/factory/tier.ts gate --repo "$REPO" --pr "$PR" --head "$HEAD" "${update[@]}"',
+  );
+  expect(lines(tier?.run).match(/--renovate/gu)).toHaveLength(1);
+});
+
 test("the gate reads the reviewer's step of the review's job by the names review.yml gives them", async () => {
   const [read, judge] = await Promise.all([review(), gate()]);
 

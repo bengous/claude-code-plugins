@@ -5,12 +5,13 @@
 /**
  * The tier of a pull request's head commit: `low` lands once its checks are green, `human` waits for the owner.
  *
- *   bun .github/factory/tier.ts gate --repo <owner/name> --pr <n> --head <sha> [--ask]
+ *   bun .github/factory/tier.ts gate --repo <owner/name> --pr <n> --head <sha> [--ask] [--renovate]
  *   bun .github/factory/tier.ts replay --repo <owner/name> [--record]
  *
  * `gate` is what the owner gate runs, from a checkout of the base branch: the rules beside this file and
  * `CODEOWNERS` are the base branch's, and the change is read through GitHub's API, never checked out. The floor
- * decides first. Past it, Claude Haiku reads the diff alone, headless, with no tool, hook, settings file or MCP
+ * decides first. Past it, a dependency update the workflow vouches for with `--renovate` is `low`: `test` judges a
+ * version bump, which no one reads. Past both, Claude Haiku reads the diff alone, headless, with no tool, hook, settings file or MCP
  * server, and only with the model and the prompt `tier-cases.json` was validated with. Its verdict is recorded as a
  * `tier` check run on the head commit, which a later run reuses in place of asking again. Without `--ask`, a change
  * that needs the classifier answers `ask`, and a pull request that moved past `--head` answers `superseded`: the
@@ -97,7 +98,7 @@ export interface GitHub {
 /** Asks `model` the tier of the change in `prompt`, under `system`; answers `claude -p --output-format json`'s stdout. */
 export type Ask = (model: string, system: string, prompt: string) => Promise<string>;
 
-export type By = "floor" | "calibration" | "record" | "judge" | "failure";
+export type By = "floor" | "update" | "calibration" | "record" | "judge" | "failure";
 
 export type Decision =
   | { readonly kind: "decided"; readonly verdict: Verdict; readonly by: By }
@@ -135,6 +136,9 @@ const RUNS_PER_CASE = 3;
 const CONCURRENCY = 4;
 
 const REASON_MAX = 300;
+
+const UPDATE_REASON =
+  "a dependency update of Renovate, not a major, past the floor: test judges it, and no one reads a version bump";
 
 const DIFF_MAX = 400_000;
 
@@ -681,9 +685,9 @@ async function judge(
 }
 
 /**
- * The tier of the pull request at `head`: the floor, else the verdict recorded on that commit for this diff, else
- * the validated classifier, asked through `ask` and recorded. With no `ask`, a change that needs the classifier
- * answers `ask`.
+ * The tier of the pull request at `head`: the floor, else `low` for a dependency update (`renovate`), else the
+ * verdict recorded on that commit for this diff, else the validated classifier, asked through `ask` and recorded.
+ * With no `ask`, a change that needs the classifier answers `ask`.
  */
 export async function decide(
   github: GitHub,
@@ -691,6 +695,7 @@ export async function decide(
   ask: Ask | null,
   pr: number,
   head: string,
+  renovate = false,
 ): Promise<Outcome> {
   const current = await github.head(pr);
 
@@ -701,6 +706,17 @@ export async function decide(
   const floor = floorOf(files, rules.owners, rules.config);
 
   if (floor !== null) return { decision: { kind: "decided", verdict: floor, by: "floor" }, lines };
+
+  if (renovate) {
+    return {
+      decision: {
+        kind: "decided",
+        verdict: { tier: "low", reason: UPDATE_REASON },
+        by: "update",
+      },
+      lines,
+    };
+  }
 
   const stale = staleness(rules.calibration, rules.system);
 
@@ -765,6 +781,7 @@ export async function decide(
 
 const DECIDED_BY: Readonly<Record<By, string>> = {
   floor: "the floor",
+  update: "the update rule: Renovate's own commits, no major, vouched for by the workflow",
   calibration: "the floor alone: the classifier is not validated for this repository",
   record: "the check run recorded on this commit: the classifier was not asked again",
   judge: "the classifier",
@@ -818,7 +835,13 @@ function report(name: string, lines: readonly string[]): void {
   if (file !== undefined && file !== "") appendFileSync(file, `${lines.join("\n")}\n`);
 }
 
-async function gate(repo: string, pr: number, head: string, asks: boolean): Promise<number> {
+async function gate(
+  repo: string,
+  pr: number,
+  head: string,
+  asks: boolean,
+  renovate: boolean,
+): Promise<number> {
   let config: Read<Config> = unreadable("not read");
   let outcome: Outcome;
 
@@ -833,6 +856,7 @@ async function gate(repo: string, pr: number, head: string, asks: boolean): Prom
       asks ? (hasSecret ? askClaude : withoutSecret) : null,
       pr,
       head,
+      renovate,
     );
   } catch (error) {
     outcome = { decision: human(oneLine(messageOf(error)), "failure"), lines: null };
@@ -1074,7 +1098,7 @@ async function replay(repo: string, record: boolean): Promise<number> {
   return 0;
 }
 
-const USAGE = `Usage: tier.ts gate --repo <owner/name> --pr <n> --head <sha> [--ask]
+const USAGE = `Usage: tier.ts gate --repo <owner/name> --pr <n> --head <sha> [--ask] [--renovate]
        tier.ts replay --repo <owner/name> [--record]`;
 
 function main(argv: readonly string[]): Promise<number> {
@@ -1089,6 +1113,7 @@ function main(argv: readonly string[]): Promise<number> {
         head: { type: "string" },
         ask: { type: "boolean", default: false },
         record: { type: "boolean", default: false },
+        renovate: { type: "boolean", default: false },
       },
       strict: true,
       allowPositionals: true,
@@ -1106,10 +1131,16 @@ function main(argv: readonly string[]): Promise<number> {
 
   if (extra.length === 0 && repo !== undefined && /^[\w.-]+\/[\w.-]+$/u.test(repo)) {
     if (mode === "gate" && !values.record && Number.isInteger(pr) && pr > 0 && head !== undefined) {
-      return gate(repo, pr, head, values.ask);
+      return gate(repo, pr, head, values.ask, values.renovate);
     }
 
-    if (mode === "replay" && !values.ask && values.pr === undefined && head === undefined) {
+    if (
+      mode === "replay" &&
+      !values.ask &&
+      !values.renovate &&
+      values.pr === undefined &&
+      head === undefined
+    ) {
       return replay(repo, values.record);
     }
   }

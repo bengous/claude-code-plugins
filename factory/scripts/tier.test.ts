@@ -347,8 +347,13 @@ const run = (id: number, overrides: Partial<CheckRun> = {}): CheckRun => ({
   ...overrides,
 });
 
-const decided = async (github: Fake, rules: Rules = RULES, asks = true): Promise<Decision> =>
-  (await decide(github, rules, asks ? github.ask : null, 7, HEAD)).decision;
+const decided = async (
+  github: Fake,
+  rules: Rules = RULES,
+  asks = true,
+  renovate = false,
+): Promise<Decision> =>
+  (await decide(github, rules, asks ? github.ask : null, 7, HEAD, renovate)).decision;
 
 const answering =
   (tierOf: (prompt: string) => string): Ask =>
@@ -397,6 +402,46 @@ describe("decide", () => {
     });
     expect(github.asked).toEqual([]);
     expect(github.stored).toEqual([]);
+  });
+
+  test("a dependency update past the floor is low, with no classifier and no record", async () => {
+    const github = fake({
+      files: [file("vellum/package.json", 2), file("vellum/bun.lock", 6)],
+      records: [verdict("human", "judged before")],
+      answer: claudeOutput("human", "only a live page shows the diagrams"),
+    });
+
+    expect(await decided(github, RULES, true, true)).toMatchObject({
+      verdict: { tier: "low" },
+      by: "update",
+    });
+    expect(github.asked).toEqual([]);
+    expect(github.stored).toEqual([verdict("human", "judged before")]);
+  });
+
+  test("a dependency update that touches a path of CODEOWNERS stays with the owner", async () => {
+    const github = fake({
+      files: [file(".github/workflows/actions.lock", 8), file(".github/workflows/ci.yml", 2)],
+    });
+
+    expect(await decided(github, RULES, true, true)).toMatchObject({
+      verdict: { tier: "human", reason: expect.stringContaining("touches a sensitive path") },
+      by: "floor",
+    });
+    expect(github.asked).toEqual([]);
+  });
+
+  test("the same change, not vouched for as a dependency update, is the classifier's", async () => {
+    const github = fake({
+      files: [file("vellum/package.json", 2), file("vellum/bun.lock", 6)],
+      answer: claudeOutput("human", "only a live page shows the diagrams"),
+    });
+
+    expect(await decided(github)).toEqual({
+      kind: "decided",
+      verdict: { tier: "human", reason: "only a live page shows the diagrams" },
+      by: "judge",
+    });
   });
 
   test("a repository without validated cases runs the floor alone", async () => {
