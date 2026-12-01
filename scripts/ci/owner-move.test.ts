@@ -217,6 +217,31 @@ test("the gate holds for the owner an update of tier human and any major, and le
   );
 });
 
+const ADDED =
+  'added=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" \\\n--jq \'.[] | select(.event == "labeled") | .label.name\')';
+
+test("the tier step vouches for a Renovate update never labeled a major or a replacement, and for nothing else", async () => {
+  const tier = (await gate()).steps?.find((step) => step.id === "tier");
+  const script = lines(tier?.run);
+
+  expect(tier?.env?.["BY"]).toBe("${{ steps.start.outputs.by }}");
+  expect(script).toContain(
+    `update=()\nif [ "$BY" = renovate ]; then\n${ADDED}\nif ! grep -qxE 'major|replacement' <<<"$added"; then update=(--renovate); fi\nfi\necho "vouched=\${#update[@]}" >> "$GITHUB_OUTPUT"\nbun .github/factory/tier.ts gate --repo "$REPO" --pr "$PR" --head "$HEAD" "\${update[@]}"`,
+  );
+  expect(script.match(/--renovate/gu)).toHaveLength(1);
+});
+
+test("a run that vouched for an update Renovate labeled a major or a replacement since leaves the tier to that label's run", async () => {
+  const hold = (await gate()).steps?.find((step) => step.name?.startsWith("Hold a human change"));
+  const script = lines(hold?.run);
+
+  expect(hold?.env?.["VOUCHED"]).toBe("${{ steps.tier.outputs.vouched }}");
+  expect(script).toContain(
+    `if [ "$VOUCHED" = 1 ]; then\n${ADDED}\nif grep -qxE 'major|replacement' <<<"$added"; then`,
+  );
+  expect(script.indexOf('if [ "$VOUCHED" = 1 ]')).toBeLessThan(script.indexOf("gh api -X POST"));
+});
+
 test("the gate reads the reviewer's step of the review's job by the names review.yml gives them", async () => {
   const [read, judge] = await Promise.all([review(), gate()]);
 

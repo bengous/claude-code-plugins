@@ -41,7 +41,7 @@ Two cases have no event of their own on a pull request, and each has a workflow:
 
 A session stopped by something outside its issue comments on the issue and labels it `blocked`; the owner labels it `ready` again once the way is clear. A session stopped by a test that fails on the red default branch itself adds `blocked-by-trunk`, and `trunk-red.yml` restarts it once that branch is green: the restarted Worker merges the branch into its open pull request, whose checks run again, and a `tier:human` one still waits for the owner's `human-approved`.
 
-A Renovate update that turns `test` red gets a `renovate-red` issue from `renovate-red.yml`, which fires the routine on it: one attempt per update, the next failure is `needs-human`. This repository runs it; it reaches `templates/` once a trial repository has run it.
+A Renovate update that turns `test` red gets a `renovate-red` issue from `renovate-red.yml`, which fires the routine on it: one attempt per update, the next failure is `needs-human`. This repository runs it; it reaches `templates/` once a trial repository has run it. The templates' `tier.ts` takes `--renovate`, which gives a Renovate update past the floor `tier:low`; only this repository's `owner-gate.yml` passes it, from its *Whose move* step, which the templates do not have yet.
 
 A `tier:human` pull request whose `test` and `review` are green waits on the owner's `human-approved` alone, and no check that turns green tells him. `owner-mention.yml`, each time the `CI`, `Code Review` or `Owner gate` workflow ends, reads every ready pull request against `dev` at its head: one labelled `tier:human`, without `human-approved` or `needs-human`, whose latest `test` and `review` are green and whose `owner-gate` has ended on that head gets one comment from `github-actions[bot]` that mentions the owner, once per head commit, whoever opened it. A comment under his own login, as the Worker and his sessions write, would not notify him. `scripts/ci/owner-mention.ts`, from `dev`, reads GitHub's JSON and decides. This repository runs it, like `renovate-red.yml`.
 
@@ -105,7 +105,7 @@ templates/
 │   │   ├── factory/
 │   │   │   ├── environment.json   the cloud environment's network, variables and setup script
 │   │   │   ├── setup.sh           what the environment installs before Claude Code starts
-│   │   │   ├── tier.ts            the floor, the call to the classifier, the replay of the cases
+│   │   │   ├── tier.ts            the floor, the Renovate update rule, the call to the classifier, the replay of the cases
 │   │   │   ├── tier.json          the line cap and the paths that always wait for the owner
 │   │   │   ├── tier-prompt.md     the classifier's question
 │   │   │   ├── tier-cases.json    the cases, and the model and prompt they validated
@@ -146,7 +146,7 @@ In the target repository:
 
 | Script | What it does |
 |--------|--------------|
-| `.github/factory/tier.ts gate --repo --pr --head [--ask]` | The tier of a pull request's head commit, run by `owner-gate.yml` from the base branch. Reads the change through GitHub's API, never from a checkout. Any failure answers `human`. |
+| `.github/factory/tier.ts gate --repo --pr --head [--ask] [--renovate]` | The tier of a pull request's head commit, run by `owner-gate.yml` from the base branch. Reads the change through GitHub's API, never from a checkout. Any failure answers `human`. `--renovate`, which the workflow passes for a dependency update it vouches for, makes a change past the floor `low` with no classifier. |
 | `.github/factory/tier.ts replay --repo [--record]` | Judges each case of `tier-cases.json` three times and reports agreement and every false `low`. `--record` writes the model and the prompt a clean run validated. |
 
 Each subject of `install.ts` takes exactly the parameter flags its templates name and refuses any other, and an empty path.
