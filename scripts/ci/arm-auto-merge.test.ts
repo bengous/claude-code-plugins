@@ -183,10 +183,7 @@ describe("arm", () => {
     ]);
     expect(calls[0]?.auth).toBe("Bearer actions-token");
     expect(calls[1]?.auth).toBe(`Bearer ${appJwt("42", PEM, 1_000_000)}`);
-    expect(calls[2]?.body).toEqual({
-      repositories: ["r"],
-      permissions: { contents: "write", pull_requests: "write", workflows: "write" },
-    });
+    expect(calls[2]?.body).toEqual({ repositories: ["r"] });
     expect(calls[3]?.auth).toBe("Bearer app-token");
     expect(calls[3]?.body).toMatchObject({ variables: { id: "PR_node" } });
     expect(JSON.stringify(calls[3]?.body)).toContain("mergeMethod: SQUASH");

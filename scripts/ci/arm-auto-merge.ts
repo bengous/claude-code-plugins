@@ -167,9 +167,9 @@ export async function arm(fetch: Fetch, env: Env, repo: string, pull: number): P
       method: "POST",
       headers: jwt,
       body: JSON.stringify({
+        // No permissions named: the token holds what the installation was given, so an App without `workflows`
+        // still arms, and one given it later merges a pull request that changes a workflow too.
         repositories: [repo.split("/")[1]],
-        // The merge it arms writes to dev, and some pull requests change a workflow, which takes `workflows` too.
-        permissions: { contents: "write", pull_requests: "write", workflows: "write" },
       }),
     }),
   ) as { readonly token: string };
