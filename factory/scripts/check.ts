@@ -44,7 +44,12 @@ export const LABELS: readonly { readonly name: string; readonly description: str
 
 export const REQUIRED_CHECKS: readonly string[] = ["test", "review", "owner-gate"];
 
-export const SECRETS: readonly string[] = ["CLAUDE_CODE_OAUTH_TOKEN", "ROUTINE_FIRE_TOKEN"];
+export const SECRETS: readonly string[] = [
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "ROUTINE_FIRE_TOKEN",
+  "AGENTS_APP_ID",
+  "AGENTS_APP_PRIVATE_KEY",
+];
 
 export const VERIFY_SKILL = ".claude/skills/verify/SKILL.md";
 

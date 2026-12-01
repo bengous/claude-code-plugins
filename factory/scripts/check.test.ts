@@ -88,7 +88,15 @@ const COMPLETE: Facts = {
   ),
   bypass: { kind: "read", rulesets: [] },
   actions: { kind: "read", enabled: true, allowed: "all" },
-  secrets: { kind: "listed", names: new Set(["CLAUDE_CODE_OAUTH_TOKEN", "ROUTINE_FIRE_TOKEN"]) },
+  secrets: {
+    kind: "listed",
+    names: new Set([
+      "CLAUDE_CODE_OAUTH_TOKEN",
+      "ROUTINE_FIRE_TOKEN",
+      "AGENTS_APP_ID",
+      "AGENTS_APP_PRIVATE_KEY",
+    ]),
+  },
 };
 
 const withFile = (path: string, text: string): Facts => ({
@@ -220,6 +228,8 @@ describe("evaluate", () => {
       "missing  auto-merge allowed: gh repo edit o/r --enable-auto-merge",
       "missing  secret CLAUDE_CODE_OAUTH_TOKEN: gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo o/r",
       "missing  secret ROUTINE_FIRE_TOKEN: gh secret set ROUTINE_FIRE_TOKEN --repo o/r",
+      "missing  secret AGENTS_APP_ID: gh secret set AGENTS_APP_ID --repo o/r",
+      "missing  secret AGENTS_APP_PRIVATE_KEY: gh secret set AGENTS_APP_PRIVATE_KEY --repo o/r",
     ]) {
       expect(text).toContain(line);
     }
@@ -641,6 +651,8 @@ describe("secrets the token cannot list", () => {
     ).toEqual([
       "secret CLAUDE_CODE_OAUTH_TOKEN (not visible: HTTP 403: Resource not accessible)",
       "secret ROUTINE_FIRE_TOKEN (not visible: HTTP 403: Resource not accessible)",
+      "secret AGENTS_APP_ID (not visible: HTTP 403: Resource not accessible)",
+      "secret AGENTS_APP_PRIVATE_KEY (not visible: HTTP 403: Resource not accessible)",
     ]);
   });
 });
