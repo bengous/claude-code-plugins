@@ -66,6 +66,21 @@ describe("stop-gates", () => {
     expect(await stop({ cwd: project })).toEqual({ code: 0, stderr: "" });
   });
 
+  test("lets the turn end, the gates not run, in a checkout whose only untracked entries are an agent worktree and a nested repository", async () => {
+    writeFileSync(join(project, "scripts", "gates", "run-gates.ts"), "process.exit(1);\n");
+    await git(["add", "-A"], project);
+    await commit(["-m", "always red"], project);
+    await git(["push", "-q", "origin", "dev"], project);
+    await git(["fetch", "-q", "origin"], project);
+    await git(["worktree", "add", "-q", ".claude/worktrees/agent", "-b", "agent"], project);
+    writeFileSync(join(project, ".claude", "worktrees", "agent", "edited"), "");
+    mkdirSync(join(project, "nested"));
+    await git(["init", "-q"], join(project, "nested"));
+    writeFileSync(join(project, "nested", "file"), "");
+
+    expect(await stop({ cwd: project })).toEqual({ code: 0, stderr: "" });
+  });
+
   test("blocks on red gates over a dirty tree, with the report and the checkout", async () => {
     writeFileSync(join(project, "red"), "");
 

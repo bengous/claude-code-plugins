@@ -75,12 +75,19 @@ export function skipsGates(input: StopInput): boolean {
   return input.continuing || input.planMode || input.editing;
 }
 
-/** Whether the checkout holds a dirty tree or a commit the trunk lacks. */
+/**
+ * Whether the checkout holds a dirty tree or a commit the trunk lacks. With
+ * `-uall` git names each untracked file, and a repository nested in the
+ * checkout, an agent worktree under `.claude/worktrees/` among them, as one
+ * entry that ends with a slash: a checkout of its own, whose work is not this
+ * one's.
+ */
 export async function holdsWork(checkout: string): Promise<boolean> {
   const env = await gitDiscoveryEnv();
-  const dirty = await gitRead(["-C", checkout, "status", "--porcelain"], { env });
+  const args = ["-C", checkout, "status", "--porcelain", "-z", "-uall"];
+  const entries = (await gitRead(args, { env, raw: true })).split("\0");
 
-  if (dirty !== "") return true;
+  if (entries.some((entry) => entry !== "" && !entry.endsWith("/"))) return true;
 
   const ahead = await gitRead(["-C", checkout, "rev-list", "--count", `${TRUNK}..HEAD`], { env });
 

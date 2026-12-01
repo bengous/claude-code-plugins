@@ -41,7 +41,9 @@ agent meets any finding left once, at the end of its turn, not on each edit.
 - The Stop hook (`stop-gates.ts`) runs `scripts/gates/run-gates.ts` in the
   checkout of the project's repository around the session's `cwd`, when that
   checkout holds a dirty tree or a commit `origin/dev` lacks, and blocks the
-  end of the turn while a gate is red. It blocks once per turn: the Stop that
+  end of the turn while a gate is red. A repository nested in the checkout,
+  an agent worktree under `.claude/worktrees/` among them, is no work of that
+  checkout. It blocks once per turn: the Stop that
   follows a block carries `stop_hook_active` and ends the turn. It skips plan
   mode, a main session whose subagent, workflow or teammate still runs, and a
   cloud session, which the verify hooks hold. No subagent is gated on its own:

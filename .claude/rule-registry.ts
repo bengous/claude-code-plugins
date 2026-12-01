@@ -193,7 +193,7 @@ export const REGISTRY: Registry = {
       quote: "The tools run from the checkout of the project's repository",
       held: ["test .claude/hooks/format-on-edit.integration.test.ts"],
     },
-    "3930a7a1": {
+    "13bfef91": {
       quote: "The Stop hook (`stop-gates.ts`) runs",
       held: [
         "hook .claude/hooks/stop-gates.ts",
