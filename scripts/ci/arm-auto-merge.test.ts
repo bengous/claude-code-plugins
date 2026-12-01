@@ -109,7 +109,7 @@ interface Call {
 }
 
 /** GitHub's answers, keyed by `METHOD url`. */
-type Routes = Readonly<Record<string, () => Response>>;
+type Routes = Readonly<Record<string, (body: string) => Response>>;
 
 interface FakeGithub {
   readonly fetch: Fetch;
@@ -134,26 +134,36 @@ function github(routes: Routes): FakeGithub {
     const answer = routes[`${method} ${url}`];
 
     return Promise.resolve(
-      answer === undefined ? new Response("not found", { status: 404 }) : answer(),
+      answer === undefined
+        ? new Response("not found", { status: 404 })
+        : answer(String(init.body ?? "")),
     );
   };
 
   return { fetch, calls };
 }
 
-/** A GitHub where the App is installed and the mutation answers with `errors`, none by default. */
-function answers(current: ApiPull, errors: readonly string[] = []) {
+function graphqlAnswer(errors: readonly string[]): Response {
+  return Response.json(
+    errors.length === 0
+      ? { data: { mutation: { clientMutationId: null } } }
+      : { data: null, errors: errors.map((message) => ({ message })) },
+  );
+}
+
+/** A GitHub where the App is installed, and the arm and the merge answer with their errors, none by default. */
+function answers(
+  current: ApiPull,
+  armErrors: readonly string[] = [],
+  mergeErrors: readonly string[] = [],
+) {
   return {
     "GET https://api.test/repos/o/r/pulls/7": () => Response.json(current),
     "GET https://api.test/repos/o/r/installation": () => Response.json({ id: 99 }),
     "POST https://api.test/app/installations/99/access_tokens": () =>
       Response.json({ token: "app-token" }, { status: 201 }),
-    "POST https://api.test/graphql": () =>
-      Response.json(
-        errors.length === 0
-          ? { data: { enablePullRequestAutoMerge: { clientMutationId: null } } }
-          : { data: null, errors: errors.map((message) => ({ message })) },
-      ),
+    "POST https://api.test/graphql": (body) =>
+      graphqlAnswer(body.includes("enablePullRequestAutoMerge") ? armErrors : mergeErrors),
     "DELETE https://api.test/installation/token": () => new Response(null, { status: 204 }),
   } satisfies Routes;
 }
@@ -199,12 +209,50 @@ describe("arm", () => {
   });
 
   test("a refusal of the mutation fails with GitHub's message, and the token is revoked all the same", async () => {
-    const { fetch, calls } = github(answers(pull(), ["Pull request is in clean status"]));
+    const { fetch, calls } = github(answers(pull(), ["Pull request is closed"]));
 
     await expect(arm(fetch, ENV, REPO, 7)).rejects.toThrow(
-      "GitHub refused to arm #7: Pull request is in clean status",
+      "GitHub refused to arm #7: Pull request is closed",
     );
     expect(calls.at(-1)?.method).toBe("DELETE");
+  });
+
+  test("a pull request already green, which GitHub refuses to arm, is merged at once by the App", async () => {
+    const { fetch, calls } = github(answers(pull(), ["Pull request is in clean status"]));
+
+    expect(await arm(fetch, ENV, REPO, 7)).toBe("#7: already green, merged by the App");
+
+    const mutations = calls.filter((call) => call.url === "https://api.test/graphql");
+
+    expect(mutations.map((call) => JSON.stringify(call.body))).toEqual([
+      expect.stringContaining("enablePullRequestAutoMerge"),
+      expect.stringContaining(
+        "mergePullRequest(input: { pullRequestId: $id, mergeMethod: SQUASH })",
+      ),
+    ]);
+    expect(mutations[1]?.auth).toBe("Bearer app-token");
+    expect(calls.at(-1)?.method).toBe("DELETE");
+  });
+
+  test("a merge GitHub refuses after the clean status fails with its message", async () => {
+    const { fetch } = github(
+      answers(pull(), ["Pull request is in clean status"], ["Base branch was modified"]),
+    );
+
+    await expect(arm(fetch, ENV, REPO, 7)).rejects.toThrow(
+      "GitHub refused to merge #7: Base branch was modified",
+    );
+  });
+
+  test("a revoke that fails does not hide that the pull request was armed", async () => {
+    const routes = answers(pull());
+
+    const { fetch } = github({
+      ...routes,
+      "DELETE https://api.test/installation/token": () => new Response("bad", { status: 502 }),
+    });
+
+    expect(await arm(fetch, ENV, REPO, 7)).toBe("#7: auto-merge armed by the App");
   });
 
   test("an App not installed on the repository fails with GitHub's answer", async () => {
@@ -229,6 +277,7 @@ interface Workflow {
     Record<
       string,
       {
+        readonly if?: string;
         readonly permissions?: Readonly<Record<string, string>>;
         readonly steps?: readonly {
           readonly uses?: string;
@@ -242,16 +291,24 @@ interface Workflow {
 }
 
 describe("auto-merge.yml", () => {
-  test("runs the script from dev when a pull request to dev opens, reopens or turns ready, with the App's secrets", async () => {
+  test("runs the script from dev when a pull request to dev opens, reopens, turns ready, is retargeted to dev or loses needs-human, with the App's secrets", async () => {
     const workflow: Workflow = parse(
       await Bun.file(join(import.meta.dir, "../../.github/workflows/auto-merge.yml")).text(),
     );
 
     expect(workflow.on).toEqual({
-      pull_request_target: { types: ["opened", "reopened", "ready_for_review"], branches: ["dev"] },
+      pull_request_target: {
+        types: ["opened", "reopened", "ready_for_review", "edited", "unlabeled"],
+        branches: ["dev"],
+      },
     });
 
     const job = workflow.jobs["arm"];
+
+    // An edit of the title or the body, or another label taken off, starts no job.
+    expect(job?.if).toBe(
+      `contains(fromJSON('["opened","reopened","ready_for_review"]'), github.event.action) || (github.event.action == 'edited' && github.event.changes.base != null) || (github.event.action == 'unlabeled' && github.event.label.name == 'needs-human')`,
+    );
 
     expect(job?.permissions).toEqual({ contents: "read", "pull-requests": "read" });
 

@@ -11,7 +11,8 @@
  * It reads the pull request as it is now, with `GH_TOKEN`, and leaves alone a draft, which GitHub cannot arm, one
  * Renovate opened, which arms its own and leaves a major unarmed on purpose, one labelled `needs-human`, one from a
  * fork and one already armed. Otherwise it mints an installation token from `APP_ID` and `APP_PRIVATE_KEY`, scoped
- * to the repository, arms a squash merge with it and revokes it. Arming is not merging: the ruleset still requires
+ * to the repository, arms a squash merge with it and revokes it. A pull request already green, which GitHub refuses to
+ * arm, it merges at once. Arming is not merging: the ruleset still requires
  * `test`, `review` and `owner-gate`, and a `tier:human` pull request still waits for `human-approved`.
  */
 
@@ -103,6 +104,37 @@ async function call(fetch: Fetch, url: string, init: RequestInit): Promise<strin
   return text;
 }
 
+export const ENABLE_AUTO_MERGE =
+  "mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH }) { clientMutationId } }";
+
+export const MERGE =
+  "mutation($id: ID!) { mergePullRequest(input: { pullRequestId: $id, mergeMethod: SQUASH }) { clientMutationId } }";
+
+/** GitHub's refusal to arm a pull request that can merge now. */
+export const CLEAN_STATUS = "clean status";
+
+/** Runs a mutation on the pull request, and returns GitHub's refusal, `null` when it took it. */
+async function mutate(
+  fetch: Fetch,
+  url: string,
+  headers: Readonly<Record<string, string>>,
+  query: string,
+  id: string,
+): Promise<string | null> {
+  // SAFETY: a GraphQL response carries `errors` when the mutation failed, and answers HTTP 200 all the same.
+  const result = JSON.parse(
+    await call(fetch, url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ query, variables: { id } }),
+    }),
+  ) as { readonly errors?: readonly { readonly message: string }[] };
+
+  if (result.errors === undefined || result.errors.length === 0) return null;
+
+  return result.errors.map((error) => error.message).join("; ");
+}
+
 /** Arms the pull request when `decide` says so, and says what it did. */
 export async function arm(fetch: Fetch, env: Env, repo: string, pull: number): Promise<string> {
   // SAFETY: GET /repos/{repo}/pulls/{n} returns a pull request, whose documented shape holds the fields of ApiPull.
@@ -145,29 +177,27 @@ export async function arm(fetch: Fetch, env: Env, repo: string, pull: number): P
   const app = { authorization: `Bearer ${token}` };
 
   try {
-    // SAFETY: a GraphQL response carries `errors` when the mutation failed, and answers HTTP 200 all the same.
-    const result = JSON.parse(
-      await call(fetch, env.graphql, {
-        method: "POST",
-        headers: app,
-        body: JSON.stringify({
-          query:
-            "mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH }) { clientMutationId } }",
-          variables: { id: current.node_id },
-        }),
-      }),
-    ) as { readonly errors?: readonly { readonly message: string }[] };
+    const refusal = await mutate(fetch, env.graphql, app, ENABLE_AUTO_MERGE, current.node_id);
 
-    if (result.errors !== undefined && result.errors.length > 0) {
-      throw new Error(
-        `GitHub refused to arm #${pull}: ${result.errors.map((error) => error.message).join("; ")}`,
-      );
-    }
+    if (refusal === null) return `#${pull}: auto-merge armed by the App`;
+
+    // GitHub arms no pull request whose required checks are already green: it merges it now, as auto-merge would.
+    if (!refusal.includes(CLEAN_STATUS))
+      throw new Error(`GitHub refused to arm #${pull}: ${refusal}`);
+
+    const merge = await mutate(fetch, env.graphql, app, MERGE, current.node_id);
+
+    if (merge !== null) throw new Error(`GitHub refused to merge #${pull}: ${merge}`);
+
+    return `#${pull}: already green, merged by the App`;
   } finally {
-    await call(fetch, `${env.api}/installation/token`, { method: "DELETE", headers: app });
+    // A token left unrevoked expires within the hour: a failed revoke must not hide what the mutation did.
+    try {
+      await call(fetch, `${env.api}/installation/token`, { method: "DELETE", headers: app });
+    } catch (error) {
+      console.log(`::warning::${error instanceof Error ? error.message : String(error)}`);
+    }
   }
-
-  return `#${pull}: auto-merge armed by the App`;
 }
 
 export interface Args {
