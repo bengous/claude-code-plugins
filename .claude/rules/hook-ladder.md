@@ -38,19 +38,17 @@ agent meets any finding left once, at the end of its turn, not on each edit.
   the second `anti-slop` registration. A file of another repository,
   the private `.private/` nested in the project or one a symlink in it points
   to, is not rewritten.
-- The Stop and each subagent's SubagentStop are the agent-hooks kit's
-  (`agent-hooks/`, whose `hooks/hooks.json` alone wires its SessionStart,
-  pre-edit, Stop and SubagentStop hooks; no settings file declares them):
-  `.claude/agent-hooks.jsonc` gives it one `project` lane,
-  `scripts/gates/run-gates.ts`, run when the scope is not empty. The main session's
-  scope is the files changed since SessionStart's photo of the tree; a
-  subagent's, those changed since its first Edit or Write, on its own state
-  keyed `<session>.<agent_id>`; any writer, `.claude/worktrees/` excluded.
-  Each checkout the session or the subagent photographed is checked, wherever
-  its `cwd` went. The kit blocks while the agent makes progress on the failing
-  set, at most 3 times in a row, skips plan mode, skips the main session's
-  Stop while a subagent, workflow or teammate runs, and caches a green run by
-  HEAD and dirty tree. Its contract is the plugin's (`agent-hooks/skills/`).
+- The Stop hook (`stop-gates.ts`) runs `scripts/gates/run-gates.ts` in the
+  checkout of the project's repository around the session's `cwd`, when that
+  checkout holds a dirty tree or a commit `origin/dev` lacks, and blocks the
+  end of the turn while a gate is red. It blocks once per turn: the Stop that
+  follows a block carries `stop_hook_active` and ends the turn. It skips plan
+  mode, a main session whose subagent, workflow or teammate still runs, and a
+  cloud session, which the verify hooks hold. No subagent is gated on its own:
+  the main session's Stop answers for the checkout. The agent-hooks kit runs
+  no lane here: `.claude/agent-hooks.jsonc` is empty, and stays for the kit's
+  SessionStart, which links `worktree.symlinkDirectories` only into a
+  worktree that holds the file.
 - A new gate is one `EXPECTED_COMMANDS` entry in
   `scripts/gates/check-lint-config.ts`. `lint-config` then demands its pre-commit job
   and its CI step; Stop and pre-push run it through `run-gates.ts`. A hooks
@@ -82,23 +80,16 @@ Known ceilings:
   oxfmt pass can create a finding: both wait for Stop.
 - A diff over 10,000 characters reaches the agent as a file path and a
   preview: Claude Code caps hook output there.
-- A subagent that changes files through Bash alone, before any Edit or
-  Write, has no photo, so its SubagentStop checks nothing; pre-commit and
-  pre-push still check.
-- A main session that commits its change before the end of its turn leaves
-  an empty scope: a commit adds nothing to it, so the kit runs no lane;
-  pre-commit already ran the gates.
-- The kit's green cache keys a lane on HEAD and the dirty tree's digest, not
-  on `origin/dev`: a fetch that moves `origin/dev` with no new commit or edit
-  reuses a green `gates` result although the kits `run-gates.ts` would now
-  reach may differ. pre-push runs them again.
-- The kit's scope excludes `.claude/worktrees/`, so the main session's edits
-  inside an agent worktree are not checked at its Stop. pre-commit and
-  pre-push still check them.
+- The Stop hook caches no result: the gates run again at each Stop of a
+  checkout that holds work, after a turn that changed nothing too.
+- A red the agent leaves after its one block ends the turn with nothing said
+  to the user; the next turn's Stop blocks on it again, once.
+- The gates run in one checkout, the one around the session's `cwd`: a main
+  session's edits inside an agent worktree are not checked at its Stop.
+  pre-commit and pre-push still check them.
 - The gates run repo-wide, the kits as far as the checkout's change since
-  its merge-base with `origin/dev` reaches, whoever made it. Red work of
-  another session in the same checkout fails the lane: a session's scope
-  holds another writer's files there too.
+  its merge-base with `origin/dev` reaches, whoever made it: red work of
+  another session in the same checkout blocks this one too.
 - `claude-code-types.ts` keeps its state in the checkout of the project's
   repository around the SessionStart `cwd`, climbing out of any other
   repository nested in it, else the project: `CLAUDE_PROJECT_DIR` stays the
@@ -106,12 +97,8 @@ Known ceilings:
   EnterWorktree. It reads no ref: each installed version starts one run,
   whose fetch decides, and a version the trunk already carries ends as
   `skipped`.
-- A non-isolated subagent shares its checkout with its parent and its
-  siblings: its scope holds their changes made since its first edit, so a
-  half-done edit of theirs can turn its lane red. The loop guard lets the
-  same failing set through once the subagent stops progressing on it; a red
-  left that way reaches the parent's Stop, and pre-commit and pre-push still
-  catch it.
+- A subagent ends on a red it made: nothing gates it until the main
+  session's Stop, and pre-commit and pre-push still catch it.
 - pre-push's gates and tests run on the working tree, not the pushed commits;
   their scope is HEAD's commits since the merge-base (`--committed`), so an
   untracked or uncommitted file widens none. Only the release guard, on a push
