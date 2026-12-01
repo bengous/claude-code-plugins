@@ -193,9 +193,12 @@ export const REGISTRY: Registry = {
       quote: "The tools run from the checkout of the project's repository",
       held: ["test .claude/hooks/format-on-edit.integration.test.ts"],
     },
-    "9fc8b124": {
-      quote: "The Stop and each subagent's SubagentStop are the",
-      held: ["hook scripts/gates/run-gates.ts", "test agent-hooks/stop.integration.test.ts"],
+    "13bfef91": {
+      quote: "The Stop hook (`stop-gates.ts`) runs",
+      held: [
+        "hook .claude/hooks/stop-gates.ts",
+        "test .claude/hooks/stop-gates.integration.test.ts",
+      ],
     },
     "8a944844": {
       quote: "A new gate is one `EXPECTED_COMMANDS` entry in",

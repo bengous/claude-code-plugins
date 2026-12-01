@@ -1,7 +1,4 @@
-// The Stop and each subagent's SubagentStop run the repo's gates, scoped as in pre-push. No fixer: formatting
-// stays with the PostToolUse hook `.claude/hooks/format-on-edit.ts`.
-{
-  "lanes": {
-    "gates": { "on": "**", "takes": "project", "run": "bun ./scripts/gates/run-gates.ts", "timeout": 180 },
-  },
-}
+// No fixer and no lane: formatting is the PostToolUse hook `.claude/hooks/format-on-edit.ts`, and the gates at the end
+// of a turn are the Stop hook `.claude/hooks/stop-gates.ts`. The file stays because the agent-hooks kit links the
+// directories of `worktree.symlinkDirectories` only into a worktree that holds it.
+{}
