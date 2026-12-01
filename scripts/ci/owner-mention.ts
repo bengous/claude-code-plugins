@@ -13,7 +13,8 @@
  * `owner-gate` has ended on that head, gets one comment. So does a ready `tier:low` one, without `needs-human`,
  * whose `test`, `review` and `owner-gate` are green and whose auto-merge is not armed, such as a major update
  * Renovate leaves for the owner, and a `tier:human` one he labelled `human-approved` in that state: nothing else
- * would merge it, and nothing else would tell him. The comment carries `<!-- factory:owner-waits <head> -->`:
+ * would merge it, and nothing else would tell him. The comment carries `<!-- factory:owner-waits <head> -->`, or
+ * `<!-- factory:owner-merge <head> -->` for a merge, so the label's mention does not stand for the merge's:
  * a check that runs again on the same head finds it and posts none. It comes from `github-actions[bot]`, which
  * notifies the owner; one under his own login, as the Worker and his sessions write, would not.
  */
@@ -61,8 +62,11 @@ export type Decision =
 
 export type Gh = (args: readonly string[]) => Promise<string>;
 
-export function markerOf(head: string): string {
-  return `<!-- factory:owner-waits ${head} -->`;
+/** What the owner's move is that the pull request waits on: his `human-approved` label, or his merge. */
+export type Wait = "label" | "merge";
+
+export function markerOf(head: string, wait: Wait = "label"): string {
+  return `<!-- factory:${wait === "label" ? "owner-waits" : "owner-merge"} ${head} -->`;
 }
 
 /** `status/conclusion` of the newest run of GitHub Actions named `name`, `none` when there is none. */
@@ -100,6 +104,7 @@ export function decide(
   const green = test === "completed/success" && review === "completed/success";
 
   let waits: string;
+  let wait: Wait;
 
   if (labels.includes("tier:human") && !labels.includes("human-approved")) {
     if (!green || !gate.startsWith("completed/")) {
@@ -107,6 +112,7 @@ export function decide(
     }
 
     waits = "waits on your `human-approved` label alone";
+    wait = "label";
   } else if (
     (labels.includes("tier:low") || labels.includes("tier:human")) &&
     pull.auto_merge === null
@@ -117,6 +123,7 @@ export function decide(
     }
 
     waits = "has no auto-merge armed, so it waits on your merge alone";
+    wait = "merge";
   } else {
     return {
       kind: "skip",
@@ -125,7 +132,7 @@ export function decide(
   }
 
   const head = pull.head.sha;
-  const marker = markerOf(head);
+  const marker = markerOf(head, wait);
 
   if (
     comments.some((comment) => comment.user?.login === BOT && (comment.body ?? "").includes(marker))

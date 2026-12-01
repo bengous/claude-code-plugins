@@ -151,7 +151,33 @@ describe("decide", () => {
 
     expect(decision.body).toStartWith("@bengous ");
     expect(decision.body).toContain("has no auto-merge armed, so it waits on your merge alone");
-    expect(decision.body).toContain(markerOf(HEAD));
+    expect(decision.body).toContain(markerOf(HEAD, "merge"));
+  });
+
+  test("the label's mention on this head does not stand for the merge's, once the owner approved it", () => {
+    const comments = [bot(`@bengous … label alone.\n\n${markerOf(HEAD)}`)];
+
+    const decision = decide(
+      pull(7, ["tier:human", "human-approved"]),
+      allGreen(),
+      comments,
+      "bengous",
+    );
+
+    expect(decision.kind).toBe("mention");
+
+    if (decision.kind !== "mention") return;
+
+    expect(decision.body).toContain(markerOf(HEAD, "merge"));
+  });
+
+  test("the merge's mention on this head: no second one", () => {
+    const comments = [bot(`@bengous … merge alone.\n\n${markerOf(HEAD, "merge")}`)];
+
+    expect(decide(pull(7, ["tier:low"]), allGreen(), comments, "bengous")).toEqual({
+      kind: "skip",
+      why: `bengous was already mentioned on ${HEAD}`,
+    });
   });
 
   test.each<[string, ApiPull, () => ApiCheckRun[]]>([
