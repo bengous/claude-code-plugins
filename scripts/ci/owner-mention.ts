@@ -1,16 +1,20 @@
 #!/usr/bin/env bun
 
 /**
- * The one mention of the owner on a pull request that waits on his `human-approved` label alone. No check of the
- * gate runs when `test` or `review` turns green, so `owner-mention.yml` runs this each time CI, the review or the
- * owner gate ends, from `dev`:
+ * The one mention of the owner on a pull request that waits on him alone: his `human-approved` label, or a merge
+ * nothing armed. No check of the gate runs when `test` or `review` turns green, so `owner-mention.yml` runs this
+ * each time CI, the review or the owner gate ends, from `dev`:
  *
  *   bun ./scripts/ci/owner-mention.ts --repo <owner/name> --owner <login> --base <branch>
  *
  * It reads every open pull request against the base, a Worker's like a session's, as GitHub's REST API returns
  * them, and decides here, never in a `--jq` filter. A ready one labelled `tier:human`, without `human-approved` or
  * `needs-human`, whose newest `test` and `review` runs of GitHub Actions on its head are green and whose
- * `owner-gate` has ended on that head, gets one comment. The comment carries `<!-- factory:owner-waits <head> -->`:
+ * `owner-gate` has ended on that head, gets one comment. So does a ready `tier:low` one, without `needs-human`,
+ * whose `test`, `review` and `owner-gate` are green and whose auto-merge is not armed, such as a major update
+ * Renovate leaves for the owner, and a `tier:human` one he labelled `human-approved` in that state: nothing else
+ * would merge it, and nothing else would tell him. The comment carries `<!-- factory:owner-waits <head> -->`, or
+ * `<!-- factory:owner-merge <head> -->` for a merge, so the label's mention does not stand for the merge's:
  * a check that runs again on the same head finds it and posts none. It comes from `github-actions[bot]`, which
  * notifies the owner; one under his own login, as the Worker and his sessions write, would not.
  */
@@ -28,6 +32,8 @@ export interface ApiPull {
   readonly draft: boolean;
   readonly head: { readonly sha: string };
   readonly labels: readonly { readonly name: string }[];
+  /** The armed auto-merge, `null` while none is. */
+  readonly auto_merge: { readonly merge_method: string } | null;
 }
 
 /** A check run as `GET /repos/{repo}/commits/{sha}/check-runs` returns it, the fields read here. */
@@ -56,8 +62,11 @@ export type Decision =
 
 export type Gh = (args: readonly string[]) => Promise<string>;
 
-export function markerOf(head: string): string {
-  return `<!-- factory:owner-waits ${head} -->`;
+/** What the owner's move is that the pull request waits on: his `human-approved` label, or his merge. */
+export type Wait = "label" | "merge";
+
+export function markerOf(head: string, wait: Wait = "label"): string {
+  return `<!-- factory:${wait === "label" ? "owner-waits" : "owner-merge"} ${head} -->`;
 }
 
 /** `status/conclusion` of the newest run of GitHub Actions named `name`, `none` when there is none. */
@@ -72,7 +81,7 @@ export function stateOf(name: string, runs: readonly ApiCheckRun[]): string {
   return newest === null ? "none" : `${newest.status}/${newest.conclusion ?? ""}`;
 }
 
-/** Whether the pull request at its head waits on the owner's label alone, and the comment that says so. */
+/** Whether the pull request at its head waits on the owner alone, for his label or his merge, and the comment that says so. */
 export function decide(
   pull: ApiPull,
   runs: readonly ApiCheckRun[],
@@ -83,35 +92,47 @@ export function decide(
 
   const labels = pull.labels.map((label) => label.name);
 
-  if (
-    !labels.includes("tier:human") ||
-    labels.includes("human-approved") ||
-    labels.includes("needs-human")
-  ) {
-    return {
-      kind: "skip",
-      why: `labels [${labels.join(",")}]: not a tier:human pull request that waits for human-approved`,
-    };
+  if (labels.includes("needs-human")) {
+    return { kind: "skip", why: `labels [${labels.join(",")}]: the factory stopped it` };
   }
 
   const test = stateOf("test", runs);
   const review = stateOf("review", runs);
   // Until the owner gate has ended on the head, its tier label may still be an earlier head's.
   const gate = stateOf("owner-gate", runs);
+  const checks = `test ${test}, review ${review}, owner-gate ${gate}`;
+  const green = test === "completed/success" && review === "completed/success";
 
-  if (
-    test !== "completed/success" ||
-    review !== "completed/success" ||
-    !gate.startsWith("completed/")
+  let waits: string;
+  let wait: Wait;
+
+  if (labels.includes("tier:human") && !labels.includes("human-approved")) {
+    if (!green || !gate.startsWith("completed/")) {
+      return { kind: "skip", why: `${checks}: not waiting on the label alone` };
+    }
+
+    waits = "waits on your `human-approved` label alone";
+    wait = "label";
+  } else if (
+    (labels.includes("tier:low") || labels.includes("tier:human")) &&
+    pull.auto_merge === null
   ) {
+    // A tier:low pull request, or a tier:human one he approved: green, it merges once auto-merge is armed.
+    if (!green || gate !== "completed/success") {
+      return { kind: "skip", why: `${checks}: not waiting on a merge alone` };
+    }
+
+    waits = "has no auto-merge armed, so it waits on your merge alone";
+    wait = "merge";
+  } else {
     return {
       kind: "skip",
-      why: `test ${test}, review ${review}, owner-gate ${gate}: not waiting on the label alone`,
+      why: `labels [${labels.join(",")}], auto-merge ${pull.auto_merge === null ? "off" : "on"}: waits on nothing of the owner's`,
     };
   }
 
   const head = pull.head.sha;
-  const marker = markerOf(head);
+  const marker = markerOf(head, wait);
 
   if (
     comments.some((comment) => comment.user?.login === BOT && (comment.body ?? "").includes(marker))
@@ -121,7 +142,7 @@ export function decide(
 
   return {
     kind: "mention",
-    body: `@${owner} \`test\` and \`review\` are green on ${head}: this pull request waits on your \`human-approved\` label alone.\n\n${marker}`,
+    body: `@${owner} \`test\` and \`review\` are green on ${head}: this pull request ${waits}.\n\n${marker}`,
   };
 }
 

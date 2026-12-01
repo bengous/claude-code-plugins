@@ -1,6 +1,6 @@
 name: Owner mention
-# A tier:human pull request whose checks are green waits on the owner's human-approved label alone, and no check
-# turning green tells him. This workflow mentions him once per head commit, from github-actions[bot]: a comment under
+# A tier:human pull request whose checks are green waits on the owner's human-approved label alone, and a green one
+# whose auto-merge nobody armed (a tier:low one, or one he approved) waits on his merge: no check turning green tells him. This workflow mentions him once per head commit, from github-actions[bot]: a comment under
 # his own login, as the Worker and his sessions write through the Claude app, would not notify him.
 # The owner gate does not run when test or review turn green, so the end of each of the three workflows starts this
 # one. workflow_run runs this file as it is on dev and names no pull request for a pull_request_target run: each run
@@ -34,5 +34,5 @@ jobs:
           sparse-checkout: scripts/ci/owner-mention.ts
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@v2.2.0
-      - name: Mention the owner on each pull request that waits on his label alone
+      - name: Mention the owner on each pull request that waits on him alone
         run: bun ./scripts/ci/owner-mention.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH"

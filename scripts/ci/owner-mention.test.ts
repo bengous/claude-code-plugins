@@ -25,6 +25,7 @@ function pull(number: number, labels: readonly string[], fields: Partial<ApiPull
     number,
     draft: false,
     head: { sha: HEAD },
+    auto_merge: null,
     labels: labels.map((name) => ({ name, color: "ededed" })),
     ...fields,
   };
@@ -54,6 +55,14 @@ const green = (): ApiCheckRun[] => [
   run("review", "success"),
   run("owner-gate", "failure"),
 ];
+
+const allGreen = (): ApiCheckRun[] => [
+  run("test", "success"),
+  run("review", "success"),
+  run("owner-gate", "success"),
+];
+
+const armed = { auto_merge: { merge_method: "squash" } };
 
 const bot = (body: string): ApiComment => ({ user: { login: "github-actions[bot]" }, body });
 
@@ -92,7 +101,7 @@ describe("decide", () => {
 
   test.each<[string, ApiPull]>([
     ["a draft", pull(7, ["tier:human"], { draft: true })],
-    ["a tier:low pull request", pull(7, ["tier:low"])],
+    ["a tier:low pull request whose owner gate failed", pull(7, ["tier:low"])],
     ["one already labelled human-approved", pull(7, ["tier:human", "human-approved"])],
     ["one the factory stopped", pull(7, ["tier:human", "needs-human"])],
   ])("%s gets no mention", (_, pr) => {
@@ -125,6 +134,73 @@ describe("decide", () => {
     ],
   ])("%s gets no mention", (_, runs) => {
     expect(decide(pull(7, ["tier:human"]), runs(), [], "bengous").kind).toBe("skip");
+  });
+
+  test.each<[string, ApiPull]>([
+    ["a green tier:low pull request whose auto-merge nobody armed", pull(7, ["tier:low"])],
+    [
+      "an approved tier:human pull request whose auto-merge nobody armed",
+      pull(7, ["tier:human", "human-approved"]),
+    ],
+  ])("%s gets one mention that it waits on the owner's merge", (_, pr) => {
+    const decision = decide(pr, allGreen(), [], "bengous");
+
+    expect(decision.kind).toBe("mention");
+
+    if (decision.kind !== "mention") return;
+
+    expect(decision.body).toStartWith("@bengous ");
+    expect(decision.body).toContain("has no auto-merge armed, so it waits on your merge alone");
+    expect(decision.body).toContain(markerOf(HEAD, "merge"));
+  });
+
+  test("the label's mention on this head does not stand for the merge's, once the owner approved it", () => {
+    const comments = [bot(`@bengous … label alone.\n\n${markerOf(HEAD)}`)];
+
+    const decision = decide(
+      pull(7, ["tier:human", "human-approved"]),
+      allGreen(),
+      comments,
+      "bengous",
+    );
+
+    expect(decision.kind).toBe("mention");
+
+    if (decision.kind !== "mention") return;
+
+    expect(decision.body).toContain(markerOf(HEAD, "merge"));
+  });
+
+  test("the merge's mention on this head: no second one", () => {
+    const comments = [bot(`@bengous … merge alone.\n\n${markerOf(HEAD, "merge")}`)];
+
+    expect(decide(pull(7, ["tier:low"]), allGreen(), comments, "bengous")).toEqual({
+      kind: "skip",
+      why: `bengous was already mentioned on ${HEAD}`,
+    });
+  });
+
+  test.each<[string, ApiPull, () => ApiCheckRun[]]>([
+    ["a tier:low pull request with auto-merge armed", pull(7, ["tier:low"], armed), allGreen],
+    [
+      "an approved tier:human pull request with auto-merge armed",
+      pull(7, ["tier:human", "human-approved"], armed),
+      allGreen,
+    ],
+    [
+      "an unarmed tier:low pull request whose owner gate is still running",
+      pull(7, ["tier:low"]),
+      () => [run("test", "success"), run("review", "success"), run("owner-gate", null)],
+    ],
+    [
+      "an unarmed tier:low pull request with a red review",
+      pull(7, ["tier:low"]),
+      () => [run("test", "success"), run("review", "failure"), run("owner-gate", "success")],
+    ],
+    ["an unarmed tier:low draft", pull(7, ["tier:low"], { draft: true }), allGreen],
+    ["an unarmed tier:low one the factory stopped", pull(7, ["tier:low", "needs-human"]), allGreen],
+  ])("%s gets no mention", (_, pr, runs) => {
+    expect(decide(pr, runs(), [], "bengous").kind).toBe("skip");
   });
 
   test("the newest run of each check speaks, by id, whatever the order GitHub lists them in", () => {
@@ -187,7 +263,7 @@ describe("mention", () => {
     const lines = await mention(gh, "o/r", "bengous", "dev");
 
     expect(lines[0]).toBe(`#7: mentioned bengous on ${HEAD}`);
-    expect(lines[1]).toStartWith("#8: labels [tier:low]");
+    expect(lines[1]).toEndWith("owner-gate completed/failure: not waiting on a merge alone");
     expect(lines[2]).toBe("#9: a draft");
     expect(lines[3]).toBe(`#10: bengous was already mentioned on ${EARLIER}`);
 
