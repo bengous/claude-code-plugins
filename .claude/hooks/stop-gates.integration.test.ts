@@ -9,7 +9,7 @@ import { commit, git } from "./git.fixture.ts";
 
 /** The fields of Claude Code's Stop payload these tests send. */
 interface Payload {
-  cwd: string;
+  cwd?: string;
   stop_hook_active?: boolean;
 }
 
@@ -79,6 +79,27 @@ describe("stop-gates", () => {
     writeFileSync(join(project, "nested", "file"), "");
 
     expect(await stop({ cwd: project })).toEqual({ code: 0, stderr: "" });
+  });
+
+  test("blocks when the only work is a file in a new directory, which git names whole without -uall", async () => {
+    writeFileSync(join(project, "scripts", "gates", "run-gates.ts"), "process.exit(1);\n");
+    await git(["add", "-A"], project);
+    await commit(["-m", "always red"], project);
+    await git(["push", "-q", "origin", "dev"], project);
+    await git(["fetch", "-q", "origin"], project);
+    mkdirSync(join(project, "new", "dir"), { recursive: true });
+    writeFileSync(join(project, "new", "dir", "file"), "");
+
+    expect((await stop({ cwd: project })).code).toBe(2);
+  });
+
+  test("runs the gates in the project when the payload names no cwd", async () => {
+    writeFileSync(join(project, "red"), "");
+
+    const run = await stop({});
+
+    expect(run.code).toBe(2);
+    expect(run.stderr).toContain(`is red in ${project}`);
   });
 
   test("blocks on red gates over a dirty tree, with the report and the checkout", async () => {
