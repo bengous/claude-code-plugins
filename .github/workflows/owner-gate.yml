@@ -26,8 +26,9 @@ jobs:
       OWNER: bengous
     steps:
       # The classifier and the review spend the owner's token, so a move of his starts them. A pull request
-      # opened under his login gets both. A dependency update of Renovate, from the configuration he wrote,
-      # gets the classifier alone, and the review too once the gate holds it for him. His ready label on a
+      # opened under his login gets both. A dependency update of Renovate, from the configuration he wrote, is
+      # low past the floor, or gets the classifier when a major or a replacement, and the review too once the gate
+      # holds it for him. His ready label on a
       # pull request he did not open gets it the review alone, and leaves the merge to him. review.yml reads
       # the same author, commits and label.
       - name: Whose move started this pull request
@@ -100,9 +101,9 @@ jobs:
       - uses: oven-sh/setup-bun@v2.2.0
         continue-on-error: true
       # A dependency update of Renovate, every commit its own, past the floor is low: test judges a version bump,
-      # which no one reads. A major, which renovate.json leaves for the owner to merge, goes the way it went: the
-      # classifier, and the review once the gate holds it. Renovate labels a major after it opens it, and the
-      # label's event runs this gate again.
+      # which no one reads. A major, which renovate.json leaves for the owner to merge, and a replacement, which
+      # brings another package, go the way they went: the classifier, and the review once the gate holds it. Both
+      # are read from the labels renovate.json has Renovate add, as ever added: a label removed since still counts.
       - name: Tier of the head commit
         id: tier
         continue-on-error: true
@@ -112,9 +113,11 @@ jobs:
           set -euo pipefail
           update=()
           if [ "$BY" = renovate ]; then
-            labels=$(gh api "repos/$REPO/issues/$PR/labels" --paginate --jq '.[].name')
-            if ! grep -qx major <<<"$labels"; then update=(--renovate); fi
+            added=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" \
+              --jq '.[] | select(.event == "labeled") | .label.name')
+            if ! grep -qxE 'major|replacement' <<<"$added"; then update=(--renovate); fi
           fi
+          echo "vouched=${#update[@]}" >> "$GITHUB_OUTPUT"
           bun .github/factory/tier.ts gate --repo "$REPO" --pr "$PR" --head "$HEAD" "${update[@]}"
       # A fork's pull request never reaches the classifier: anyone can open one, and each would spend the
       # owner's token on a stranger's text. Nor does one whose tier the last step sets to human whatever a
@@ -217,6 +220,7 @@ jobs:
           REASON: ${{ steps.judge.outputs.reason || steps.tier.outputs.reason }}
           SUPERSEDED: ${{ steps.judge.outputs.superseded || steps.tier.outputs.superseded }}
           BY: ${{ steps.start.outputs.by }}
+          VOUCHED: ${{ steps.tier.outputs.vouched }}
         run: |
           set -euo pipefail
           # The labels show the tier of the head commit. A push can land while the classifier answers, so the
@@ -225,6 +229,16 @@ jobs:
           if [ "$SUPERSEDED" = true ] || [ "$current" != "$HEAD" ]; then
             echo "::error::The pull request moved past this commit: the run of its new head judges it."
             exit 1
+          fi
+          # Renovate labels a major or a replacement after it opens it: a run that vouched for the update before
+          # the label touches no tier label, and the run of the label's event judges it.
+          if [ "$VOUCHED" = 1 ]; then
+            added=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" \
+              --jq '.[] | select(.event == "labeled") | .label.name')
+            if grep -qxE 'major|replacement' <<<"$added"; then
+              echo "::error::Renovate labeled this update a major or a replacement after this run read it: the run of that label judges it."
+              exit 1
+            fi
           fi
           tier=human
           stale=tier:low

@@ -146,7 +146,7 @@ In the target repository:
 
 | Script | What it does |
 |--------|--------------|
-| `.github/factory/tier.ts gate --repo --pr --head [--ask]` | The tier of a pull request's head commit, run by `owner-gate.yml` from the base branch. Reads the change through GitHub's API, never from a checkout. Any failure answers `human`. |
+| `.github/factory/tier.ts gate --repo --pr --head [--ask] [--renovate]` | The tier of a pull request's head commit, run by `owner-gate.yml` from the base branch. Reads the change through GitHub's API, never from a checkout. Any failure answers `human`. `--renovate`, which the workflow passes for a dependency update it vouches for, makes a change past the floor `low` with no classifier. |
 | `.github/factory/tier.ts replay --repo [--record]` | Judges each case of `tier-cases.json` three times and reports agreement and every false `low`. `--record` writes the model and the prompt a clean run validated. |
 
 Each subject of `install.ts` takes exactly the parameter flags its templates name and refuses any other, and an empty path.

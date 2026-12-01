@@ -138,7 +138,7 @@ const CONCURRENCY = 4;
 const REASON_MAX = 300;
 
 const UPDATE_REASON =
-  "a dependency update of Renovate, not a major, past the floor: test judges it, and no one reads a version bump";
+  "a dependency update of Renovate, neither a major nor a replacement, past the floor: test judges a version bump";
 
 const DIFF_MAX = 400_000;
 
@@ -781,7 +781,8 @@ export async function decide(
 
 const DECIDED_BY: Readonly<Record<By, string>> = {
   floor: "the floor",
-  update: "the update rule: Renovate's own commits, no major, vouched for by the workflow",
+  update:
+    "the update rule: Renovate's own commits, neither a major nor a replacement, as the workflow vouches",
   calibration: "the floor alone: the classifier is not validated for this repository",
   record: "the check run recorded on this commit: the classifier was not asked again",
   judge: "the classifier",
