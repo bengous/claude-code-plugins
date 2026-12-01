@@ -204,7 +204,7 @@ describe("arm", () => {
     const { fetch } = github(answers(pull()));
 
     await expect(arm(fetch, { ...ENV, appPrivateKey: "" }, REPO, 7)).rejects.toThrow(
-      "the secrets AGENTS_APP_ID and AGENTS_APP_PRIVATE_KEY are not set",
+      "the secrets AGENTS_APP_ID and AGENTS_APP_KEY are not set",
     );
   });
 
@@ -320,7 +320,7 @@ describe("auto-merge.yml", () => {
     });
     expect(steps.at(-1)?.env).toEqual({
       APP_ID: "${{ secrets.AGENTS_APP_ID }}",
-      APP_PRIVATE_KEY: "${{ secrets.AGENTS_APP_PRIVATE_KEY }}",
+      APP_PRIVATE_KEY: "${{ secrets.AGENTS_APP_KEY }}",
     });
     expect(steps.at(-1)?.run).toBe(
       'bun ./scripts/ci/arm-auto-merge.ts --repo "$REPO" --pull "$PR"',

@@ -94,7 +94,7 @@ const COMPLETE: Facts = {
       "CLAUDE_CODE_OAUTH_TOKEN",
       "ROUTINE_FIRE_TOKEN",
       "AGENTS_APP_ID",
-      "AGENTS_APP_PRIVATE_KEY",
+      "AGENTS_APP_KEY",
     ]),
   },
 };
@@ -229,7 +229,7 @@ describe("evaluate", () => {
       "missing  secret CLAUDE_CODE_OAUTH_TOKEN: gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo o/r",
       "missing  secret ROUTINE_FIRE_TOKEN: gh secret set ROUTINE_FIRE_TOKEN --repo o/r",
       "missing  secret AGENTS_APP_ID: gh secret set AGENTS_APP_ID --repo o/r",
-      "missing  secret AGENTS_APP_PRIVATE_KEY: gh secret set AGENTS_APP_PRIVATE_KEY --repo o/r",
+      "missing  secret AGENTS_APP_KEY: gh secret set AGENTS_APP_KEY --repo o/r",
     ]) {
       expect(text).toContain(line);
     }
@@ -652,7 +652,7 @@ describe("secrets the token cannot list", () => {
       "secret CLAUDE_CODE_OAUTH_TOKEN (not visible: HTTP 403: Resource not accessible)",
       "secret ROUTINE_FIRE_TOKEN (not visible: HTTP 403: Resource not accessible)",
       "secret AGENTS_APP_ID (not visible: HTTP 403: Resource not accessible)",
-      "secret AGENTS_APP_PRIVATE_KEY (not visible: HTTP 403: Resource not accessible)",
+      "secret AGENTS_APP_KEY (not visible: HTTP 403: Resource not accessible)",
     ]);
   });
 });

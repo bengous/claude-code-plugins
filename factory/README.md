@@ -155,7 +155,7 @@ Each subject of `install.ts` takes exactly the parameter flags its templates nam
 
 - `bun`
 - `gh`, signed in as the owner
-- The Claude GitHub App on the repository, a claude.ai routine with an API trigger, and the secrets `CLAUDE_CODE_OAUTH_TOKEN` and `ROUTINE_FIRE_TOKEN`, and the factory's GitHub App with its secrets `AGENTS_APP_ID` and `AGENTS_APP_PRIVATE_KEY`
+- The Claude GitHub App on the repository, a claude.ai routine with an API trigger, and the secrets `CLAUDE_CODE_OAUTH_TOKEN` and `ROUTINE_FIRE_TOKEN`, and the factory's GitHub App with its secrets `AGENTS_APP_ID` and `AGENTS_APP_KEY`
 - A CI workflow with a job that reports the check `test` (its id `test` with no `name:`, or its `name:` `test`; no matrix), with no `paths` filter, that runs on `pull_request`, on `push` to the default branch, and on `merge_group` where the repository has a merge queue
 - On a public repository, a GitHub Actions policy that allows the `pull_request_target` event, which `owner-gate.yml` and `conflict.yml` run on: GitHub blocks it there by default since 2026-12-02. The install skill gives the steps; a private repository needs none
 - A place where the owner versions his routines, if he does. The install skill gives one convention as an example to adapt: each routine in `~/dotfiles/cloud/routines/<name>/` (`routine.json`, `prompt.md`), and `bun run routines:check` in `~/dotfiles` exits 0

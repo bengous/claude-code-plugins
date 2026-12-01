@@ -150,7 +150,7 @@ export async function arm(fetch: Fetch, env: Env, repo: string, pull: number): P
 
   if (env.appId === "" || env.appPrivateKey === "") {
     throw new Error(
-      "the secrets AGENTS_APP_ID and AGENTS_APP_PRIVATE_KEY are not set: the owner creates the App and sets them",
+      "the secrets AGENTS_APP_ID and AGENTS_APP_KEY are not set: the owner creates the App and sets them",
     );
   }
 

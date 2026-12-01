@@ -48,7 +48,7 @@ export const SECRETS: readonly string[] = [
   "CLAUDE_CODE_OAUTH_TOKEN",
   "ROUTINE_FIRE_TOKEN",
   "AGENTS_APP_ID",
-  "AGENTS_APP_PRIVATE_KEY",
+  "AGENTS_APP_KEY",
 ];
 
 export const VERIFY_SKILL = ".claude/skills/verify/SKILL.md";

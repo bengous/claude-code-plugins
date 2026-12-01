@@ -34,5 +34,5 @@ jobs:
       - name: Arm auto-merge with the App's token
         env:
           APP_ID: ${{ secrets.AGENTS_APP_ID }}
-          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_PRIVATE_KEY }}
+          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
         run: bun ./scripts/ci/arm-auto-merge.ts --repo "$REPO" --pull "$PR"
