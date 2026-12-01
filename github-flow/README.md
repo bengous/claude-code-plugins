@@ -7,7 +7,7 @@ GitHub lifecycle for Claude Code through `gh`: agent-ready issues, review-ready 
 | Skill | Invocation | What it does |
 |-------|------------|--------------|
 | `issue` | `/github-flow:issue [--dry-run] [number] <request>` | Writes or rewrites an issue as the goal and how to tell it is reached: a problem in two lines, a *Done when* visual of testable situations, *Not this*, and only when the session already holds context, the author's leads folded. `skills/issue/scripts/check-issue.ts` refuses any other shape before it is published. |
-| `pr` | `/github-flow:pr [--dry-run] [image.png#alt ...] [notes]` | Settles the branch's open decisions, reviews a hot branch, writes a short body in a fixed shape, checks it with `scripts/check-pr.ts`, pushes it and opens or updates its PR; images go up through `gh --attach`; then `scripts/arm-auto-merge.ts` arms its auto-merge. |
+| `pr` | `/github-flow:pr [--dry-run] [image.png#alt ...] [notes]` | Settles the branch's open decisions, reviews a hot branch, writes a short body in a fixed shape, checks it with `scripts/check-pr.ts`, pushes it and opens or updates its PR; images go up through `gh --attach`. |
 | `triage` | `/github-flow:triage [--dry-run] [number\|url]` | Verifies an issue or PR against the current code, gives a one-word verdict with proof, then closes or comments as the verdict fixes; valid work is reported, not implemented. Manual. |
 | `await-merge` | `/github-flow:await-merge [--dry-run] [--rebase] [pr]` | Watches the checks, merges by squash (`--rebase` for atomic commits, never a merge commit), fast-forwards the local base branch. |
 | `commit-push-pr` | `/github-flow:commit-push-pr [issue] [images] [notes]` | Chains `git:commit` then `github-flow:pr`. |
@@ -44,14 +44,6 @@ bun skills/pr/scripts/check-pr.ts <body.md>...   # or - to read the body from st
 ```
 
 Each finding prints as `<file>:<line>: <check>: <message>`; the exit code is 1 on a finding, 2 on a body it cannot read or on bad settings.
-
-Once the PR is open or updated, the skill arms its auto-merge, so it lands once its checks are green with no one left to merge it:
-
-```bash
-bun skills/pr/scripts/arm-auto-merge.ts <pull request URL>
-```
-
-It takes the first method the repository allows of squash, merge and rebase, arms through GraphQL's `enablePullRequestAutoMerge`, which never merges on the spot, and, where GraphQL is closed as in a Claude Code cloud session, through that session's REST route. It prints one line, `auto-merge armed: <method>`, `auto-merge already armed: <method>` or `auto-merge not armed: <why>`, and exits 0 on each: a refusal (auto-merge off in the settings, a draft, a pull request already mergeable) leaves the PR open. Exit 2: no pull request URL.
 
 | Check | Refuses |
 |---|---|

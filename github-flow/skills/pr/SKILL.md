@@ -2,7 +2,7 @@
 name: pr
 description: Open or update the pull request of the current branch once the branch is reviewed, with a short body in a fixed shape (why, danger, where to start, one view, proof, decisions) that a bundled script checks before it is published, and images attached through gh. Use when the user asks to open, create, submit, update, or rewrite a PR, or to push and open one.
 argument-hint: "[--dry-run] [image.png#alt ...] [what the reviewer should know]"
-allowed-tools: Bash(git status:*), Bash(git log:*), Bash(git diff:*), Bash(git branch:*), Bash(git restore:*), Bash(git push:*), Bash(gh repo view:*), Bash(gh issue view:*), Bash(gh pr view:*), Bash(gh pr create:*), Bash(gh pr edit:*), Bash(mktemp:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tree-diff.ts *), Bash(bun ${CLAUDE_SKILL_DIR}/scripts/check-pr.ts *), Bash(bun ${CLAUDE_SKILL_DIR}/scripts/arm-auto-merge.ts *), Skill, Read, Grep, Glob
+allowed-tools: Bash(git status:*), Bash(git log:*), Bash(git diff:*), Bash(git branch:*), Bash(git restore:*), Bash(git push:*), Bash(gh repo view:*), Bash(gh issue view:*), Bash(gh pr view:*), Bash(gh pr create:*), Bash(gh pr edit:*), Bash(mktemp:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tree-diff.ts *), Bash(bun ${CLAUDE_SKILL_DIR}/scripts/check-pr.ts *), Skill, Read, Grep, Glob
 ---
 
 # PR
@@ -66,17 +66,9 @@ Agents review the PR first. The body is for the reader who opens it afterwards, 
    gh pr edit <n> --title "<title>" --body-file <tmp>/body.md --attach '<capture dir>/after.png#<alt>'
    ```
 
-   Then arm the pull request's auto-merge, after a create as after an edit, so it lands once its checks are green with no one left to merge it:
-
-   ```bash
-   bun ${CLAUDE_SKILL_DIR}/scripts/arm-auto-merge.ts <pull request URL>
-   ```
-
-   It prints one line, `auto-merge armed`, `already armed` or `not armed: <why>` (the repository's settings, a draft, a pull request already mergeable), and exits 0 on each: the pull request stays open, and the line goes into the report.
-
    `--body-file` keeps the markdown intact. A `![alt](<path>)` in the body is rewritten to the uploaded asset when `<path>` is the same string as in `--attach`, and the alt text in the body wins. The image files stay outside the repo, so both strings are the absolute path of the capture, `<capture dir>` that `mktemp -d` directory; `--attach` is their only path to GitHub.
 10. **Render check.** A body with a Mermaid block, after a publish. Only GitHub shows the drawing: `gh pr view` returns the markdown. When the session's browser can open the PR (on a private repository, only the user's logged-in browser can), screenshot the diagram, fix what does not read, `gh pr edit <n> --body-file <tmp>/body.md`, and look again: two rounds at most. A diagram that still does not read after them is replaced by a text view of the same nodes.
-11. **Report.** The title, the URL and the line of `arm-auto-merge.ts`.
+11. **Report.** The title and the URL.
 
 ## Views
 
