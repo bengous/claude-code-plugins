@@ -43,6 +43,7 @@ jobs:
           fi
       # The tier rules alone, from {{BRANCH}}: the pull request's code is never checked out, and no file of
       # the repository's root configures the bun that runs tier.ts.
+      # tier.ts reads the rest of the base branch through git, for the files a sensitive file imports.
       - uses: actions/checkout@v7
         with:
           sparse-checkout: |
@@ -55,7 +56,7 @@ jobs:
       - name: Tier of the head commit
         id: tier
         continue-on-error: true
-        run: bun .github/factory/tier.ts gate --repo "$REPO" --pr "$PR" --head "$HEAD"
+        run: bun .github/factory/tier.ts gate --repo "$REPO" --pr "$PR" --head "$HEAD" --owner "$OWNER"
       # A fork's pull request never reaches the classifier: anyone can open one, and each would spend the
       # owner's token on a stranger's text. It gets no tier, which the last step reads as human.
       - name: Install Claude Code
@@ -68,7 +69,7 @@ jobs:
         continue-on-error: true
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-        run: bun .github/factory/tier.ts gate --repo "$REPO" --pr "$PR" --head "$HEAD" --ask
+        run: bun .github/factory/tier.ts gate --repo "$REPO" --pr "$PR" --head "$HEAD" --owner "$OWNER" --ask
       - name: Hold a human change until the owner labels it human-approved
         env:
           TIER: ${{ steps.judge.outputs.tier || steps.tier.outputs.tier }}

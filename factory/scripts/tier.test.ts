@@ -14,7 +14,12 @@ import {
   externalIdOf,
   type FileChange,
   filesOf,
+  type Floor,
   floorOf,
+  importsOf,
+  kindsOf,
+  LIFT_LABEL,
+  liftedOf,
   type GitHub,
   parseCalibration,
   parseConfig,
@@ -24,11 +29,14 @@ import {
   readRules,
   type Recorded,
   recordsOf,
+  revertsOf,
+  type Reverted,
   replayCases,
   reportOf,
   type Rules,
   staleness,
   summaryOf,
+  type Tree,
 } from "../templates/repo/.github/factory/tier.ts";
 import { TEMPLATES_DIR } from "./templates.ts";
 
@@ -56,7 +64,25 @@ const whyOf = (result: Read<unknown>): string => (result.kind === "unreadable" ?
 
 const OWNERS = read<readonly string[]>(["/.github/", "/.claude/", "/CLAUDE.md"]);
 
-const CONFIG = read<Config>({ lineCap: 400, humanPaths: ["migrations/**"] });
+const CONFIG = read<Config>({
+  lineCap: 400,
+  humanPaths: ["migrations/**"],
+  tests: ["**/*.test.ts"],
+});
+
+const FLOOR: Floor = { owners: OWNERS, config: CONFIG, imports: read([]), reverted: [] };
+
+/** A tree of the given files and texts, every read counted. */
+const treeOf = (files: Readonly<Record<string, string>>, reads: string[][] = []): Tree => ({
+  paths: () => Object.keys(files),
+  read: (paths) => {
+    reads.push([...paths]);
+
+    return new Map(paths.flatMap((path) => (path in files ? [[path, files[path] ?? ""]] : [])));
+  },
+});
+
+const EMPTY_TREE = treeOf({});
 
 const file = (path: string, lines = 10, previous: string | null = null): FileChange => ({
   path,
@@ -73,6 +99,7 @@ const calibration = (cases: readonly Case[] = []): Calibration => ({
 const RULES: Rules = {
   owners: OWNERS,
   config: CONFIG,
+  imports: read([]),
   system: SYSTEM,
   calibration: read(calibration()),
 };
@@ -100,6 +127,7 @@ function fake(options: {
   readonly answer?: string | Error;
   /** A record another run of the gate writes first, seen once this run has written its own. */
   readonly raced?: Recorded;
+  readonly reverted?: readonly Reverted[];
 }): Fake {
   const stored: Recorded[] = [...(options.records ?? [])];
   const asked: string[] = [];
@@ -110,6 +138,7 @@ function fake(options: {
     head: () => Promise.resolve(options.head ?? HEAD),
     files: () => Promise.resolve(options.files ?? [file("src/cli.ts")]),
     diff: () => Promise.resolve(options.diff ?? CHANGE),
+    reverted: () => Promise.resolve(options.reverted ?? []),
     records: () => Promise.resolve(stored),
     record: (_sha, recorded) => {
       if (options.raced !== undefined) stored.push(options.raced);
@@ -148,7 +177,10 @@ describe("parseOwners", () => {
 describe("parseConfig", () => {
   test("reads a cap and a list of globs", () => {
     expect(parseConfig('{"lineCap": 250, "humanPaths": ["db/**"]}')).toEqual(
-      read({ lineCap: 250, humanPaths: ["db/**"] }),
+      read({ lineCap: 250, humanPaths: ["db/**"], tests: [] }),
+    );
+    expect(parseConfig('{"lineCap": 250, "humanPaths": [], "tests": ["**/*.test.ts"]}')).toEqual(
+      read({ lineCap: 250, humanPaths: [], tests: ["**/*.test.ts"] }),
     );
   });
 
@@ -159,6 +191,8 @@ describe("parseConfig", () => {
     ['{"lineCap": "400", "humanPaths": []}', "lineCap is a whole number"],
     ['{"lineCap": 400}', "humanPaths is a list of globs"],
     ['{"lineCap": 400, "humanPaths": ["/db/**"]}', '"/db/**" is anchored'],
+    ['{"lineCap": 400, "humanPaths": [], "tests": "*.test.ts"}', "tests is a list of globs"],
+    ['{"lineCap": 400, "humanPaths": [], "tests": ["./a.test.ts"]}', '"./a.test.ts" is anchored'],
   ])("does not read %p", (text, why) => {
     expect(whyOf(parseConfig(text))).toContain(why);
   });
@@ -166,29 +200,26 @@ describe("parseConfig", () => {
 
 describe("floorOf", () => {
   test("lets a small change outside every listed path through", () => {
-    expect(floorOf([file("src/cli.ts"), file("README.md")], OWNERS, CONFIG)).toBeNull();
+    expect(floorOf([file("src/cli.ts"), file("README.md")], FLOOR)).toBeNull();
   });
 
   test("holds a sensitive path, the name a rename moved it from included", () => {
-    expect(floorOf([file("CLAUDE.md")], OWNERS, CONFIG)?.reason).toBe(
-      "touches a sensitive path: CLAUDE.md",
-    );
-    expect(
-      floorOf([file("docs/gate.yml", 0, ".github/workflows/gate.yml")], OWNERS, CONFIG),
-    ).toEqual({ tier: "human", reason: "touches a sensitive path: .github/workflows/gate.yml" });
+    expect(floorOf([file("CLAUDE.md")], FLOOR)?.reason).toBe("touches a sensitive path: CLAUDE.md");
+    expect(floorOf([file("docs/gate.yml", 0, ".github/workflows/gate.yml")], FLOOR)).toEqual({
+      tier: "human",
+      reason: "touches a sensitive path: .github/workflows/gate.yml",
+    });
   });
 
   test("holds a path tier.json lists and a change past the cap, and gives every reason", () => {
-    expect(floorOf([file("migrations/001.sql")], OWNERS, CONFIG)?.reason).toBe(
+    expect(floorOf([file("migrations/001.sql")], FLOOR)?.reason).toBe(
       "touches a path tier.json sends to the owner: migrations/001.sql",
     );
-    expect(floorOf([file("src/a.ts", 400), file("src/b.ts", 1)], OWNERS, CONFIG)?.reason).toBe(
+    expect(floorOf([file("src/a.ts", 400), file("src/b.ts", 1)], FLOOR)?.reason).toBe(
       "401 lines changed, past the 400-line cap",
     );
-    expect(floorOf([file("src/a.ts", 400)], OWNERS, CONFIG)).toBeNull();
-    expect(
-      floorOf([file(".github/factory/tier.json", 2), file("src/a.ts", 450)], OWNERS, CONFIG),
-    ).toEqual({
+    expect(floorOf([file("src/a.ts", 400)], FLOOR)).toBeNull();
+    expect(floorOf([file(".github/factory/tier.json", 2), file("src/a.ts", 450)], FLOOR)).toEqual({
       tier: "human",
       reason:
         "touches a sensitive path: .github/factory/tier.json; 452 lines changed, past the 400-line cap",
@@ -198,7 +229,7 @@ describe("floorOf", () => {
   test("names three paths and counts the rest", () => {
     const files = ["a", "b", "c", "d", "e"].map((name) => file(`.github/${name}`));
 
-    expect(floorOf(files, OWNERS, CONFIG)?.reason).toBe(
+    expect(floorOf(files, FLOOR)?.reason).toBe(
       "touches a sensitive path: .github/a, .github/b, .github/c and 2 more",
     );
   });
@@ -206,13 +237,145 @@ describe("floorOf", () => {
   test("holds everything when a rule file does not read, and a change with no file", () => {
     const broken = { kind: "unreadable", why: "why" } as const;
 
-    expect(floorOf([file("src/cli.ts")], broken, CONFIG)?.reason).toBe(
+    expect(floorOf([file("src/cli.ts")], { ...FLOOR, owners: broken })?.reason).toBe(
       "every path is sensitive: why",
     );
-    expect(floorOf([file("src/cli.ts")], OWNERS, broken)?.reason).toBe(
+    expect(floorOf([file("src/cli.ts")], { ...FLOOR, config: broken })?.reason).toBe(
       "the floor does not read: why",
     );
-    expect(floorOf([], OWNERS, CONFIG)?.reason).toBe("the change touches no file");
+    expect(floorOf([], FLOOR)?.reason).toBe("the change touches no file");
+    expect(
+      floorOf([file("src/cli.ts")], { ...FLOOR, imports: { kind: "unreadable", why: "no git" } })
+        ?.reason,
+    ).toBe("every path is sensitive: no git");
+  });
+
+  test("lets a test file through a path of CODEOWNERS or of tier.json, but not past the cap", () => {
+    expect(floorOf([file(".claude/hooks/guard.test.ts")], FLOOR)).toBeNull();
+    expect(floorOf([file("migrations/001.test.ts")], FLOOR)).toBeNull();
+    expect(floorOf([file(".claude/hooks/guard.test.ts", 401)], FLOOR)?.reason).toBe(
+      "401 lines changed, past the 400-line cap",
+    );
+    expect(
+      floorOf([file(".claude/hooks/guard.test.ts"), file(".claude/hooks/guard.ts")], FLOOR)?.reason,
+    ).toBe("touches a sensitive path: .claude/hooks/guard.ts");
+  });
+
+  test("holds a file a sensitive file imports", () => {
+    const floor = { ...FLOOR, imports: read(["lib/json.ts"]) };
+
+    expect(floorOf([file("lib/json.ts")], floor)?.reason).toBe(
+      "touches a file a sensitive file imports: lib/json.ts",
+    );
+    expect(floorOf([file("lib/other.ts")], floor)).toBeNull();
+  });
+
+  test("holds what a reverted low change touched, its directories and its files at the root", () => {
+    const floor = { ...FLOOR, reverted: [{ pr: 12, by: 15, kinds: ["README.md", "vellum/src/"] }] };
+
+    expect(floorOf([file("vellum/src/deep/page.ts")], floor)?.reason).toBe(
+      `touches what #12, a low change #15 reverted, touched: vellum/src/deep/page.ts, until the owner labels #12 ${LIFT_LABEL}`,
+    );
+    expect(floorOf([file("README.md")], floor)).not.toBeNull();
+    expect(floorOf([file("vellum/README.md"), file("docs/README.md")], floor)).toBeNull();
+  });
+});
+
+describe("importsOf", () => {
+  const owners = read<readonly string[]>(["/.claude/"]);
+
+  const config = read<Config>({
+    lineCap: 400,
+    humanPaths: ["scripts/ci/**"],
+    tests: ["**/*.test.ts"],
+  });
+
+  test("follows the imports of every sensitive source, at any depth, by its tree's own paths", () => {
+    const reads: string[][] = [];
+
+    const tree = treeOf(
+      {
+        ".claude/hooks/guard.ts":
+          'import { isRecord } from "../../agent-hooks/core/util/json.ts";\nimport { x } from "node:fs";\nimport { io } from "./io.ts";',
+        ".claude/hooks/io.ts": 'export * from "../../tools/pure.js";',
+        ".claude/hooks/guard.test.ts": 'import { fake } from "../../tests/fake.ts";',
+        "agent-hooks/core/util/json.ts": 'const text = await import("./text");',
+        "agent-hooks/core/util/text.ts": 'import "./guard.ts";',
+        "agent-hooks/core/util/guard.ts": "export {};",
+        "tools/pure.ts": 'const a = require("../outside/../../x.ts");',
+        "scripts/ci/mention.ts": 'import { y } from "../lib/env.ts";',
+        "scripts/lib/env.ts": "",
+        "tests/fake.ts": "",
+        "src/cli.ts": 'import { z } from "./util.ts";',
+        "src/util.ts": "",
+      },
+      reads,
+    );
+
+    expect(importsOf(tree, owners, config)).toEqual(
+      read([
+        "agent-hooks/core/util/guard.ts",
+        "agent-hooks/core/util/json.ts",
+        "agent-hooks/core/util/text.ts",
+        "scripts/lib/env.ts",
+        "tools/pure.ts",
+      ]),
+    );
+    expect(reads.flat()).not.toContain(".claude/hooks/guard.test.ts");
+    expect(reads.flat()).not.toContain("src/cli.ts");
+  });
+
+  test("a tree that does not read holds every path", () => {
+    const tree: Tree = {
+      paths: () => {
+        throw new Error("not a git repository");
+      },
+      read: () => new Map(),
+    };
+
+    expect(whyOf(importsOf(tree, owners, config))).toContain("not a git repository");
+  });
+});
+
+const move = (event: string, login: string, app: { slug: string } | null = null) => ({
+  event,
+  label: { name: LIFT_LABEL },
+  actor: { login },
+  performed_via_github_app: app,
+});
+
+describe("the revert memory", () => {
+  test("reads the pull requests a revert names and the commits it says it reverts", () => {
+    expect(
+      revertsOf('Revert "feat(x): a flag (#12)"', "Reverts bengous/claude-code-plugins#12"),
+    ).toEqual({
+      prs: [12],
+      commits: [],
+    });
+    expect(
+      revertsOf("revert(x): drop the flag", "This reverts commit abcdef1234.\nreverts #7"),
+    ).toEqual({
+      prs: [7],
+      commits: ["abcdef1234"],
+    });
+  });
+
+  test("a pull request's kinds are its directories, a file at the root as itself", () => {
+    expect(kindsOf(["vellum/src/a.ts", "vellum/src/a.test.ts", "README.md"])).toEqual([
+      "README.md",
+      "vellum/src/",
+    ]);
+  });
+
+  test("only the owner's own hand, no app, lifts a kind, and his last move counts", () => {
+    expect(liftedOf([[move("labeled", "octo")]], "octo")).toBe(true);
+    expect(liftedOf([[move("labeled", "octo")]], null)).toBe(false);
+    expect(liftedOf([[move("labeled", "octo", { slug: "claude" })]], "octo")).toBe(false);
+    expect(liftedOf([[move("labeled", "agent")]], "octo")).toBe(false);
+    expect(liftedOf([[move("labeled", "octo"), move("unlabeled", "octo")]], "octo")).toBe(false);
+    expect(
+      liftedOf([[{ event: "labeled", label: { name: "bug" }, actor: { login: "octo" } }]], "octo"),
+    ).toBe(false);
   });
 });
 
@@ -402,6 +565,16 @@ describe("decide", () => {
     });
     expect(github.asked).toEqual([]);
     expect(github.stored).toEqual([]);
+  });
+
+  test("a change of the kind a reverted low change touched waits for the owner", async () => {
+    const github = fake({ reverted: [{ pr: 12, by: 15, kinds: ["src/"] }] });
+
+    expect(await decided(github)).toMatchObject({
+      verdict: { tier: "human", reason: expect.stringContaining("#12, a low change #15 reverted") },
+      by: "floor",
+    });
+    expect(github.asked).toEqual([]);
   });
 
   test("a dependency update past the floor is low, with no classifier and no record", async () => {
@@ -742,35 +915,77 @@ describe("replay", () => {
   });
 });
 
+describe("this repository's rules", () => {
+  const rules = readRules(join(import.meta.dir, "../../.github/factory"), EMPTY_TREE);
+  const floor = { ...rules, reverted: [] };
+
+  test.each([
+    "scripts/ci/draft-flip-permissions.test.ts",
+    ".claude/hooks/guard-owner-labels.test.ts",
+    "factory/templates/repo/.github/factory/tier.json",
+    "factory/templates/claude-md-sections.md",
+    "github-flow/skills/issue/SKILL.md",
+    "factory/skills/install/SKILL.md",
+    "CLAUDE.md",
+    "AGENTS.md",
+    "vellum/CLAUDE.md",
+    "docs/repo-ops/git.md",
+  ])("lets %p through to the classifier", (path) => {
+    expect(floorOf([file(path)], floor)).toBeNull();
+  });
+
+  test.each([
+    "github-flow/skills/pr/SKILL.md",
+    "github-flow/skills/dispatch/SKILL.md",
+    "github-flow/skills/shift/SKILL.md",
+    "package.json",
+    "bun.lock",
+    "agent-hooks/hooks/hooks.json",
+    ".github/workflows/owner-gate.yml",
+    ".github/workflows/review.yml",
+    ".github/factory/tier-prompt.md",
+    ".github/CODEOWNERS",
+    ".claude/commands/pr-review.md",
+    ".claude/settings.json",
+    ".claude/hooks/guard-owner-labels.ts",
+    ".claude/hooks/git.fixture.ts",
+    "scripts/ci/owner-mention.ts",
+  ])("holds %p for the owner", (path) => {
+    expect(floorOf([file(path)], floor)).not.toBeNull();
+  });
+});
+
 describe("the files the install writes", () => {
   test("read as rules: a floor, and a classifier no case validated yet", () => {
-    const rules = readRules(join(TEMPLATES_DIR, "repo/.github/factory"));
+    const rules = readRules(join(TEMPLATES_DIR, "repo/.github/factory"), EMPTY_TREE);
 
-    expect(rules.owners).toEqual(read(["/.github/", "/.claude/", "/CLAUDE.md"]));
+    expect(rules.owners).toEqual(read(["/.github/", "/.claude/"]));
     expect(rules.config).toEqual(
       read({
         lineCap: 400,
-        humanPaths: ["**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/**"],
+        humanPaths: ["**/.claude/**"],
+        tests: ["**/*.test.*", "**/*.spec.*", "**/test_*.py", "**/*_test.py", "**/*_test.go"],
       }),
     );
     expect(rules.calibration).toEqual(read({ model: null, prompt: null, cases: [] }));
     expect(staleness(rules.calibration, rules.system)).toContain("the floor runs alone");
   });
 
-  test.each(["src/CLAUDE.md", "CLAUDE.local.md", "docs/.claude/skills/x/SKILL.md"])(
-    "send %p to the owner: Claude Code loads it as instructions",
-    (path) => {
-      const rules = readRules(join(TEMPLATES_DIR, "repo/.github/factory"));
+  test("send a skill or a setting of the session to the owner: Claude Code loads them", () => {
+    const rules = readRules(join(TEMPLATES_DIR, "repo/.github/factory"), EMPTY_TREE);
+    const path = "docs/.claude/skills/x/SKILL.md";
 
-      expect(floorOf([file(path)], rules.owners, rules.config)?.reason).toBe(
-        `touches a path tier.json sends to the owner: ${path}`,
-      );
+    expect(floorOf([file(path)], { ...rules, reverted: [] })?.reason).toBe(
+      `touches a path tier.json sends to the owner: ${path}`,
+    );
+  });
+
+  test.each(["src/a.ts", "CLAUDE.md", "src/CLAUDE.md", ".claude/hooks/guard.test.ts", "a_test.go"])(
+    "let %p through to the classifier",
+    (path) => {
+      const rules = readRules(join(TEMPLATES_DIR, "repo/.github/factory"), EMPTY_TREE);
+
+      expect(floorOf([file(path)], { ...rules, reverted: [] })).toBeNull();
     },
   );
-
-  test("let a change to the code through", () => {
-    const rules = readRules(join(TEMPLATES_DIR, "repo/.github/factory"));
-
-    expect(floorOf([file("src/a.ts")], rules.owners, rules.config)).toBeNull();
-  });
 });

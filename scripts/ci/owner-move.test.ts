@@ -226,7 +226,7 @@ test("the tier step vouches for a Renovate update never labeled a major or a rep
 
   expect(tier?.env?.["BY"]).toBe("${{ steps.start.outputs.by }}");
   expect(script).toContain(
-    `update=()\nif [ "$BY" = renovate ]; then\n${ADDED}\nif ! grep -qxE 'major|replacement' <<<"$added"; then update=(--renovate); fi\nfi\necho "vouched=\${#update[@]}" >> "$GITHUB_OUTPUT"\nbun .github/factory/tier.ts gate --repo "$REPO" --pr "$PR" --head "$HEAD" "\${update[@]}"`,
+    `update=()\nif [ "$BY" = renovate ]; then\n${ADDED}\nif ! grep -qxE 'major|replacement' <<<"$added"; then update=(--renovate); fi\nfi\necho "vouched=\${#update[@]}" >> "$GITHUB_OUTPUT"\nbun .github/factory/tier.ts gate --repo "$REPO" --pr "$PR" --head "$HEAD" --owner "$OWNER" "\${update[@]}"`,
   );
   expect(script.match(/--renovate/gu)).toHaveLength(1);
 });

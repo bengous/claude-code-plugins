@@ -91,6 +91,7 @@ jobs:
           fi
       # The tier rules alone, from dev: the pull request's code is never checked out, and no file of
       # the repository's root configures the bun that runs tier.ts.
+      # tier.ts reads the rest of the base branch through git, for the files a sensitive file imports.
       - uses: actions/checkout@v7.0.1
         with:
           sparse-checkout: |
@@ -118,7 +119,7 @@ jobs:
             if ! grep -qxE 'major|replacement' <<<"$added"; then update=(--renovate); fi
           fi
           echo "vouched=${#update[@]}" >> "$GITHUB_OUTPUT"
-          bun .github/factory/tier.ts gate --repo "$REPO" --pr "$PR" --head "$HEAD" "${update[@]}"
+          bun .github/factory/tier.ts gate --repo "$REPO" --pr "$PR" --head "$HEAD" --owner "$OWNER" "${update[@]}"
       # A fork's pull request never reaches the classifier: anyone can open one, and each would spend the
       # owner's token on a stranger's text. Nor does one whose tier the last step sets to human whatever a
       # classifier would say: someone else's, labeled ready or not. Either gets no tier, which that step
@@ -133,7 +134,7 @@ jobs:
         continue-on-error: true
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-        run: bun .github/factory/tier.ts gate --repo "$REPO" --pr "$PR" --head "$HEAD" --ask
+        run: bun .github/factory/tier.ts gate --repo "$REPO" --pr "$PR" --head "$HEAD" --owner "$OWNER" --ask
       # A Renovate update the owner approves or merges by hand is read first: one the tier holds, and a major,
       # which renovate.json leaves for him to merge, whatever its tier. The step marks the head, which
       # review.yml reads, and runs its review again if that run started before the mark. It waits for the

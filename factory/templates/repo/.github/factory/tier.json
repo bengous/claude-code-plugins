@@ -1,4 +1,5 @@
 {
   "lineCap": 400,
-  "humanPaths": ["**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/**"]
+  "humanPaths": ["**/.claude/**"],
+  "tests": ["**/*.test.*", "**/*.spec.*", "**/test_*.py", "**/*_test.py", "**/*_test.go"]
 }

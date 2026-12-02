@@ -59,7 +59,7 @@ A failed `conflict` status means the pull request conflicts with `dev`. Merge `d
 
 ## Owner gate
 
-The `owner-gate` check gives every pull request a tier from its change. `tier:low` merges once `test` and `review` are green. `tier:human` waits for the owner's `human-approved` label; a change that touches a path of `CODEOWNERS` is always `human`.
+The `owner-gate` check gives every pull request a tier from its change. `tier:low` merges once `test` and `review` are green. `tier:human` waits for the owner's `human-approved` label; a change that touches a path of `CODEOWNERS`, other than a test file, is always `human`, and so is a change to a file such a path imports.
 
 A pull request against another base than `dev` stays red on `owner-gate` and `review`; after its base is changed to `dev`, a push runs them again.
 

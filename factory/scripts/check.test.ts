@@ -127,6 +127,7 @@ describe("evaluate", () => {
       "label tier:low",
       "label tier:human",
       "label human-approved",
+      "label floor-lifted",
     ]);
     expect(format(evaluate({ ...COMPLETE, labels: new Set() }))).toContain(
       "missing  label human-approved: gh label create human-approved --repo o/r --description 'The owner approves this pull request'\\''s head commit'",
@@ -289,7 +290,7 @@ describe("what the required files say", () => {
         ...FILES,
         [".github/workflows/owner-gate.yml", "jobs:\n  gate:\n    run: echo approved\n"],
         [".github/workflows/review.yml", "jobs:\n  review: {}\n"],
-        [".github/CODEOWNERS", "/.github/workflows/ @o\n/.claude/ @o\n# /CLAUDE.md @o\n"],
+        [".github/CODEOWNERS", "/.github/workflows/ @o\n# /.claude/ @o\n"],
         [VERIFY_SKILL, "---\nname: verify\ndisable-model-invocation: true\n---\n"],
         ["CLAUDE.md", "# Rules\n\nStop on needs-human.\n"],
       ]),
@@ -300,7 +301,7 @@ describe("what the required files say", () => {
       ".github/workflows/review.yml names the label needs-human",
       ".github/workflows/owner-gate.yml judges a pull request against the default branch only",
       ".github/workflows/review.yml judges a pull request against the default branch only",
-      ".github/CODEOWNERS lists /.github/, /.claude/, /CLAUDE.md, and path prefixes from the root alone",
+      ".github/CODEOWNERS lists /.github/, /.claude/, and path prefixes from the root alone",
       ".claude/skills/verify/SKILL.md carries no disable-model-invocation: true",
       "CLAUDE.md names the labels needs-human and human-approved",
     ]);
@@ -309,7 +310,7 @@ describe("what the required files say", () => {
 
     for (const line of [
       "missing  .github/workflows/owner-gate.yml runs .github/factory/tier.ts and reads the label human-approved: run install.ts repo with --force, which writes the template over it, then land it on main",
-      "missing  .github/CODEOWNERS lists /.github/, /.claude/, /CLAUDE.md, and path prefixes from the root alone: add a line for each, owned by the owner, and remove every glob line and every path not written from the root: the owner gate reads path prefixes from the root alone, and holds every change for the owner when it meets another line, then land it on main",
+      "missing  .github/CODEOWNERS lists /.github/, /.claude/, and path prefixes from the root alone: add a line for each, owned by the owner, and remove every glob line and every path not written from the root: the owner gate reads path prefixes from the root alone, and holds every change for the owner when it meets another line, then land it on main",
       "missing  CLAUDE.md names the labels needs-human and human-approved: merge the factory's sections into CLAUDE.md, then land it on main",
     ]) {
       expect(text).toContain(line);
@@ -364,20 +365,18 @@ describe("what the required files say", () => {
       "ok       .github/workflows/owner-gate.yml runs .github/factory/tier.ts and reads the label human-approved\n",
     );
     expect(text).toContain(
-      "ok       .github/CODEOWNERS lists /.github/, /.claude/, /CLAUDE.md, and path prefixes from the root alone\n",
+      "ok       .github/CODEOWNERS lists /.github/, /.claude/, and path prefixes from the root alone\n",
     );
     expect(text).toContain(
       "ok       .claude/skills/verify/SKILL.md carries no disable-model-invocation: true\n",
     );
   });
 
-  test("a CODEOWNERS with the three lines and a glob line is missing: the owner gate does not read it", () => {
+  test("a CODEOWNERS with the two lines and a glob line is missing: the owner gate does not read it", () => {
     expect(
-      missing(
-        withFile(".github/CODEOWNERS", "/.github/ @o\n/.claude/ @o\n/CLAUDE.md @o\n*.js @o\n"),
-      ),
+      missing(withFile(".github/CODEOWNERS", "/.github/ @o\n/.claude/ @o\n*.js @o\n")),
     ).toEqual([
-      ".github/CODEOWNERS lists /.github/, /.claude/, /CLAUDE.md, and path prefixes from the root alone",
+      ".github/CODEOWNERS lists /.github/, /.claude/, and path prefixes from the root alone",
     ]);
   });
 
