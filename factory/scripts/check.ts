@@ -40,6 +40,10 @@ export const LABELS: readonly { readonly name: string; readonly description: str
   { name: "tier:low", description: "The head commit lands once its checks are green" },
   { name: "tier:human", description: "The head commit waits for the owner" },
   { name: "human-approved", description: "The owner approves this pull request's head commit" },
+  {
+    name: "floor-lifted",
+    description: "The owner lets the kind of this reverted low pull request past the floor again",
+  },
 ];
 
 export const REQUIRED_CHECKS: readonly string[] = ["test", "review", "owner-gate"];
@@ -82,7 +86,7 @@ type ContentRule = {
   readonly fix: string;
 };
 
-const OWNED_PATHS: readonly string[] = ["/.github/", "/.claude/", "/CLAUDE.md"];
+const OWNED_PATHS: readonly string[] = ["/.github/", "/.claude/"];
 
 const TEMPLATE_FIX = "run install.ts repo with --force, which writes the template over it";
 

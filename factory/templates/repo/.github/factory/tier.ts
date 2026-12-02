@@ -5,12 +5,13 @@
 /**
  * The tier of a pull request's head commit: `low` lands once its checks are green, `human` waits for the owner.
  *
- *   bun .github/factory/tier.ts gate --repo <owner/name> --pr <n> --head <sha> [--ask] [--renovate]
+ *   bun .github/factory/tier.ts gate --repo <owner/name> --pr <n> --head <sha> [--owner <login>] [--ask] [--renovate]
  *   bun .github/factory/tier.ts replay --repo <owner/name> [--record]
  *
  * `gate` is what the owner gate runs, from a checkout of the base branch: the rules beside this file and
  * `CODEOWNERS` are the base branch's, and the change is read through GitHub's API, never checked out. The floor
- * decides first. Past it, a dependency update the workflow vouches for with `--renovate` is `low`: `test` judges a
+ * decides first: a path of `CODEOWNERS` or of `humanPaths`, a test aside; a file such a path imports, as the base
+ * branch's tree reads; a path a reverted `low` pull request touched, until `--owner` lifts it; the line cap. Past it, a dependency update the workflow vouches for with `--renovate` is `low`: `test` judges a
  * version bump, which no one reads. Past both, Claude Haiku reads the diff alone, headless, with no tool, hook, settings file or MCP
  * server, and only with the model and the prompt `tier-cases.json` was validated with. Its verdict is recorded as a
  * `tier` check run on the head commit, which a later run reuses in place of asking again. Without `--ask`, a change
@@ -25,7 +26,7 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { parseArgs } from "node:util";
 
 export type Tier = "low" | "human";
@@ -52,6 +53,31 @@ export type Read<T> = { readonly kind: "read"; readonly value: T } | Unreadable;
 export interface Config {
   readonly lineCap: number;
   readonly humanPaths: readonly string[];
+  /** Test files: none waits for the owner by a path of `CODEOWNERS` or of `humanPaths` alone. */
+  readonly tests: readonly string[];
+}
+
+/** A `low` pull request a merged pull request reverted: what it touched waits for the owner until he lifts it. */
+export interface Reverted {
+  readonly pr: number;
+  readonly by: number;
+  /** The directories its files live in, each ending in `/`, and the files it touched at the root. */
+  readonly kinds: readonly string[];
+}
+
+/** What the floor reads beside the change. */
+export interface Floor {
+  readonly owners: Read<readonly string[]>;
+  readonly config: Read<Config>;
+  /** The files a protected file imports, at any depth, read from the base branch's tree. */
+  readonly imports: Read<readonly string[]>;
+  readonly reverted: readonly Reverted[];
+}
+
+/** The base branch's files: every path, and the text of those asked for, an absent one left out. */
+export interface Tree {
+  readonly paths: () => readonly string[];
+  readonly read: (paths: readonly string[]) => ReadonlyMap<string, string>;
 }
 
 export interface Case {
@@ -73,6 +99,7 @@ export interface Calibration {
 export interface Rules {
   readonly owners: Read<readonly string[]>;
   readonly config: Read<Config>;
+  readonly imports: Read<readonly string[]>;
   readonly system: string;
   readonly calibration: Read<Calibration>;
 }
@@ -93,6 +120,8 @@ export interface GitHub {
   /** The verdicts GitHub Actions recorded on the commit, oldest first. */
   readonly records: (sha: string) => Promise<readonly Recorded[]>;
   readonly record: (sha: string, recorded: Recorded) => Promise<void>;
+  /** The `low` pull requests a merged pull request reverted, those the owner lifted left out. */
+  readonly reverted: () => Promise<readonly Reverted[]>;
 }
 
 /** Asks `model` the tier of the change in `prompt`, under `system`; answers `claude -p --output-format json`'s stdout. */
@@ -136,6 +165,42 @@ const RUNS_PER_CASE = 3;
 const CONCURRENCY = 4;
 
 const REASON_MAX = 300;
+
+export const LOW_LABEL = "tier:low";
+
+/** The owner's label on a reverted pull request that lifts its kind off the floor. */
+export const LIFT_LABEL = "floor-lifted";
+
+const SOURCE = /\.(?:[cm]?[jt]s|tsx|jsx)$/u;
+
+const SPECIFIER =
+  /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["'`](\.{1,2}\/[^"'`$]+)["'`]/gu;
+
+const RESOLVED = [
+  "",
+  ".ts",
+  ".tsx",
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".mts",
+  ".cts",
+  "/index.ts",
+  "/index.js",
+];
+
+const REVERTS = /\breverts?\s+([\w.-]+\/[\w.-]+)?#(\d+)/giu;
+
+const REVERTS_COMMIT = /\bthis reverts commit ([0-9a-f]{7,40})/giu;
+
+/** A `#n` of this repository: one written `owner/name#n` may be another's. */
+const NUMBER = /(?<![\w./-])#(\d+)/gu;
+
+/** What GitHub answers for a pull request or a commit it does not hold: the reference names nothing here. */
+const NOT_HERE = /HTTP 40[49]|HTTP 422/u;
+
+/** GitHub runs every workflow under it whatever its name: no file there is a test. */
+const NEVER_A_TEST = ".github/";
 
 const UPDATE_REASON =
   "a dependency update of Renovate, neither a major nor a replacement, past the floor: test judges a version bump";
@@ -234,6 +299,13 @@ export function parseOwners(text: string): Read<readonly string[]> {
     : unreadable(`CODEOWNERS holds ${unread}, which is not a path prefix from the root`);
 }
 
+function isGlobs(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.every((glob): glob is string => typeof glob === "string" && glob.trim() !== "")
+  );
+}
+
 /** `tier.json` read strictly: an unknown key or a malformed value does not read, so a typo never loosens the floor. */
 export function parseConfig(text: string): Read<Config> {
   let parsed: unknown;
@@ -246,36 +318,199 @@ export function parseConfig(text: string): Read<Config> {
 
   if (!isRecord(parsed)) return unreadable("tier.json is not an object");
 
-  const unknown = Object.keys(parsed).find((key) => key !== "lineCap" && key !== "humanPaths");
+  const unknown = Object.keys(parsed).find(
+    (key) => key !== "lineCap" && key !== "humanPaths" && key !== "tests",
+  );
 
   if (unknown !== undefined) return unreadable(`tier.json has an unknown key "${unknown}"`);
 
-  const { lineCap, humanPaths } = parsed;
+  const { lineCap, humanPaths, tests = [] } = parsed;
 
   if (typeof lineCap !== "number" || !Number.isInteger(lineCap) || lineCap < 1) {
     return unreadable("tier.json: lineCap is a whole number of lines, 1 or more");
   }
 
-  if (
-    !Array.isArray(humanPaths) ||
-    !humanPaths.every((glob): glob is string => typeof glob === "string" && glob.trim() !== "")
-  ) {
-    return unreadable("tier.json: humanPaths is a list of globs");
-  }
+  if (!isGlobs(humanPaths)) return unreadable("tier.json: humanPaths is a list of globs");
 
-  const anchored = humanPaths.find((glob) => glob.startsWith("/") || glob.startsWith("./"));
+  if (!isGlobs(tests)) return unreadable("tier.json: tests is a list of globs");
+
+  const anchored = [...humanPaths, ...tests].find(
+    (glob) => glob.startsWith("/") || glob.startsWith("./"),
+  );
 
   return anchored === undefined
-    ? { kind: "read", value: { lineCap, humanPaths } }
+    ? { kind: "read", value: { lineCap, humanPaths, tests } }
     : unreadable(`tier.json: "${anchored}" is anchored; a glob is relative to the repository root`);
 }
 
-/** Why the change waits for the owner whatever the classifier would say, or null when the floor lets it through. */
-export function floorOf(
-  files: readonly FileChange[],
+/** Whether `path` is a test file of `tier.json`: never one under `.github/`. */
+function testOf(config: Config): (path: string) => boolean {
+  const tests = config.tests.map((glob) => new Bun.Glob(glob));
+
+  return (path) => !path.startsWith(NEVER_A_TEST) && tests.some((glob) => glob.match(path));
+}
+
+/** Whether `path` lies under a path of `CODEOWNERS` or of `humanPaths`, a test file aside. */
+function guardedBy(owners: readonly string[], config: Config): (path: string) => boolean {
+  const sent = config.humanPaths.map((glob) => new Bun.Glob(glob));
+  const isTest = testOf(config);
+
+  return (path) =>
+    !isTest(path) &&
+    (owners.some((prefix) => `/${path}`.startsWith(prefix)) ||
+      sent.some((glob) => glob.match(path)));
+}
+
+/**
+ * Every file a relative specifier may name from `from`, in the order the runtime tries them: a file added at one of
+ * them can take the place of the one the tree resolves today.
+ */
+function candidatesOf(from: string, specifier: string): readonly string[] {
+  const base = posix.normalize(posix.join(posix.dirname(from), specifier));
+
+  if (base.startsWith("../")) return [];
+
+  const stem = base.replace(/\.[cm]?js$/u, "");
+
+  return [
+    ...new Set([
+      ...RESOLVED.map((end) => `${base}${end}`),
+      ...RESOLVED.map((end) => `${stem}${end}`),
+    ]),
+  ];
+}
+
+/** The relative specifiers a source imports, exports from or requires, quoted or in a template with no `${`. */
+export function specifiersOf(source: string): readonly string[] {
+  return [...source.matchAll(SPECIFIER)].map((match) => match[1] ?? "");
+}
+
+/**
+ * The files the protected sources of the tree import, at any depth, and every path a file added there would take an
+ * import's place at, the protected ones left out: a change to one changes the code of a protected file. A protected
+ * file is a path of `CODEOWNERS` or of `humanPaths`, a test aside. Only a relative specifier of JavaScript or
+ * TypeScript is followed: a `source` of a shell script, or an alias of a configuration, is not.
+ */
+export function importsOf(
+  tree: Tree,
   owners: Read<readonly string[]>,
   config: Read<Config>,
-): Verdict | null {
+): Read<readonly string[]> {
+  if (owners.kind === "unreadable" || config.kind === "unreadable")
+    return { kind: "read", value: [] };
+
+  let paths: ReadonlySet<string>;
+
+  try {
+    paths = new Set(tree.paths());
+  } catch (error) {
+    return unreadable(`the base branch's tree does not read: ${messageOf(error)}`);
+  }
+
+  const guarded = guardedBy(owners.value, config.value);
+  const roots = [...paths].filter((path) => SOURCE.test(path) && guarded(path));
+  const seen = new Set(roots);
+  const candidates = new Set<string>();
+  let level = roots;
+
+  while (level.length > 0) {
+    let texts: ReadonlyMap<string, string>;
+
+    try {
+      texts = tree.read(level);
+    } catch (error) {
+      return unreadable(`the base branch's files do not read: ${messageOf(error)}`);
+    }
+
+    const unread = level.find((path) => !texts.has(path));
+
+    if (unread !== undefined) {
+      return unreadable(`the base branch's tree lists ${unread}, whose text does not read`);
+    }
+
+    const next = level.flatMap((path) =>
+      specifiersOf(texts.get(path) ?? "").flatMap((specifier) => {
+        const all = candidatesOf(path, specifier);
+
+        for (const candidate of all) candidates.add(candidate);
+
+        const found = all.find((candidate) => paths.has(candidate));
+
+        if (found === undefined || seen.has(found)) return [];
+
+        seen.add(found);
+
+        return SOURCE.test(found) ? [found] : [];
+      }),
+    );
+
+    level = next;
+  }
+
+  const rooted = new Set(roots);
+
+  return {
+    kind: "read",
+    value: [...new Set([...seen, ...candidates])].filter((path) => !rooted.has(path)).toSorted(),
+  };
+}
+
+/** The directories `paths` live in, each ending in `/`, a file at the root as itself. */
+export function kindsOf(paths: readonly string[]): readonly string[] {
+  return [
+    ...new Set(paths.map((path) => (path.includes("/") ? `${posix.dirname(path)}/` : path))),
+  ].toSorted();
+}
+
+/** The pull requests a revert's title and body name, and the commits its body says it reverts. */
+export interface Reverts {
+  readonly prs: readonly number[];
+  readonly commits: readonly string[];
+}
+
+export function revertsOf(title: string, body: string, repo: string): Reverts {
+  const numbers = [
+    ...[...title.matchAll(NUMBER)].map((match) => match[1]),
+    ...[...body.matchAll(REVERTS)].flatMap((match) =>
+      match[1] === undefined || match[1].toLowerCase() === repo.toLowerCase() ? [match[2]] : [],
+    ),
+  ].map(Number);
+
+  return {
+    prs: [...new Set(numbers)],
+    commits: [...new Set([...body.matchAll(REVERTS_COMMIT)].map((match) => match[1] ?? ""))],
+  };
+}
+
+/** Whether the owner's own hand, no app behind it, put `LIFT_LABEL` on the pull request and it is still there. */
+export function liftedOf(events: unknown, owner: string | null): boolean {
+  if (owner === null || !Array.isArray(events)) return false;
+
+  const moves = events
+    .flat()
+    .filter(
+      (event: unknown): event is Record<string, unknown> =>
+        isRecord(event) &&
+        (event["event"] === "labeled" || event["event"] === "unlabeled") &&
+        isRecord(event["label"]) &&
+        event["label"]["name"] === LIFT_LABEL,
+    );
+
+  const last = moves.at(-1);
+
+  return (
+    last !== undefined &&
+    last["event"] === "labeled" &&
+    last["performed_via_github_app"] === null &&
+    isRecord(last["actor"]) &&
+    last["actor"]["login"] === owner
+  );
+}
+
+/** Why the change waits for the owner whatever the classifier would say, or null when the floor lets it through. */
+export function floorOf(files: readonly FileChange[], floor: Floor): Verdict | null {
+  const { owners, config, imports, reverted } = floor;
+
   if (files.length === 0) return { tier: "human", reason: "the change touches no file" };
 
   if (owners.kind === "unreadable") {
@@ -286,6 +521,10 @@ export function floorOf(
     return { tier: "human", reason: `the floor does not read: ${config.why}` };
   }
 
+  if (imports.kind === "unreadable") {
+    return { tier: "human", reason: `every path is sensitive: ${imports.why}` };
+  }
+
   const paths = [
     ...new Set(
       files.flatMap(({ path, previous }) => (previous === null ? [path] : [previous, path])),
@@ -294,16 +533,38 @@ export function floorOf(
 
   const reasons: string[] = [];
 
-  const sensitive = paths.filter((path) =>
+  const isTest = testOf(config.value);
+  const judged = paths.filter((path) => !isTest(path));
+
+  const sensitive = judged.filter((path) =>
     owners.value.some((prefix) => `/${path}`.startsWith(prefix)),
   );
 
   if (sensitive.length > 0) reasons.push(`touches a sensitive path: ${named(sensitive)}`);
 
   const globs = config.value.humanPaths.map((glob) => new Bun.Glob(glob));
-  const sent = paths.filter((path) => globs.some((glob) => glob.match(path)));
+  const sent = judged.filter((path) => globs.some((glob) => glob.match(path)));
 
   if (sent.length > 0) reasons.push(`touches a path tier.json sends to the owner: ${named(sent)}`);
+
+  const imported = new Set(imports.value);
+  const reached = paths.filter((path) => imported.has(path));
+
+  if (reached.length > 0) {
+    reasons.push(`touches a file a sensitive file imports: ${named(reached)}`);
+  }
+
+  for (const { pr, by, kinds } of reverted) {
+    const again = paths.filter((path) =>
+      kinds.some((kind) => (kind.endsWith("/") ? path.startsWith(kind) : path === kind)),
+    );
+
+    if (again.length > 0) {
+      reasons.push(
+        `touches what #${pr}, a low change #${by} reverted, touched: ${named(again)}, until the owner labels #${pr} ${LIFT_LABEL}`,
+      );
+    }
+  }
 
   const lines = linesOf(files);
 
@@ -609,8 +870,226 @@ export function recordsOf(listing: unknown): readonly Recorded[] {
     .map(({ recorded }) => recorded);
 }
 
-export function githubOf(repo: string): GitHub {
+/** A merged pull request the search for reverts found. */
+export interface Revert {
+  readonly number: number;
+  readonly title: string;
+  readonly body: string;
+}
+
+/** The pull requests of `GET /search/issues`, every page in one array of pages, with their title and body. */
+export function searchedOf(pages: unknown): readonly Revert[] {
+  if (!Array.isArray(pages)) throw new Error("the search for reverts did not read");
+
+  return pages.flatMap((page: unknown) => {
+    if (!isRecord(page) || !Array.isArray(page["items"])) {
+      throw new Error("the search for reverts did not read");
+    }
+
+    const items: unknown[] = page["items"];
+
+    return items.flatMap((item) =>
+      isRecord(item) && typeof item["number"] === "number"
+        ? [
+            {
+              number: item["number"],
+              title: stringField(item, "title") ?? "",
+              body: stringField(item, "body") ?? "",
+            },
+          ]
+        : [],
+    );
+  });
+}
+
+/** The numbers of `GET /commits/{sha}/pulls`. */
+export function pullsOf(pulls: unknown): readonly number[] {
+  return Array.isArray(pulls)
+    ? pulls.flatMap((pull: unknown) =>
+        isRecord(pull) && typeof pull["number"] === "number" ? [pull["number"]] : [],
+      )
+    : [];
+}
+
+/** Whether `GET /issues/{n}` is a pull request labelled `LOW_LABEL`. */
+export function wasLow(issue: unknown): boolean {
+  if (!isRecord(issue) || !isRecord(issue["pull_request"]) || !Array.isArray(issue["labels"])) {
+    return false;
+  }
+
+  const labels: unknown[] = issue["labels"];
+
+  return labels.some((label) => isRecord(label) && label["name"] === LOW_LABEL);
+}
+
+/** What `read` answers, or `fallback` when GitHub holds no such pull request or commit: any other failure throws. */
+export async function heldOr<T>(read: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (NOT_HERE.test(messageOf(error))) return fallback;
+
+    throw error;
+  }
+}
+
+/** The reads the revert memory makes of GitHub, beside the search. */
+export interface RevertReads {
+  /** The pull requests that hold a commit. */
+  readonly pulls: (sha: string) => Promise<readonly number[]>;
+  /** Whether a number is a pull request labelled `LOW_LABEL`. */
+  readonly low: (pr: number) => Promise<boolean>;
+  /** Whether the owner lifted a pull request with `LIFT_LABEL`. */
+  readonly lifted: (pr: number) => Promise<boolean>;
+  readonly files: (pr: number) => Promise<readonly FileChange[]>;
+}
+
+/**
+ * The `low` pull requests the merged reverts undid, each once, those the owner lifted left out. A reference GitHub
+ * does not hold names nothing here and is skipped; any other failure throws, which the gate answers `human`.
+ */
+export async function revertedOf(
+  reverts: readonly Revert[],
+  repo: string,
+  reads: RevertReads,
+): Promise<readonly Reverted[]> {
+  const found: Reverted[] = [];
+  const done = new Set<number>();
+
+  for (const revert of reverts) {
+    const { prs, commits } = revertsOf(revert.title, revert.body, repo);
+
+    // oxlint-disable-next-line no-await-in-loop -- a revert is rare: one read at a time.
+    const fromCommits = await Promise.all(commits.map((sha) => heldOr(() => reads.pulls(sha), [])));
+
+    for (const pr of [...prs, ...fromCommits.flat()]) {
+      if (pr === revert.number || done.has(pr)) continue;
+
+      done.add(pr);
+
+      // oxlint-disable-next-line no-await-in-loop -- a revert is rare: one pull request read at a time.
+      if (!(await heldOr(() => reads.low(pr), false))) continue;
+
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      const [lifted, files] = await Promise.all([reads.lifted(pr), reads.files(pr)]);
+
+      if (lifted) continue;
+
+      const paths = files.flatMap(({ path, previous }) =>
+        previous === null ? [path] : [previous, path],
+      );
+
+      found.push({ pr, by: revert.number, kinds: kindsOf(paths) });
+    }
+  }
+
+  return found;
+}
+
+async function ghParsed<T>(args: readonly string[], parse: (value: unknown) => T): Promise<T> {
+  return parse(JSON.parse(await gh(args)));
+}
+
+async function revertedIn(repo: string, owner: string | null): Promise<readonly Reverted[]> {
+  const reverts = await ghParsed(
+    [
+      "api",
+      "-X",
+      "GET",
+      "search/issues",
+      "-f",
+      `q=repo:${repo} is:pr is:merged revert in:title`,
+      "-f",
+      "sort=created",
+      "-f",
+      "order=asc",
+      "-f",
+      "per_page=100",
+      "--paginate",
+      "--slurp",
+    ],
+    searchedOf,
+  );
+
+  return revertedOf(reverts, repo, {
+    pulls: (sha) => ghParsed(["api", `repos/${repo}/commits/${sha}/pulls`], pullsOf),
+    low: (pr) => ghParsed(["api", `repos/${repo}/issues/${pr}`], wasLow),
+    lifted: (pr) =>
+      ghParsed(
+        ["api", `repos/${repo}/issues/${pr}/events?per_page=100`, "--paginate", "--slurp"],
+        (events) => liftedOf(events, owner),
+      ),
+    files: (pr) =>
+      ghParsed(
+        ["api", `repos/${repo}/pulls/${pr}/files?per_page=100`, "--paginate", "--slurp"],
+        filesOf,
+      ),
+  });
+}
+
+function git(root: string, args: readonly string[], stdin?: Uint8Array): Buffer {
+  // oxlint-disable-next-line local/no-raw-git-spawn -- installed alone in another repository, with no platform helper beside it.
+  const run = Bun.spawnSync(["git", ...args], {
+    cwd: root,
+    stdin: stdin ?? "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+
+  if (run.exitCode !== 0) {
+    throw new Error(`git ${args[0] ?? ""} failed: ${oneLine(run.stderr.toString())}`);
+  }
+
+  return run.stdout;
+}
+
+/** The tree of `HEAD` in the checkout at `root`, read through git: a sparse checkout reads it whole. */
+export function gitTree(root: string): Tree {
   return {
+    paths: () =>
+      git(root, ["ls-tree", "-r", "-z", "--full-tree", "--name-only", "HEAD"])
+        .toString()
+        .split("\0")
+        .filter((path) => path !== ""),
+    read: (paths) => {
+      const out = git(
+        root,
+        ["cat-file", "--batch"],
+        new TextEncoder().encode(paths.map((path) => `HEAD:${path}\n`).join("")),
+      );
+
+      const texts = new Map<string, string>();
+      let at = 0;
+
+      for (const path of paths) {
+        const end = out.indexOf(10, at);
+
+        if (end === -1) throw new Error(`git cat-file printed no header for ${path}`);
+
+        const header = out.subarray(at, end).toString();
+
+        at = end + 1;
+
+        if (header.endsWith(" missing")) continue;
+
+        const [, type, sizeText] = header.split(" ");
+        const size = Number(sizeText);
+
+        if (!Number.isInteger(size)) throw new Error(`git cat-file printed ${header} for ${path}`);
+
+        if (type === "blob") texts.set(path, out.subarray(at, at + size).toString());
+
+        at += size + 1;
+      }
+
+      return texts;
+    },
+  };
+}
+
+export function githubOf(repo: string, owner: string | null = null): GitHub {
+  return {
+    reverted: () => revertedIn(repo, owner),
     head: async (pr) =>
       (await gh(["api", `repos/${repo}/pulls/${pr}`, "--jq", ".head.sha"])).trim(),
     files: async (pr) =>
@@ -703,7 +1182,7 @@ export async function decide(
 
   const files = await github.files(pr);
   const lines = linesOf(files);
-  const floor = floorOf(files, rules.owners, rules.config);
+  const floor = floorOf(files, { ...rules, reverted: await github.reverted() });
 
   if (floor !== null) return { decision: { kind: "decided", verdict: floor, by: "floor" }, lines };
 
@@ -811,7 +1290,7 @@ export function summaryOf(
   ].join("\n");
 }
 
-export function readRules(dir: string): Rules {
+export function readRules(dir: string, tree: Tree): Rules {
   const text = (path: string): string => readFileSync(join(dir, path), "utf8");
 
   const read = <T>(path: string, parse: (content: string) => Read<T>): Read<T> => {
@@ -822,9 +1301,13 @@ export function readRules(dir: string): Rules {
     }
   };
 
+  const owners = read("../CODEOWNERS", parseOwners);
+  const config = read("tier.json", parseConfig);
+
   return {
-    owners: read("../CODEOWNERS", parseOwners),
-    config: read("tier.json", parseConfig),
+    owners,
+    config,
+    imports: importsOf(tree, owners, config),
     system: text("tier-prompt.md"),
     calibration: read("tier-cases.json", parseCalibration),
   };
@@ -840,6 +1323,7 @@ async function gate(
   repo: string,
   pr: number,
   head: string,
+  owner: string | null,
   asks: boolean,
   renovate: boolean,
 ): Promise<number> {
@@ -847,12 +1331,12 @@ async function gate(
   let outcome: Outcome;
 
   try {
-    const rules = readRules(import.meta.dir);
+    const rules = readRules(import.meta.dir, gitTree(process.cwd()));
     const hasSecret = (process.env["CLAUDE_CODE_OAUTH_TOKEN"] ?? "") !== "";
 
     ({ config } = rules);
     outcome = await decide(
-      githubOf(repo),
+      githubOf(repo, owner),
       rules,
       asks ? (hasSecret ? askClaude : withoutSecret) : null,
       pr,
@@ -926,7 +1410,8 @@ export function replayCases(
 
   return pooled(calibration.cases, async (entry): Promise<CaseRuns> => {
     if (entry.pr !== undefined) {
-      const floor = floorOf(await github.files(entry.pr), rules.owners, rules.config);
+      // The rules alone: a replay judges them, not what a revert put back on the floor.
+      const floor = floorOf(await github.files(entry.pr), { ...rules, reverted: [] });
 
       if (floor !== null) {
         return { entry, runs: [{ kind: "decided", verdict: floor, by: "floor" }], models: [] };
@@ -1054,7 +1539,7 @@ export function reportOf(
 }
 
 async function replay(repo: string, record: boolean): Promise<number> {
-  const rules = readRules(import.meta.dir);
+  const rules = readRules(import.meta.dir, gitTree(process.cwd()));
 
   if (rules.calibration.kind === "unreadable") {
     console.error(`tier: ${rules.calibration.why}`);
@@ -1099,7 +1584,7 @@ async function replay(repo: string, record: boolean): Promise<number> {
   return 0;
 }
 
-const USAGE = `Usage: tier.ts gate --repo <owner/name> --pr <n> --head <sha> [--ask] [--renovate]
+const USAGE = `Usage: tier.ts gate --repo <owner/name> --pr <n> --head <sha> [--owner <login>] [--ask] [--renovate]
        tier.ts replay --repo <owner/name> [--record]`;
 
 function main(argv: readonly string[]): Promise<number> {
@@ -1112,6 +1597,7 @@ function main(argv: readonly string[]): Promise<number> {
         repo: { type: "string" },
         pr: { type: "string" },
         head: { type: "string" },
+        owner: { type: "string" },
         ask: { type: "boolean", default: false },
         record: { type: "boolean", default: false },
         renovate: { type: "boolean", default: false },
@@ -1132,7 +1618,7 @@ function main(argv: readonly string[]): Promise<number> {
 
   if (extra.length === 0 && repo !== undefined && /^[\w.-]+\/[\w.-]+$/u.test(repo)) {
     if (mode === "gate" && !values.record && Number.isInteger(pr) && pr > 0 && head !== undefined) {
-      return gate(repo, pr, head, values.ask, values.renovate);
+      return gate(repo, pr, head, values.owner ?? null, values.ask, values.renovate);
     }
 
     if (
@@ -1140,6 +1626,7 @@ function main(argv: readonly string[]): Promise<number> {
       !values.ask &&
       !values.renovate &&
       values.pr === undefined &&
+      values.owner === undefined &&
       head === undefined
     ) {
       return replay(repo, values.record);

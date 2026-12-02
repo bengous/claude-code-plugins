@@ -29,7 +29,7 @@ sequenceDiagram
 1. The owner labels his own issue `ready`; `dispatch.yml` fires a claude.ai routine through its API trigger.
 2. The routine's cloud session, the Worker, reads its instructions, `.github/factory/worker.md` as it is on the default branch, then replaces `ready` with `in-progress`, implements the issue per `CLAUDE.md`, runs the repository's `verify` skill, and opens a pull request with auto-merge on. A hook keeps it from ending its turn on a working tree it has not verified.
 3. `review.yml` reviews each push and fails while it has a finding. A red `test` counts as a failed round only when the default branch was green as it ended: `review.yml` reads that from the default branch's own CI runs, the newest push whose run had ended by then, since a pull request's `test` runs on its merge with that branch; no comment, label or check of the Worker's changes it. At the third commit on which `review` or `test` failed, or at a force-push, which drops the commits the count reads, it labels the pull request and its issue `needs-human`, and the Worker stops until the owner comments what to do and removes the label.
-4. `owner-gate.yml` gives the head commit a tier. A floor decides first: a path of `CODEOWNERS`, a path or a line cap of `tier.json`. Past it, Claude Haiku reads the diff alone and answers whether a revert undoes the change and a check catches a mistake in it. `tier:low` lands once `test`, `review` and `owner-gate` are green; `tier:human` waits for the owner's `human-approved` label, which any push removes. A pull request against another base than the default branch stays red on `owner-gate` and `review`; after its base is changed, a push runs them again.
+4. `owner-gate.yml` gives the head commit a tier. A floor decides first: a path of `CODEOWNERS` or of `humanPaths` in `tier.json`, a test file of its `tests` aside; a file such a path imports, which `tier.ts` follows through the default branch's tree; a path a reverted `tier:low` pull request touched, until the owner labels that pull request `floor-lifted`; the line cap of `tier.json`. `CLAUDE.md` and a skill's text pass it: the classifier holds a line that loosens a guard. Past it, Claude Haiku reads the diff alone and answers whether a revert undoes the change and a check catches a mistake in it. `tier:low` lands once `test`, `review` and `owner-gate` are green; `tier:human` waits for the owner's `human-approved` label, which any push removes. A pull request against another base than the default branch stays red on `owner-gate` and `review`; after its base is changed, a push runs them again.
 5. Auto-merge squashes the pull request, through the merge queue where the repository has one.
 
 Two cases have no event of their own on a pull request, and each has a workflow:
@@ -77,6 +77,7 @@ Each repository has its own environment on claude.ai, which keeps its own copy o
 | `renovate-red` | issue | `renovate-red.yml` | The repair issue of a Renovate update that turned `test` red |
 | `tier:low`, `tier:human` | pull request | the owner gate | Shows the tier of the head commit; no check reads it |
 | `human-approved` | pull request | the owner, without an app | Approval of the head commit; removed by any push |
+| `floor-lifted` | pull request | the owner, without an app | On a `tier:low` pull request a revert undid: what it touched passes the floor again |
 
 ## Skill
 
@@ -100,13 +101,13 @@ Each repository has its own environment on claude.ai, which keeps its own copy o
 templates/
 ├── repo/                          lands at the same paths in the target repository
 │   ├── .github/
-│   │   ├── CODEOWNERS             every file that defines a check: .github/, .claude/, CLAUDE.md
+│   │   ├── CODEOWNERS             the judge and the rights: .github/, .claude/
 │   │   ├── deep-review-paths
 │   │   ├── factory/
 │   │   │   ├── environment.json   the cloud environment's network, variables and setup script
 │   │   │   ├── setup.sh           what the environment installs before Claude Code starts
 │   │   │   ├── tier.ts            the floor, the Renovate update rule, the call to the classifier, the replay of the cases
-│   │   │   ├── tier.json          the line cap and the paths that always wait for the owner
+│   │   │   ├── tier.json          the line cap, the paths that always wait for the owner, the tests that do not
 │   │   │   ├── tier-prompt.md     the classifier's question
 │   │   │   ├── tier-cases.json    the cases, and the model and prompt they validated
 │   │   │   └── worker.md          the Worker's instructions, which the routine reads on the default branch
@@ -146,7 +147,7 @@ In the target repository:
 
 | Script | What it does |
 |--------|--------------|
-| `.github/factory/tier.ts gate --repo --pr --head [--ask] [--renovate]` | The tier of a pull request's head commit, run by `owner-gate.yml` from the base branch. Reads the change through GitHub's API, never from a checkout. Any failure answers `human`. `--renovate`, which the workflow passes for a dependency update it vouches for, makes a change past the floor `low` with no classifier. |
+| `.github/factory/tier.ts gate --repo --pr --head [--owner] [--ask] [--renovate]` | The tier of a pull request's head commit, run by `owner-gate.yml` from the base branch. Reads the change through GitHub's API, never from a checkout, and the base branch's tree through git, for the files a sensitive file imports. Any failure answers `human`. `--owner` names the login whose `floor-lifted` label lifts a reverted `tier:low` pull request off the floor: without it, none does. `--renovate`, which the workflow passes for a dependency update it vouches for, makes a change past the floor `low` with no classifier. |
 | `.github/factory/tier.ts replay --repo [--record]` | Judges each case of `tier-cases.json` three times and reports agreement and every false `low`. `--record` writes the model and the prompt a clean run validated. |
 
 Each subject of `install.ts` takes exactly the parameter flags its templates name and refuses any other, and an empty path.

@@ -1,13 +1,15 @@
 {
   "lineCap": 400,
   "humanPaths": [
-    "**/CLAUDE.md",
-    "**/CLAUDE.local.md",
     "**/.claude/**",
-    "**/AGENTS.md",
     ".claude-plugin/marketplace.json",
     "*/.claude-plugin/plugin.json",
-    "factory/templates/**",
+    "*/hooks/hooks.json",
+    "package.json",
+    "bun.lock",
+    "github-flow/skills/pr/**",
+    "github-flow/skills/dispatch/**",
+    "github-flow/skills/shift/**",
     "scripts/release.ts",
     "scripts/releasing/**",
     "scripts/gates/**",
@@ -22,5 +24,6 @@
     "stryker.config.ts",
     "mise.toml",
     "renovate.json"
-  ]
+  ],
+  "tests": ["**/*.test.ts", "**/*.test.tsx"]
 }

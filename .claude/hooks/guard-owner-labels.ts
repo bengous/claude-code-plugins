@@ -31,6 +31,11 @@ const OWNER_MOVES: readonly OwnerMove[] = [
     move: "remove",
     effect: "off, it restarts a pull request the factory stopped",
   },
+  {
+    label: "floor-lifted",
+    move: "add",
+    effect: "it lets a reverted low pull request's kind past the owner gate's floor",
+  },
 ];
 
 const ASK = "Ask the owner: the move is his, made on GitHub.";

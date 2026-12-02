@@ -45,6 +45,15 @@ describe("guard-owner-labels denies an agent's owner move", () => {
   });
 
   test.each([
+    "gh pr edit 12 --add-label floor-lifted",
+    "gh issue edit 12 --add-label 'bug, floor-lifted'",
+    "gh api -X POST repos/o/n/issues/12/labels -f 'labels[]=floor-lifted'",
+    'L=floor-lifted; gh pr edit 12 --add-label "$L"',
+  ])("a reverted kind lifted off the floor: %s", (command) => {
+    expect(refusal(command)).toContain("floor-lifted is the owner's to put on");
+  });
+
+  test.each([
     "gh pr edit 12 --remove-label needs-human",
     "gh issue edit 40 --remove-label=needs-human",
     "gh api -X DELETE repos/o/n/issues/12/labels/needs-human",
