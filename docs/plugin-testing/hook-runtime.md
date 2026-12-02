@@ -232,6 +232,13 @@ line says otherwise.
   Linux, with a probe module logging each event in an
   interactive `--plugin-dir` session.
 
+- Turning a plugin off, or uninstalling it, raises `session.end` with reason
+  `unload` for that plugin's hooks alone, the session going on without it;
+  Claude Code restarting itself raises it with `other`. A module that ends
+  its children and drops its store record on any reason but `clear` and
+  `resume` (`atlas/hooks/register.ts`) does so on both. Read in
+  `claude-code.d.ts` (`SessionEndReason`), not measured.
+
 ## Tools, commands and modes
 
 - A plugin can hold a mode of its own instead of borrowing a native one. The
