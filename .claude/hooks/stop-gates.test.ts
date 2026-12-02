@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 
 import { parseStopInput, skipsGates } from "./stop-gates.ts";
 
-const FIRST_STOP = { cwd: "/repo", continuing: false, planMode: false, editing: false };
+const FIRST_STOP = {
+  cwd: "/repo",
+  sessionId: undefined,
+  continuing: false,
+  planMode: false,
+  editing: false,
+};
 
 describe("parseStopInput", () => {
   test("returns null on invalid JSON and on JSON that is no object", () => {
@@ -21,6 +27,11 @@ describe("parseStopInput", () => {
 
     expect(parseStopInput(raw)).toEqual(FIRST_STOP);
     expect(parseStopInput("{}")).toEqual({ ...FIRST_STOP, cwd: undefined });
+  });
+
+  test("reads the session's id", () => {
+    expect(parseStopInput('{"session_id":"abc"}')?.sessionId).toBe("abc");
+    expect(parseStopInput('{"session_id":7}')?.sessionId).toBeUndefined();
   });
 
   test("reads the Stop that follows a block, and plan mode", () => {

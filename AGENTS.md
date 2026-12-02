@@ -69,7 +69,7 @@ bun run --cwd vellum e2e                               # vellum's browser suite;
 
 `dev` is the trunk and the repository's default branch; `main` is the release channel consumers install from, moved only by the human, by fast-forward. A ruleset refuses every direct push to `dev`: a change reaches it as a pull request, squashed by GitHub's auto-merge once the checks `test`, `review` and `owner-gate` are green. History is linear on both: no merge commits, server-enforced. Every commit is signed: the remote refuses an unsigned one, so never pass `-c commit.gpgsign=false`. `origin/dev` is the source of truth; a local `dev` goes stale each time a pull request merges.
 
-Claude Code's built-in "Commit or push only when the user asks" does not hold here: agents commit and push to their own `feature/`|`fix/` branches, open the pull request and turn its auto-merge on without asking; `main` is the human's release, and the owner's global `guard-git-push` hook refuses a push to `main` of a public repository; no hook of this repository guards it.
+Claude Code's built-in "Commit or push only when the user asks" does not hold here: agents commit and push to their own `feature/`|`fix/` branches without asking, and a session on the owner's machine opens the pull request and turns its auto-merge on; a cloud session's end-of-turn hook opens its pull request, and the factory's App arms its auto-merge; `main` is the human's release, and the owner's global `guard-git-push` hook refuses a push to `main` of a public repository; no hook of this repository guards it.
 
 Two ways in, one gate:
 

@@ -132,7 +132,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-verify.sh\" stop"
+            "command": "bun \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop-publish.ts\"",
+            "timeout": 900
           }
         ]
       }

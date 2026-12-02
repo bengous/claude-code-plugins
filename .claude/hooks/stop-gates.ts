@@ -29,6 +29,8 @@ import { HOOK_EXIT, inCloudSession } from "./hook-io.ts";
 
 export interface StopInput {
   readonly cwd: string | undefined;
+  /** The session the turn ends in, which `claude --resume` takes. */
+  readonly sessionId: string | undefined;
   /** Claude Code is continuing because a Stop hook blocked. */
   readonly continuing: boolean;
   readonly planMode: boolean;
@@ -55,6 +57,7 @@ export function parseStopInput(raw: string): StopInput | null {
 
     return {
       cwd: stringField(payload, "cwd"),
+      sessionId: stringField(payload, "session_id"),
       continuing: payload["stop_hook_active"] === true,
       planMode: payload["permission_mode"] === "plan",
       editing:
@@ -76,22 +79,29 @@ export function skipsGates(input: StopInput): boolean {
 }
 
 /**
- * Whether the checkout holds a dirty tree or a commit the trunk lacks. With
- * `-uall` git names each untracked file, and a repository nested in the
- * checkout, an agent worktree under `.claude/worktrees/` among them, as one
- * entry that ends with a slash: a checkout of its own, whose work is not this
- * one's.
+ * Whether the checkout's tree differs from its HEAD. With `-uall` git names
+ * each untracked file, and a repository nested in the checkout, an agent
+ * worktree under `.claude/worktrees/` among them, as one entry that ends with
+ * a slash: a checkout of its own, whose work is not this one's.
  */
-export async function holdsWork(checkout: string): Promise<boolean> {
+export async function isDirty(checkout: string): Promise<boolean> {
   const env = await gitDiscoveryEnv();
   const args = ["-C", checkout, "status", "--porcelain", "-z", "-uall"];
   const entries = (await gitRead(args, { env, raw: true })).split("\0");
 
-  if (entries.some((entry) => entry !== "" && !entry.endsWith("/"))) return true;
+  return entries.some((entry) => entry !== "" && !entry.endsWith("/"));
+}
 
-  const ahead = await gitRead(["-C", checkout, "rev-list", "--count", `${TRUNK}..HEAD`], { env });
+/** The number of commits of the checkout's HEAD that the trunk lacks. */
+export async function commitsAhead(checkout: string): Promise<number> {
+  const env = await gitDiscoveryEnv();
 
-  return ahead !== "0";
+  return Number(await gitRead(["-C", checkout, "rev-list", "--count", `${TRUNK}..HEAD`], { env }));
+}
+
+/** Whether the checkout holds a dirty tree or a commit the trunk lacks. */
+export async function holdsWork(checkout: string): Promise<boolean> {
+  return (await isDirty(checkout)) || (await commitsAhead(checkout)) > 0;
 }
 
 /** The report of red gates in the checkout around the session's `cwd`, or null when the turn may end. */

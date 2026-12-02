@@ -187,13 +187,15 @@
         ]
       },
       {
-        // Sends a cloud session back to the verify skill while its working
-        // tree differs from the one it started from and from the one verify
-        // last saw.
+        // In a cloud session: sends it back to the verify skill while its
+        // working tree differs from the one it started from and from the one
+        // verify last saw, then publishes its branch as a pull request once a
+        // fork of the session says the work is finished.
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-verify.sh\" stop"
+            "command": "bun \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop-publish.ts\"",
+            "timeout": 900
           }
         ]
       }
