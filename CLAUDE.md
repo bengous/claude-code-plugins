@@ -26,6 +26,8 @@ Code reaches `dev` through a pull request alone, merged by GitHub once its check
 
 The `pr` skill of `github-flow` writes it, and its `scripts/check-pr.ts` checks it: `github-flow/skills/pr/`.
 
+A pull request that adds a hook, a script or a plugin carries a line `Native checked:` naming the Claude Code doc page or the Claude Code version you read to verify that Claude Code does not already ship it; the review sends it back without one.
+
 ## Review comments
 
 Each finding of the review starts with `**Important**` or `**Nit**`.
