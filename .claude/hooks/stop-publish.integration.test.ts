@@ -86,11 +86,17 @@ async function verifyHook(mode: string, input = "{}") {
 const verified = () =>
   verifyHook("record", JSON.stringify({ tool_name: "Skill", tool_input: { skill: "verify" } }));
 
-async function stop(env: Record<string, string> = {}) {
+/** The fields of Claude Code's Stop payload a test adds to the session's id and cwd. */
+interface ExtraFields {
+  background_tasks?: { type: string; status: string }[];
+}
+
+async function stop(env: Record<string, string> = {}, fields: ExtraFields = {}) {
   const payload = JSON.stringify({
     session_id: "session-1",
     cwd: project,
     stop_hook_active: false,
+    ...fields,
   });
 
   const run = await $`bun ${HOOK} < ${new Response(payload)}`
@@ -238,18 +244,34 @@ describe("stop-publish", () => {
     expect(asks()).toBe(0);
   });
 
-  test("asks no fork when the branch already has an open pull request", async () => {
+  test("asks no fork while a subagent of the session still runs", async () => {
     await work();
     await verified();
     answer(1, true);
-    writeFileSync(join(fakes, "pulls.json"), '[{"number":3}]');
+
+    const result = await stop({}, { background_tasks: [{ type: "subagent", status: "running" }] });
+
+    expect(result.code).toBe(0);
+    expect(asks()).toBe(0);
+    expect(existsSync(join(fakes, "created.json"))).toBe(false);
+    expect(await remoteBranches()).not.toContain("feature/12-widgets");
+  });
+
+  test("asks no fork when a pull request was already opened from the branch", async () => {
+    await work();
+    await verified();
+    answer(1, true);
+    writeFileSync(
+      join(fakes, "pulls.json"),
+      '[{"number":3,"state":"closed","merged_at":"2026-12-01T00:00:00Z"}]',
+    );
 
     const result = await stop();
 
     expect(result.code).toBe(0);
     expect(asks()).toBe(0);
     expect(readFileSync(join(fakes, "gh.log"), "utf8")).toContain(
-      "repos/acme/widgets/pulls?state=open&head=acme%3Afeature%2F12-widgets",
+      "repos/acme/widgets/pulls?state=all&head=acme%3Afeature%2F12-widgets",
     );
   });
 

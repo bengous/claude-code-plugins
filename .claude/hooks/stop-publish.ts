@@ -11,7 +11,7 @@
  * 1. `require-verify.sh stop`, fed the same payload: its block is this hook's.
  * 2. The state decides, never a memory of an earlier ask: a branch other than
  *    `dev` or `main`, a clean tree, commits `origin/dev` lacks, no open pull
- *    request from the branch, and no subagent, workflow or teammate still
+ *    request ever opened from the branch, open, merged or closed, and no subagent, workflow or teammate still
  *    running. Each new branch with commits and no pull request is published,
  *    so a session that makes several pull requests works.
  * 3. A fork of the session (`claude -p --resume <id> --fork-session`), with no
@@ -121,7 +121,7 @@ export function question(guide: string, refused?: { body: string; findings: stri
   const lines = [
     "The end-of-turn hook of this repository asks this; it is no task. Answer from what this session did, with no tool.",
     "",
-    `Is the work of this session finished: its change made, verified with the verify skill and committed, nothing left to do on it, and nothing that blocks it? If not, answer finished false and leave title and body empty. If so, give the title and the body of its pull request against \`${BASE}\`.`,
+    `Is the change committed on this branch finished: made, verified with the verify skill and committed, with nothing left to do on it? A change on a branch of its own is finished even when the issue it serves is blocked. If not, answer finished false and leave title and body empty. If so, give the title and the body of its pull request against \`${BASE}\`.`,
     "",
     "The title becomes the one commit of the change: `type(scope): what the code does`, with `!` after the scope for a breaking change.",
     "",
@@ -236,13 +236,9 @@ async function gh(args: string[], checkout: string, stdin = ""): Promise<string>
   return stdoutOf(call);
 }
 
-async function hasOpenPullRequest(
-  repo: string,
-  branch: string,
-  checkout: string,
-): Promise<boolean> {
+async function hasPullRequest(repo: string, branch: string, checkout: string): Promise<boolean> {
   const owner = repo.split("/")[0] ?? "";
-  const query = `repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}`;
+  const query = `repos/${repo}/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}`;
   const pulls: unknown = JSON.parse(await gh(["api", query], checkout));
 
   return Array.isArray(pulls) && pulls.length > 0;
@@ -273,7 +269,7 @@ async function publish(input: StopInput, checkout: string): Promise<string | nul
 
   if (repo === null) throw new Error("origin names no GitHub repository");
 
-  if (await hasOpenPullRequest(repo, branch, checkout)) return null;
+  if (await hasPullRequest(repo, branch, checkout)) return null;
 
   const pullRequest = await pullRequestOf(input.sessionId, checkout);
 

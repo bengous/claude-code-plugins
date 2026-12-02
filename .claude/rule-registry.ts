@@ -132,7 +132,7 @@ export const REGISTRY: Registry = {
       prose:
         "lefthook's `block-commit-to-main` refuses a commit to `main` and the owner's global `guard-git-push` hook a push to it, but the pull request, its required checks, the fast-forward, the linear history and the signed commits are the GitHub rulesets', which no gate of this repo reads; `factory/scripts/check.ts` reports the required checks, the resolved threads, a bypass actor and the merge settings, not those rules",
     },
-    "8ea9aebc": {
+    "92487479": {
       quote: "Claude Code's built-in \"Commit or push only when the user",
       prose:
         "who commits and pushes where is a convention; the `guard-git-push` hook that refuses a push to `main` is the owner's machine's, outside this repository, which no check of it reads",
