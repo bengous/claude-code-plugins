@@ -422,6 +422,12 @@ export function importsOf(
       return unreadable(`the base branch's files do not read: ${messageOf(error)}`);
     }
 
+    const unread = level.find((path) => !texts.has(path));
+
+    if (unread !== undefined) {
+      return unreadable(`the base branch's tree lists ${unread}, whose text does not read`);
+    }
+
     const next = level.flatMap((path) =>
       specifiersOf(texts.get(path) ?? "").flatMap((specifier) => {
         const all = candidatesOf(path, specifier);
@@ -864,8 +870,15 @@ export function recordsOf(listing: unknown): readonly Recorded[] {
     .map(({ recorded }) => recorded);
 }
 
-/** The issue numbers of `GET /search/issues`, every page in one array of pages, with their title and body. */
-function searchedOf(pages: unknown): readonly { number: number; title: string; body: string }[] {
+/** A merged pull request the search for reverts found. */
+export interface Revert {
+  readonly number: number;
+  readonly title: string;
+  readonly body: string;
+}
+
+/** The pull requests of `GET /search/issues`, every page in one array of pages, with their title and body. */
+export function searchedOf(pages: unknown): readonly Revert[] {
   if (!Array.isArray(pages)) throw new Error("the search for reverts did not read");
 
   return pages.flatMap((page: unknown) => {
@@ -890,7 +903,7 @@ function searchedOf(pages: unknown): readonly { number: number; title: string; b
 }
 
 /** The numbers of `GET /commits/{sha}/pulls`. */
-function pullsOf(pulls: unknown): readonly number[] {
+export function pullsOf(pulls: unknown): readonly number[] {
   return Array.isArray(pulls)
     ? pulls.flatMap((pull: unknown) =>
         isRecord(pull) && typeof pull["number"] === "number" ? [pull["number"]] : [],
@@ -899,7 +912,7 @@ function pullsOf(pulls: unknown): readonly number[] {
 }
 
 /** Whether `GET /issues/{n}` is a pull request labelled `LOW_LABEL`. */
-function wasLow(issue: unknown): boolean {
+export function wasLow(issue: unknown): boolean {
   if (!isRecord(issue) || !isRecord(issue["pull_request"]) || !Array.isArray(issue["labels"])) {
     return false;
   }
@@ -909,23 +922,72 @@ function wasLow(issue: unknown): boolean {
   return labels.some((label) => isRecord(label) && label["name"] === LOW_LABEL);
 }
 
-async function ghParsed<T>(args: readonly string[], parse: (value: unknown) => T): Promise<T> {
-  return parse(JSON.parse(await gh(args)));
-}
-
-/** As `ghParsed`, or `fallback` when GitHub holds no such pull request or commit: any other failure throws. */
-async function ghHeld<T>(
-  args: readonly string[],
-  parse: (value: unknown) => T,
-  fallback: T,
-): Promise<T> {
+/** What `read` answers, or `fallback` when GitHub holds no such pull request or commit: any other failure throws. */
+export async function heldOr<T>(read: () => Promise<T>, fallback: T): Promise<T> {
   try {
-    return await ghParsed(args, parse);
+    return await read();
   } catch (error) {
     if (NOT_HERE.test(messageOf(error))) return fallback;
 
     throw error;
   }
+}
+
+/** The reads the revert memory makes of GitHub, beside the search. */
+export interface RevertReads {
+  /** The pull requests that hold a commit. */
+  readonly pulls: (sha: string) => Promise<readonly number[]>;
+  /** Whether a number is a pull request labelled `LOW_LABEL`. */
+  readonly low: (pr: number) => Promise<boolean>;
+  /** Whether the owner lifted a pull request with `LIFT_LABEL`. */
+  readonly lifted: (pr: number) => Promise<boolean>;
+  readonly files: (pr: number) => Promise<readonly FileChange[]>;
+}
+
+/**
+ * The `low` pull requests the merged reverts undid, each once, those the owner lifted left out. A reference GitHub
+ * does not hold names nothing here and is skipped; any other failure throws, which the gate answers `human`.
+ */
+export async function revertedOf(
+  reverts: readonly Revert[],
+  repo: string,
+  reads: RevertReads,
+): Promise<readonly Reverted[]> {
+  const found: Reverted[] = [];
+  const done = new Set<number>();
+
+  for (const revert of reverts) {
+    const { prs, commits } = revertsOf(revert.title, revert.body, repo);
+
+    // oxlint-disable-next-line no-await-in-loop -- a revert is rare: one read at a time.
+    const fromCommits = await Promise.all(commits.map((sha) => heldOr(() => reads.pulls(sha), [])));
+
+    for (const pr of [...prs, ...fromCommits.flat()]) {
+      if (pr === revert.number || done.has(pr)) continue;
+
+      done.add(pr);
+
+      // oxlint-disable-next-line no-await-in-loop -- a revert is rare: one pull request read at a time.
+      if (!(await heldOr(() => reads.low(pr), false))) continue;
+
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      const [lifted, files] = await Promise.all([reads.lifted(pr), reads.files(pr)]);
+
+      if (lifted) continue;
+
+      const paths = files.flatMap(({ path, previous }) =>
+        previous === null ? [path] : [previous, path],
+      );
+
+      found.push({ pr, by: revert.number, kinds: kindsOf(paths) });
+    }
+  }
+
+  return found;
+}
+
+async function ghParsed<T>(args: readonly string[], parse: (value: unknown) => T): Promise<T> {
+  return parse(JSON.parse(await gh(args)));
 }
 
 async function revertedIn(repo: string, owner: string | null): Promise<readonly Reverted[]> {
@@ -949,48 +1011,20 @@ async function revertedIn(repo: string, owner: string | null): Promise<readonly 
     searchedOf,
   );
 
-  const found: Reverted[] = [];
-  const done = new Set<number>();
-
-  for (const revert of reverts) {
-    const { prs, commits } = revertsOf(revert.title, revert.body, repo);
-
-    // oxlint-disable-next-line no-await-in-loop -- a revert is rare: one read at a time.
-    const fromCommits = await Promise.all(
-      commits.map((sha) => ghHeld(["api", `repos/${repo}/commits/${sha}/pulls`], pullsOf, [])),
-    );
-
-    for (const pr of [...prs, ...fromCommits.flat()]) {
-      if (pr === revert.number || done.has(pr)) continue;
-
-      done.add(pr);
-
-      // oxlint-disable-next-line no-await-in-loop -- a revert is rare: one pull request read at a time.
-      if (!(await ghHeld(["api", `repos/${repo}/issues/${pr}`], wasLow, false))) continue;
-
-      // oxlint-disable-next-line no-await-in-loop -- as above.
-      const [lifted, files] = await Promise.all([
-        ghParsed(
-          ["api", `repos/${repo}/issues/${pr}/events?per_page=100`, "--paginate", "--slurp"],
-          (events) => liftedOf(events, owner),
-        ),
-        ghParsed(
-          ["api", `repos/${repo}/pulls/${pr}/files?per_page=100`, "--paginate", "--slurp"],
-          filesOf,
-        ),
-      ]);
-
-      if (lifted) continue;
-
-      const paths = files.flatMap(({ path, previous }) =>
-        previous === null ? [path] : [previous, path],
-      );
-
-      found.push({ pr, by: revert.number, kinds: kindsOf(paths) });
-    }
-  }
-
-  return found;
+  return revertedOf(reverts, repo, {
+    pulls: (sha) => ghParsed(["api", `repos/${repo}/commits/${sha}/pulls`], pullsOf),
+    low: (pr) => ghParsed(["api", `repos/${repo}/issues/${pr}`], wasLow),
+    lifted: (pr) =>
+      ghParsed(
+        ["api", `repos/${repo}/issues/${pr}/events?per_page=100`, "--paginate", "--slurp"],
+        (events) => liftedOf(events, owner),
+      ),
+    files: (pr) =>
+      ghParsed(
+        ["api", `repos/${repo}/pulls/${pr}/files?per_page=100`, "--paginate", "--slurp"],
+        filesOf,
+      ),
+  });
 }
 
 function git(root: string, args: readonly string[], stdin?: Uint8Array): Buffer {

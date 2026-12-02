@@ -15,6 +15,7 @@ import {
   type FileChange,
   filesOf,
   type Floor,
+  heldOr,
   floorOf,
   importsOf,
   kindsOf,
@@ -25,18 +26,23 @@ import {
   parseConfig,
   parseOwners,
   promptOf,
+  pullsOf,
   type Read,
   readRules,
   type Recorded,
   recordsOf,
+  revertedOf,
+  type RevertReads,
   revertsOf,
   type Reverted,
+  searchedOf,
   replayCases,
   reportOf,
   type Rules,
   staleness,
   summaryOf,
   type Tree,
+  wasLow,
 } from "../templates/repo/.github/factory/tier.ts";
 import { TEMPLATES_DIR } from "./templates.ts";
 
@@ -355,6 +361,17 @@ describe("importsOf", () => {
     );
   });
 
+  test("a file the tree lists whose text does not read holds every path", () => {
+    const tree: Tree = {
+      paths: () => [".claude/hooks/guard.ts"],
+      read: () => new Map(),
+    };
+
+    expect(whyOf(importsOf(tree, owners, config))).toBe(
+      "the base branch's tree lists .claude/hooks/guard.ts, whose text does not read",
+    );
+  });
+
   test("a tree that does not read holds every path", () => {
     const tree: Tree = {
       paths: () => {
@@ -366,6 +383,18 @@ describe("importsOf", () => {
     expect(whyOf(importsOf(tree, owners, config))).toContain("not a git repository");
   });
 });
+
+const reads = (overrides: Partial<RevertReads> = {}): RevertReads => ({
+  pulls: (sha) => Promise.resolve(sha === "abc1234" ? [21] : []),
+  low: (pr) => Promise.resolve(pr !== 13),
+  lifted: (pr) => Promise.resolve(pr === 14),
+  files: (pr) => Promise.resolve([file(`p${pr}/src/a.ts`), file(`p${pr}/src/a.test.ts`)]),
+  ...overrides,
+});
+
+const missing = (): Promise<never> => Promise.reject(new Error("gh api failed (HTTP 404)"));
+
+const down = (): Promise<never> => Promise.reject(new Error("gh api failed (HTTP 502)"));
 
 const REPO = "bengous/claude-code-plugins";
 
@@ -398,6 +427,77 @@ describe("the revert memory", () => {
     ).toEqual({
       prs: [],
       commits: [],
+    });
+  });
+
+  test("reads the search's pages, a commit's pull requests and a low pull request's label", () => {
+    expect(
+      searchedOf([
+        { items: [{ number: 15, title: "Revert x", body: null }] },
+        { items: [{ number: 16, title: "revert: y", body: "Reverts #3" }, { title: "no number" }] },
+      ]),
+    ).toEqual([
+      { number: 15, title: "Revert x", body: "" },
+      { number: 16, title: "revert: y", body: "Reverts #3" },
+    ]);
+    expect(() => searchedOf({ items: [] })).toThrow("the search for reverts did not read");
+    expect(pullsOf([{ number: 12 }, { id: 1 }])).toEqual([12]);
+    expect(wasLow({ pull_request: {}, labels: [{ name: "bug" }, { name: "tier:low" }] })).toBe(
+      true,
+    );
+    expect(wasLow({ pull_request: {}, labels: [{ name: "tier:human" }] })).toBe(false);
+    expect(wasLow({ labels: [{ name: "tier:low" }] })).toBe(false);
+  });
+
+  test("a reference GitHub does not hold reads as the fallback, any other failure throws", async () => {
+    expect(
+      await heldOr(() => Promise.reject(new Error("gh api failed: Not Found (HTTP 404)")), false),
+    ).toBe(false);
+    expect(await heldOr(() => Promise.reject(new Error("gh api failed: (HTTP 422)")), [])).toEqual(
+      [],
+    );
+    await expect(
+      heldOr(() => Promise.reject(new Error("gh api failed: (HTTP 502)")), false),
+    ).rejects.toThrow("HTTP 502");
+  });
+
+  describe("revertedOf", () => {
+    test("keeps each low pull request a revert names, by number or by commit, once", async () => {
+      expect(
+        await revertedOf(
+          [
+            {
+              number: 15,
+              title: 'Revert "feat: a (#12)" (#15)',
+              body: "Reverts bengous/claude-code-plugins#12",
+            },
+            { number: 22, title: "revert(x): b (#22)", body: "This reverts commit abc1234." },
+            { number: 23, title: 'Revert "feat: a (#12)" again', body: "" },
+          ],
+          REPO,
+          reads(),
+        ),
+      ).toEqual([
+        { pr: 12, by: 15, kinds: ["p12/src/"] },
+        { pr: 21, by: 22, kinds: ["p21/src/"] },
+      ]);
+    });
+
+    test("leaves out a human pull request, a lifted one and the revert itself", async () => {
+      expect(
+        await revertedOf(
+          [{ number: 15, title: "revert: (#13) (#14) (#15)", body: "" }],
+          REPO,
+          reads(),
+        ),
+      ).toEqual([]);
+    });
+
+    test("skips a reference GitHub does not hold, and throws on any other failure", async () => {
+      const revert = { number: 22, title: "revert (#12)", body: "This reverts commit ffff000." };
+
+      expect(await revertedOf([revert], REPO, reads({ pulls: missing, low: missing }))).toEqual([]);
+      await expect(revertedOf([revert], REPO, reads({ low: down }))).rejects.toThrow("HTTP 502");
     });
   });
 

@@ -37,4 +37,4 @@ The `owner-gate` check gives every pull request a tier from its change. `tier:lo
 
 A pull request against another base than `{{BRANCH}}` stays red on `owner-gate` and `review`; after its base is changed to `{{BRANCH}}`, a push runs them again.
 
-A red `owner-gate` is the owner's to clear: push nothing for it, and never add `human-approved` yourself. A push removes that label, so push to an approved pull request only to fix a red check.
+A red `owner-gate` is the owner's to clear: push nothing for it, and never add `human-approved` or `floor-lifted` yourself. A push removes that label, so push to an approved pull request only to fix a red check.
