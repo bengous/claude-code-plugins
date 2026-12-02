@@ -2,8 +2,8 @@
 # One script behind three hooks of .claude/settings.json, which act in a cloud session alone:
 #   require-verify.sh start    SessionStart: records the working tree the session starts from
 #   require-verify.sh record   PostToolUse on the Skill tool: when the verify skill ran, records the working tree
-#   require-verify.sh stop     Stop: sends the session back to verify while the tree differs from both records,
-#                              twice in a row at most
+#   require-verify.sh stop     Stop, run by stop-publish.ts: sends the session back to verify while the tree differs
+#                              from both records, twice in a row at most
 set -uo pipefail
 
 [ "${CLAUDE_CODE_REMOTE:-}" = true ] || exit 0
