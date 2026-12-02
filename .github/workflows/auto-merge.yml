@@ -1,0 +1,38 @@
+name: Auto-merge
+# Every pull request to dev merges once its checks are green, without an agent having to arm it. GitHub's auto-merge is
+# armed here, with a token of the factory's GitHub App: a merge armed with this workflow's own GITHUB_TOKEN would start
+# no push run of CI on dev. A draft cannot be armed, and an arm survives later pushes, so it runs when a pull request
+# becomes one that can be armed: opened, reopened or marked ready, its base changed to dev, as a stack's upper layer is,
+# or its needs-human label taken off. pull_request_target runs this file as dev holds it; no code of the pull request is
+# checked out. scripts/ci/arm-auto-merge.ts decides, from dev, and leaves a draft, Renovate's pull requests and a
+# needs-human one as they are. If the App fails, owner-mention.yml remains the net.
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, edited, unlabeled]
+    branches: [dev]
+jobs:
+  arm:
+    if: >-
+      contains(fromJSON('["opened","reopened","ready_for_review"]'), github.event.action) ||
+      (github.event.action == 'edited' && github.event.changes.base != null) ||
+      (github.event.action == 'unlabeled' && github.event.label.name == 'needs-human')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: dev
+          sparse-checkout: scripts/ci/arm-auto-merge.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@v2.2.0
+      - name: Arm auto-merge with the App's token
+        env:
+          APP_ID: ${{ secrets.AGENTS_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
+        run: bun ./scripts/ci/arm-auto-merge.ts --repo "$REPO" --pull "$PR"
