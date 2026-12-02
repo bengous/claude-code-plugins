@@ -261,6 +261,12 @@ describe("floorOf", () => {
     ).toBe("touches a sensitive path: .claude/hooks/guard.ts");
   });
 
+  test("never takes a file under .github/ for a test: GitHub runs every workflow there", () => {
+    expect(floorOf([file(".github/workflows/deploy.test.ts")], FLOOR)?.reason).toBe(
+      "touches a sensitive path: .github/workflows/deploy.test.ts",
+    );
+  });
+
   test("holds a file a sensitive file imports", () => {
     const floor = { ...FLOOR, imports: read(["lib/json.ts"]) };
 
@@ -302,7 +308,8 @@ describe("importsOf", () => {
         "agent-hooks/core/util/json.ts": 'const text = await import("./text");',
         "agent-hooks/core/util/text.ts": 'import "./guard.ts";',
         "agent-hooks/core/util/guard.ts": "export {};",
-        "tools/pure.ts": 'const a = require("../outside/../../x.ts");',
+        "tools/pure.ts": 'const a = require("../outside/../../x.ts");\nawait import(`./lazy.ts`);',
+        "tools/lazy.ts": "",
         "scripts/ci/mention.ts": 'import { y } from "../lib/env.ts";',
         "scripts/lib/env.ts": "",
         "tests/fake.ts": "",
@@ -312,17 +319,40 @@ describe("importsOf", () => {
       reads,
     );
 
-    expect(importsOf(tree, owners, config)).toEqual(
-      read([
+    const imports = importsOf(tree, owners, config);
+    const value = imports.kind === "read" ? imports.value : [];
+
+    expect(value).toEqual(
+      expect.arrayContaining([
         "agent-hooks/core/util/guard.ts",
         "agent-hooks/core/util/json.ts",
         "agent-hooks/core/util/text.ts",
         "scripts/lib/env.ts",
+        "tools/lazy.ts",
         "tools/pure.ts",
       ]),
     );
+    expect(value).not.toContain("src/util.ts");
+    expect(value).not.toContain("tests/fake.ts");
+    expect(value).not.toContain(".claude/hooks/io.ts");
     expect(reads.flat()).not.toContain(".claude/hooks/guard.test.ts");
     expect(reads.flat()).not.toContain("src/cli.ts");
+  });
+
+  test("holds a file added where it would take the place of an import the tree resolves", () => {
+    const tree = treeOf({
+      ".claude/hooks/guard.ts":
+        'import { a } from "../../tools/foo";\nimport { b } from "./io.js";',
+      "tools/foo/index.ts": "",
+      ".claude/hooks/io.ts": "",
+    });
+
+    const imports = importsOf(tree, owners, config);
+    const value = imports.kind === "read" ? imports.value : [];
+
+    expect(value).toEqual(
+      expect.arrayContaining(["tools/foo.ts", "tools/foo/index.ts", "tools/foo.js"]),
+    );
   });
 
   test("a tree that does not read holds every path", () => {
@@ -337,6 +367,8 @@ describe("importsOf", () => {
   });
 });
 
+const REPO = "bengous/claude-code-plugins";
+
 const move = (event: string, login: string, app: { slug: string } | null = null) => ({
   event,
   label: { name: LIFT_LABEL },
@@ -347,16 +379,25 @@ const move = (event: string, login: string, app: { slug: string } | null = null)
 describe("the revert memory", () => {
   test("reads the pull requests a revert names and the commits it says it reverts", () => {
     expect(
-      revertsOf('Revert "feat(x): a flag (#12)"', "Reverts bengous/claude-code-plugins#12"),
+      revertsOf('Revert "feat(x): a flag (#12)"', "Reverts bengous/claude-code-plugins#12", REPO),
     ).toEqual({
       prs: [12],
       commits: [],
     });
     expect(
-      revertsOf("revert(x): drop the flag", "This reverts commit abcdef1234.\nreverts #7"),
+      revertsOf("revert(x): drop the flag", "This reverts commit abcdef1234.\nreverts #7", REPO),
     ).toEqual({
       prs: [7],
       commits: ["abcdef1234"],
+    });
+  });
+
+  test("ignores a number of another repository", () => {
+    expect(
+      revertsOf("revert: a workaround for upstream/lib#42", "Reverts upstream/lib#43", REPO),
+    ).toEqual({
+      prs: [],
+      commits: [],
     });
   });
 
@@ -964,7 +1005,13 @@ describe("the files the install writes", () => {
       read({
         lineCap: 400,
         humanPaths: ["**/.claude/**"],
-        tests: ["**/*.test.*", "**/*.spec.*", "**/test_*.py", "**/*_test.py", "**/*_test.go"],
+        tests: [
+          "**/*.test.{ts,tsx,js,jsx,mjs,cjs}",
+          "**/*.spec.{ts,tsx,js,jsx,mjs,cjs}",
+          "**/test_*.py",
+          "**/*_test.py",
+          "**/*_test.go",
+        ],
       }),
     );
     expect(rules.calibration).toEqual(read({ model: null, prompt: null, cases: [] }));

@@ -174,7 +174,7 @@ export const LIFT_LABEL = "floor-lifted";
 const SOURCE = /\.(?:[cm]?[jt]s|tsx|jsx)$/u;
 
 const SPECIFIER =
-  /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["'](\.{1,2}\/[^"']+)["']/gu;
+  /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["'`](\.{1,2}\/[^"'`$]+)["'`]/gu;
 
 const RESOLVED = [
   "",
@@ -189,11 +189,18 @@ const RESOLVED = [
   "/index.js",
 ];
 
-const REVERTS = /\breverts?\s+(?:[\w.-]+\/[\w.-]+)?#(\d+)/giu;
+const REVERTS = /\breverts?\s+([\w.-]+\/[\w.-]+)?#(\d+)/giu;
 
 const REVERTS_COMMIT = /\bthis reverts commit ([0-9a-f]{7,40})/giu;
 
-const NUMBER = /#(\d+)/gu;
+/** A `#n` of this repository: one written `owner/name#n` may be another's. */
+const NUMBER = /(?<![\w./-])#(\d+)/gu;
+
+/** What GitHub answers for a pull request or a commit it does not hold: the reference names nothing here. */
+const NOT_HERE = /HTTP 40[49]|HTTP 422/u;
+
+/** GitHub runs every workflow under it whatever its name: no file there is a test. */
+const NEVER_A_TEST = ".github/";
 
 const UPDATE_REASON =
   "a dependency update of Renovate, neither a major nor a replacement, past the floor: test judges a version bump";
@@ -336,40 +343,53 @@ export function parseConfig(text: string): Read<Config> {
     : unreadable(`tier.json: "${anchored}" is anchored; a glob is relative to the repository root`);
 }
 
+/** Whether `path` is a test file of `tier.json`: never one under `.github/`. */
+function testOf(config: Config): (path: string) => boolean {
+  const tests = config.tests.map((glob) => new Bun.Glob(glob));
+
+  return (path) => !path.startsWith(NEVER_A_TEST) && tests.some((glob) => glob.match(path));
+}
+
 /** Whether `path` lies under a path of `CODEOWNERS` or of `humanPaths`, a test file aside. */
 function guardedBy(owners: readonly string[], config: Config): (path: string) => boolean {
   const sent = config.humanPaths.map((glob) => new Bun.Glob(glob));
-  const tests = config.tests.map((glob) => new Bun.Glob(glob));
+  const isTest = testOf(config);
 
   return (path) =>
-    !tests.some((glob) => glob.match(path)) &&
+    !isTest(path) &&
     (owners.some((prefix) => `/${path}`.startsWith(prefix)) ||
       sent.some((glob) => glob.match(path)));
 }
 
-/** The file a relative specifier names from `from`, as the tree holds it, or null. */
-function resolved(from: string, specifier: string, paths: ReadonlySet<string>): string | null {
+/**
+ * Every file a relative specifier may name from `from`, in the order the runtime tries them: a file added at one of
+ * them can take the place of the one the tree resolves today.
+ */
+function candidatesOf(from: string, specifier: string): readonly string[] {
   const base = posix.normalize(posix.join(posix.dirname(from), specifier));
 
-  if (base.startsWith("../")) return null;
+  if (base.startsWith("../")) return [];
 
   const stem = base.replace(/\.[cm]?js$/u, "");
 
-  return (
-    [...RESOLVED.map((end) => `${base}${end}`), ...RESOLVED.map((end) => `${stem}${end}`)].find(
-      (candidate) => paths.has(candidate),
-    ) ?? null
-  );
+  return [
+    ...new Set([
+      ...RESOLVED.map((end) => `${base}${end}`),
+      ...RESOLVED.map((end) => `${stem}${end}`),
+    ]),
+  ];
 }
 
-/** The relative specifiers a source imports, exports from or requires. */
+/** The relative specifiers a source imports, exports from or requires, quoted or in a template with no `${`. */
 export function specifiersOf(source: string): readonly string[] {
   return [...source.matchAll(SPECIFIER)].map((match) => match[1] ?? "");
 }
 
 /**
- * The files the protected sources of the tree import, at any depth, the protected ones left out: a change to one
- * changes the code of a protected file. A protected file is a path of `CODEOWNERS` or of `humanPaths`, a test aside.
+ * The files the protected sources of the tree import, at any depth, and every path a file added there would take an
+ * import's place at, the protected ones left out: a change to one changes the code of a protected file. A protected
+ * file is a path of `CODEOWNERS` or of `humanPaths`, a test aside. Only a relative specifier of JavaScript or
+ * TypeScript is followed: a `source` of a shell script, or an alias of a configuration, is not.
  */
 export function importsOf(
   tree: Tree,
@@ -390,6 +410,7 @@ export function importsOf(
   const guarded = guardedBy(owners.value, config.value);
   const roots = [...paths].filter((path) => SOURCE.test(path) && guarded(path));
   const seen = new Set(roots);
+  const candidates = new Set<string>();
   let level = roots;
 
   while (level.length > 0) {
@@ -403,9 +424,13 @@ export function importsOf(
 
     const next = level.flatMap((path) =>
       specifiersOf(texts.get(path) ?? "").flatMap((specifier) => {
-        const found = resolved(path, specifier, paths);
+        const all = candidatesOf(path, specifier);
 
-        if (found === null || seen.has(found)) return [];
+        for (const candidate of all) candidates.add(candidate);
+
+        const found = all.find((candidate) => paths.has(candidate));
+
+        if (found === undefined || seen.has(found)) return [];
 
         seen.add(found);
 
@@ -418,7 +443,10 @@ export function importsOf(
 
   const rooted = new Set(roots);
 
-  return { kind: "read", value: [...seen].filter((path) => !rooted.has(path)).toSorted() };
+  return {
+    kind: "read",
+    value: [...new Set([...seen, ...candidates])].filter((path) => !rooted.has(path)).toSorted(),
+  };
 }
 
 /** The directories `paths` live in, each ending in `/`, a file at the root as itself. */
@@ -434,10 +462,12 @@ export interface Reverts {
   readonly commits: readonly string[];
 }
 
-export function revertsOf(title: string, body: string): Reverts {
+export function revertsOf(title: string, body: string, repo: string): Reverts {
   const numbers = [
     ...[...title.matchAll(NUMBER)].map((match) => match[1]),
-    ...[...body.matchAll(REVERTS)].map((match) => match[1]),
+    ...[...body.matchAll(REVERTS)].flatMap((match) =>
+      match[1] === undefined || match[1].toLowerCase() === repo.toLowerCase() ? [match[2]] : [],
+    ),
   ].map(Number);
 
   return {
@@ -497,8 +527,8 @@ export function floorOf(files: readonly FileChange[], floor: Floor): Verdict | n
 
   const reasons: string[] = [];
 
-  const tests = config.value.tests.map((glob) => new Bun.Glob(glob));
-  const judged = paths.filter((path) => !tests.some((glob) => glob.match(path)));
+  const isTest = testOf(config.value);
+  const judged = paths.filter((path) => !isTest(path));
 
   const sensitive = judged.filter((path) =>
     owners.value.some((prefix) => `/${path}`.startsWith(prefix)),
@@ -883,6 +913,21 @@ async function ghParsed<T>(args: readonly string[], parse: (value: unknown) => T
   return parse(JSON.parse(await gh(args)));
 }
 
+/** As `ghParsed`, or `fallback` when GitHub holds no such pull request or commit: any other failure throws. */
+async function ghHeld<T>(
+  args: readonly string[],
+  parse: (value: unknown) => T,
+  fallback: T,
+): Promise<T> {
+  try {
+    return await ghParsed(args, parse);
+  } catch (error) {
+    if (NOT_HERE.test(messageOf(error))) return fallback;
+
+    throw error;
+  }
+}
+
 async function revertedIn(repo: string, owner: string | null): Promise<readonly Reverted[]> {
   const reverts = await ghParsed(
     [
@@ -893,20 +938,26 @@ async function revertedIn(repo: string, owner: string | null): Promise<readonly 
       "-f",
       `q=repo:${repo} is:pr is:merged revert in:title`,
       "-f",
+      "sort=created",
+      "-f",
+      "order=asc",
+      "-f",
       "per_page=100",
+      "--paginate",
+      "--slurp",
     ],
-    (value) => searchedOf([value]),
+    searchedOf,
   );
 
   const found: Reverted[] = [];
   const done = new Set<number>();
 
   for (const revert of reverts) {
-    const { prs, commits } = revertsOf(revert.title, revert.body);
+    const { prs, commits } = revertsOf(revert.title, revert.body, repo);
 
     // oxlint-disable-next-line no-await-in-loop -- a revert is rare: one read at a time.
     const fromCommits = await Promise.all(
-      commits.map((sha) => ghParsed(["api", `repos/${repo}/commits/${sha}/pulls`], pullsOf)),
+      commits.map((sha) => ghHeld(["api", `repos/${repo}/commits/${sha}/pulls`], pullsOf, [])),
     );
 
     for (const pr of [...prs, ...fromCommits.flat()]) {
@@ -915,7 +966,7 @@ async function revertedIn(repo: string, owner: string | null): Promise<readonly 
       done.add(pr);
 
       // oxlint-disable-next-line no-await-in-loop -- a revert is rare: one pull request read at a time.
-      if (!(await ghParsed(["api", `repos/${repo}/issues/${pr}`], wasLow))) continue;
+      if (!(await ghHeld(["api", `repos/${repo}/issues/${pr}`], wasLow, false))) continue;
 
       // oxlint-disable-next-line no-await-in-loop -- as above.
       const [lifted, files] = await Promise.all([
@@ -978,15 +1029,21 @@ export function gitTree(root: string): Tree {
 
       for (const path of paths) {
         const end = out.indexOf(10, at);
-        const header = out.subarray(at, end).toString().split(" ");
+
+        if (end === -1) throw new Error(`git cat-file printed no header for ${path}`);
+
+        const header = out.subarray(at, end).toString();
 
         at = end + 1;
 
-        if (header[1] === "missing" || header.length < 3) continue;
+        if (header.endsWith(" missing")) continue;
 
-        const size = Number(header[2]);
+        const [, type, sizeText] = header.split(" ");
+        const size = Number(sizeText);
 
-        if (header[1] === "blob") texts.set(path, out.subarray(at, at + size).toString());
+        if (!Number.isInteger(size)) throw new Error(`git cat-file printed ${header} for ${path}`);
+
+        if (type === "blob") texts.set(path, out.subarray(at, at + size).toString());
 
         at += size + 1;
       }
