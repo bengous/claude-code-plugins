@@ -206,7 +206,11 @@ line says otherwise.
   process set within a second. Measured on Linux, with two `claude -p` sessions of a probe module, one reading
   every second, the other writing once. `$.store.set` and `$.store.delete`
   take `<store file>.lock` and rewrite the whole file; `get` and `keys` read
-  it afresh on every call (read in the engine's bundle).
+  it afresh on every call (read in the engine's bundle). A `set` or `delete`
+  given `{ ifVersion }` is decided under that lock, across sessions:
+  `ifVersion: 0` lands only while the key is unset, so one session alone
+  claims it, and `get(key, { isVersioned: true })` reads the version to hand
+  back. Read in `claude-code.d.ts` (`StoreCondition`), not measured.
 
 - Saving a file under `--plugin-dir` prints `<plugin>: reloaded (N hooks: …)`
   and raises `session.start` again for that plugin alone, so a mode kept in
