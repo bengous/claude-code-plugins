@@ -85,14 +85,19 @@ function newer(a: ApiCheckRun, b: ApiCheckRun): boolean {
  * attempt of its newest workflow run, which GitHub's merge gate holds, whatever a re-run of an older run says.
  */
 export function stateOf(name: string, runs: readonly ApiCheckRun[]): string {
-  const newest = runs
+  const newest = newestOf(name, runs);
+
+  return newest === null ? "none" : `${newest.status}/${newest.conclusion ?? ""}`;
+}
+
+/** The check run of GitHub Actions named `name` that GitHub's merge gate holds, `null` when there is none. */
+export function newestOf(name: string, runs: readonly ApiCheckRun[]): ApiCheckRun | null {
+  return runs
     .filter((run) => run.name === name && run.app?.slug === ACTIONS_APP)
     .reduce<ApiCheckRun | null>(
       (last, run) => (last === null || newer(run, last) ? run : last),
       null,
     );
-
-  return newest === null ? "none" : `${newest.status}/${newest.conclusion ?? ""}`;
 }
 
 /**
