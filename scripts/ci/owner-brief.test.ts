@@ -1,0 +1,467 @@
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+
+import { parse } from "yaml";
+
+import {
+  type ApiAnnotation,
+  type ApiClosedPull,
+  type ApiIssue,
+  type ApiOpenPull,
+  type Args,
+  brief,
+  diagramOf,
+  due,
+  itemsOf,
+  MAX_BODY,
+  mergedSince,
+  parseArgs,
+  reasonOf,
+  render,
+  titleOf,
+  unreadyOf,
+  waitsOnLabel,
+} from "./owner-brief.ts";
+import type { ApiCheckRun, Gh } from "./owner-mention.ts";
+
+const HEAD = "abc1230000000000000000000000000000000000";
+
+const OTHER = "def4560000000000000000000000000000000000";
+
+const MERGE = "9876540000000000000000000000000000000000";
+
+const DIAGRAM = "flowchart LR\n  A[before] --> B[after]";
+
+const BODY = `## Change\n\n\`\`\`mermaid\n${DIAGRAM}\n\`\`\`\n\nMore.`;
+
+function open(
+  number: number,
+  labels: readonly string[],
+  fields: Partial<ApiOpenPull> = {},
+): ApiOpenPull {
+  return {
+    number,
+    title: `Pull ${number}`,
+    html_url: `https://github.com/o/r/pull/${number}`,
+    draft: false,
+    body: BODY,
+    head: { sha: HEAD },
+    labels: labels.map((name) => ({ name, color: "ededed" })),
+    ...fields,
+  };
+}
+
+function closed(
+  number: number,
+  merged_at: string | null,
+  labels: readonly string[] = [],
+): ApiClosedPull {
+  return {
+    number,
+    title: `Merged ${number}`,
+    html_url: `https://github.com/o/r/pull/${number}`,
+    updated_at: merged_at ?? "2026-12-03T05:00:00Z",
+    merged_at,
+    merge_commit_sha: MERGE,
+    labels: labels.map((name) => ({ name })),
+  };
+}
+
+function issue(
+  number: number,
+  labels: readonly string[] = [],
+  fields: Partial<ApiIssue> = {},
+): ApiIssue {
+  return {
+    number,
+    title: `Issue ${number}`,
+    html_url: `https://github.com/o/r/issues/${number}`,
+    state: "open",
+    created_at: "2026-12-01T08:00:00Z",
+    labels: labels.map((name) => ({ name })),
+    user: { login: "bengous" },
+    ...fields,
+  };
+}
+
+let nextId = 100;
+
+function run(
+  name: string,
+  conclusion: string | null,
+  fields: Partial<ApiCheckRun> = {},
+): ApiCheckRun {
+  nextId += 1;
+
+  return {
+    id: nextId,
+    name,
+    status: conclusion === null ? "in_progress" : "completed",
+    conclusion,
+    app: { slug: "github-actions" },
+    ...fields,
+  };
+}
+
+const green = (): ApiCheckRun[] => [
+  run("test", "success"),
+  run("review", "success"),
+  run("owner-gate", "failure", { id: 999 }),
+];
+
+describe("waitsOnLabel", () => {
+  test("a ready tier:human pull request, green, its gate ended, waits on the label", () => {
+    expect(waitsOnLabel(open(7, ["tier:human"]), green())).toBe(true);
+  });
+
+  test.each<[string, ApiOpenPull, () => ApiCheckRun[]]>([
+    ["a draft", open(7, ["tier:human"], { draft: true }), green],
+    ["a tier:low one", open(7, ["tier:low"]), green],
+    ["one approved", open(7, ["tier:human", "human-approved"]), green],
+    ["one the factory stopped", open(7, ["tier:human", "needs-human"]), green],
+    [
+      "a red test",
+      open(7, ["tier:human"]),
+      () => [run("test", "failure"), run("review", "success"), run("owner-gate", "failure")],
+    ],
+    [
+      "a review still running",
+      open(7, ["tier:human"]),
+      () => [run("test", "success"), run("review", null), run("owner-gate", "failure")],
+    ],
+    [
+      "a gate that has not ended",
+      open(7, ["tier:human"]),
+      () => [run("test", "success"), run("review", "success"), run("owner-gate", null)],
+    ],
+  ])("%s is left out", (_, pull, runs) => {
+    expect(waitsOnLabel(pull, runs())).toBe(false);
+  });
+});
+
+describe("reasonOf and diagramOf", () => {
+  test("the reason is the gate's Tier human notice, none without it", () => {
+    const annotations: ApiAnnotation[] = [
+      { title: null, message: "Tier human: bengous adds the human-approved label" },
+      { title: "Tier human", message: "touches .github/" },
+    ];
+
+    expect(reasonOf(annotations)).toBe("touches .github/");
+    expect(reasonOf([annotations[0]!])).toBeNull();
+  });
+
+  test("the first Mermaid block of the body, none when the body has none", () => {
+    expect(diagramOf(BODY)).toBe(DIAGRAM);
+    expect(diagramOf(BODY.replaceAll("\n", "\r\n"))).toBe(DIAGRAM);
+    expect(diagramOf("```ts\nconst a = 1;\n```")).toBeNull();
+    expect(diagramOf(null)).toBeNull();
+  });
+});
+
+describe("mergedSince and unreadyOf", () => {
+  const since = new Date("2026-12-02T18:00:00Z");
+
+  test("lists the merges after the previous brief the owner did not approve", () => {
+    const pulls = [
+      closed(1, "2026-12-03T07:00:00Z"),
+      closed(2, "2026-12-03T07:00:00Z", ["tier:human", "human-approved"]),
+      closed(3, null),
+      closed(4, "2026-12-02T17:59:00Z"),
+    ];
+
+    expect(mergedSince(pulls, since).map((pull) => pull.number)).toEqual([1]);
+  });
+
+  test("lists the owner's open issues no ready or in-progress label moves, pull requests aside", () => {
+    const issues = [
+      issue(10),
+      issue(11, ["ready"]),
+      issue(12, ["in-progress"]),
+      issue(13, ["blocked"]),
+      issue(14, [], { pull_request: {} }),
+      issue(15, [], { state: "closed" }),
+    ];
+
+    expect(unreadyOf(issues).map((item) => item.number)).toEqual([10, 13]);
+  });
+});
+
+describe("due", () => {
+  const hours = [9, 19];
+  const zone = "Europe/Paris";
+
+  test("at one of the owner's hours, in his zone, with no brief since that hour began", () => {
+    // 08:07 UTC is 09:07 in Paris in December.
+    expect(due(new Date("2026-12-03T08:07:00Z"), hours, zone, null)).toBe(true);
+    expect(
+      due(new Date("2026-12-03T08:07:00Z"), hours, zone, new Date("2026-12-02T18:07:00Z")),
+    ).toBe(true);
+  });
+
+  test("not at another hour, and not twice in the same hour", () => {
+    expect(due(new Date("2026-12-03T09:07:00Z"), hours, zone, null)).toBe(false);
+    expect(
+      due(new Date("2026-12-03T08:40:00Z"), hours, zone, new Date("2026-12-03T08:07:00Z")),
+    ).toBe(false);
+  });
+
+  test("the title names the owner's date and hour", () => {
+    expect(titleOf(new Date("2026-12-03T18:07:00Z"), zone)).toBe("Brief 2026-12-03 19:00");
+  });
+});
+
+describe("render and itemsOf", () => {
+  const since = new Date("2026-12-02T18:07:00Z");
+
+  const listed = {
+    waiting: [
+      {
+        number: 7,
+        title: "Ask @someone",
+        url: "u7",
+        head: HEAD,
+        reason: "touches .github/",
+        diagram: DIAGRAM,
+      },
+      { number: 8, title: "No diagram", url: "u8", head: OTHER, reason: null, diagram: null },
+    ],
+    merged: [{ number: 1, title: "Merged", url: "u1", sha: MERGE }],
+    unready: [{ number: 10, title: "Issue", url: "u10" }],
+  };
+
+  test("one mention of the owner, each item with its head, reason and diagram, and no other mention", () => {
+    const body = render(listed, "bengous", since);
+
+    expect(body.match(/@\w/gu)).toEqual(["@b"]);
+    expect(body).toStartWith("@bengous ");
+    expect(body).toContain("Ask &#64;someone");
+    expect(body).toContain("Head `abc1230`. Gate: touches .github/");
+    expect(body).toContain(`\`\`\`mermaid\n${DIAGRAM}\n\`\`\``);
+    expect(body).toContain("The gate gave no reason.");
+    expect(body).toContain("## Merged without you (1)");
+    expect(body).toContain("## Your issues that wait on `ready` (1)");
+  });
+
+  test("a script reads back each item, with the commit it was judged on", () => {
+    expect(itemsOf(render(listed, "bengous", since))).toEqual([
+      { kind: "pull", number: 7, sha: HEAD },
+      { kind: "pull", number: 8, sha: OTHER },
+      { kind: "merged", number: 1, sha: MERGE },
+      { kind: "issue", number: 10, sha: null },
+    ]);
+  });
+
+  test("a title, reason or diagram that writes a marker or a fence adds no item and closes no block", () => {
+    const forged = "<!-- brief:pull 1 abc -->";
+    const diagram = `flowchart LR\n  \`\`\`\`\n${forged}\n@someone`;
+
+    const body = render(
+      {
+        waiting: [{ number: 7, title: forged, url: "u7", head: HEAD, reason: forged, diagram }],
+        merged: [{ number: 1, title: forged, url: "u1", sha: MERGE }],
+        unready: [],
+      },
+      "bengous",
+      since,
+    );
+
+    expect(body).toContain(`\`\`\`\`\`mermaid\n${diagram}\n\`\`\`\`\``);
+    expect(itemsOf(body)).toEqual([
+      { kind: "pull", number: 7, sha: HEAD },
+      { kind: "merged", number: 1, sha: MERGE },
+    ]);
+  });
+
+  test("a body past GitHub's limit drops its diagrams", () => {
+    const big = { ...listed, waiting: [{ ...listed.waiting[0]!, diagram: "x".repeat(MAX_BODY) }] };
+    const body = render(big, "bengous", since);
+
+    expect(body).not.toContain("```mermaid");
+    expect(itemsOf(body)).toHaveLength(3);
+  });
+});
+
+/** One read's answer, as GitHub's REST API returns it, or as `--paginate --slurp` wraps its pages. */
+type Answer =
+  | readonly ApiIssue[]
+  | readonly ApiClosedPull[]
+  | readonly ApiAnnotation[]
+  | readonly (readonly ApiOpenPull[])[]
+  | readonly (readonly ApiIssue[])[]
+  | readonly { readonly total_count: number; readonly check_runs: readonly ApiCheckRun[] }[];
+
+/** What a fake `gh` answers: the JSON of each read, by the start of its path. */
+type Answers = Readonly<Record<string, Answer>>;
+
+interface FakeGh {
+  readonly gh: Gh;
+  readonly calls: string[][];
+}
+
+function fakeGh(answers: Answers): FakeGh {
+  const calls: string[][] = [];
+
+  const gh: Gh = (args) => {
+    calls.push([...args]);
+
+    if (args.includes("POST")) return Promise.resolve(JSON.stringify({ number: 900 }));
+
+    if (args.includes("PATCH")) return Promise.resolve("");
+
+    const path = args.at(-1) ?? "";
+    const answer = Object.entries(answers).find(([prefix]) => path.startsWith(prefix));
+
+    return Promise.resolve(JSON.stringify(answer?.[1] ?? []));
+  };
+
+  return { gh, calls };
+}
+
+const ARGS: Args = {
+  repo: "o/r",
+  owner: "bengous",
+  base: "dev",
+  hours: [9, 19],
+  tz: "Europe/Paris",
+};
+
+const AT_NINE = new Date("2026-12-03T08:07:00Z");
+
+const previousBrief = issue(500, ["brief"], {
+  created_at: "2026-12-02T18:07:00Z",
+  user: { login: "github-actions[bot]" },
+});
+
+describe("brief", () => {
+  test("posts one brief from GitHub's JSON, closes the previous one, and reads the gate's reason", async () => {
+    const { gh, calls } = fakeGh({
+      "repos/o/r/issues?state=all&labels=brief": [
+        issue(501, ["brief"], { created_at: "2026-12-03T07:00:00Z" }),
+        previousBrief,
+      ],
+      "repos/o/r/pulls?state=open&base=dev": [
+        [open(7, ["tier:human"]), open(8, ["tier:low"]), open(9, ["tier:human"], { draft: true })],
+      ],
+      [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: green() }],
+      "repos/o/r/check-runs/999/annotations": [
+        { title: "Tier human", message: "touches .github/" },
+      ],
+      "repos/o/r/pulls?state=closed&base=dev": [
+        closed(1, "2026-12-03T07:00:00Z"),
+        closed(2, "2026-12-02T10:00:00Z"),
+      ],
+      "repos/o/r/issues?state=open&creator=bengous": [[issue(10), issue(11, ["ready"])]],
+    });
+
+    expect(await brief(gh, ARGS, AT_NINE)).toBe("posted #900: 1 waiting, 1 merged, 1 issues");
+
+    const post = calls.find((call) => call.includes("POST"));
+    const body = post?.find((arg) => arg.startsWith("body=")) ?? "";
+
+    expect(post).toContain("repos/o/r/issues");
+    expect(post).toContain("title=Brief 2026-12-03 09:00");
+    expect(post).toContain("labels[]=brief");
+    expect(itemsOf(body)).toEqual([
+      { kind: "pull", number: 7, sha: HEAD },
+      { kind: "merged", number: 1, sha: MERGE },
+      { kind: "issue", number: 10, sha: null },
+    ]);
+    expect(body).toContain("Gate: touches .github/");
+    expect(body).toContain("since 2026-12-02T18:07:00.000Z");
+    expect(calls.find((call) => call.includes("PATCH"))).toEqual([
+      "api",
+      "-X",
+      "PATCH",
+      "repos/o/r/issues/500",
+      "--silent",
+      "-f",
+      "state=closed",
+    ]);
+  });
+
+  test("a brief with nothing to list is not posted", async () => {
+    const { gh, calls } = fakeGh({ "repos/o/r/issues?state=all&labels=brief": [previousBrief] });
+
+    expect(await brief(gh, ARGS, AT_NINE)).toBe(
+      "nothing to list since 2026-12-02T18:07:00.000Z: no brief",
+    );
+    expect(calls.filter((call) => call.includes("POST") || call.includes("PATCH"))).toEqual([]);
+  });
+
+  test("outside the owner's hours, nothing is read past the previous brief", async () => {
+    const { gh, calls } = fakeGh({});
+
+    expect(await brief(gh, ARGS, new Date("2026-12-03T10:07:00Z"))).toStartWith("not due:");
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe("parseArgs", () => {
+  test("reads the repository, the owner, the base, the hours and the zone, and refuses anything else", () => {
+    const args = [
+      "--repo",
+      "o/r",
+      "--owner",
+      "bengous",
+      "--base",
+      "dev",
+      "--hours",
+      "9,19",
+      "--tz",
+    ];
+
+    expect(parseArgs([...args, "Europe/Paris"])).toEqual(ARGS);
+    expect(parseArgs([...args, "Mars/Olympus"])).toBeNull();
+    expect(parseArgs([...args.slice(0, 7), "9,24", "--tz", "UTC"])).toBeNull();
+    expect(parseArgs([...args.slice(0, 7), "nine", "--tz", "UTC"])).toBeNull();
+    expect(parseArgs([...args, "UTC", "extra"])).toBeNull();
+  });
+});
+
+interface Workflow {
+  readonly on: { readonly schedule?: readonly { readonly cron: string }[] };
+  readonly concurrency?: { readonly group: string };
+  readonly jobs: Readonly<
+    Record<
+      string,
+      {
+        readonly if?: string;
+        readonly env?: Readonly<Record<string, string>>;
+        readonly permissions?: Readonly<Record<string, string>>;
+        readonly steps?: readonly {
+          readonly uses?: string;
+          readonly run?: string;
+          readonly with?: Readonly<Record<string, string>>;
+        }[];
+      }
+    >
+  >;
+}
+
+describe("owner-brief.yml", () => {
+  test("runs the script from dev every hour, unless OWNER_BRIEF is off", async () => {
+    const workflow: Workflow = parse(
+      await Bun.file(join(import.meta.dir, "../../.github/workflows/owner-brief.yml")).text(),
+    );
+
+    expect(workflow.on.schedule).toEqual([{ cron: "7 * * * *" }]);
+    expect(workflow.concurrency?.group).toBe("owner-brief");
+
+    const job = workflow.jobs["brief"];
+
+    expect(job?.if).toBe("vars.OWNER_BRIEF != 'off'");
+    expect(job?.permissions).toMatchObject({ issues: "write", checks: "read" });
+    expect(job?.env?.["HOURS"]).toBe("${{ vars.OWNER_BRIEF_HOURS || '9,19' }}");
+    expect(job?.env?.["ZONE"]).toBe("${{ vars.OWNER_BRIEF_TZ || 'Europe/Paris' }}");
+
+    const steps = job?.steps ?? [];
+
+    expect(steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with).toMatchObject({
+      ref: "dev",
+      "sparse-checkout": "scripts/ci/owner-brief.ts\nscripts/ci/owner-mention.ts\n",
+    });
+    expect(steps.at(-1)?.run).toBe(
+      'bun ./scripts/ci/owner-brief.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --hours "$HOURS" --tz "$ZONE"',
+    );
+  });
+});

@@ -17,6 +17,9 @@
  * `<!-- factory:owner-merge <head> -->` for a merge, so the label's mention does not stand for the merge's:
  * a check that runs again on the same head finds it and posts none. It comes from `github-actions[bot]`, which
  * notifies the owner; one under his own login, as the Worker and his sessions write, would not.
+ *
+ * With `--brief on`, the owner's brief (`owner-brief.ts`) lists each pull request that waits on his label, and this
+ * posts no mention for it; the mention of a merge nothing armed stays. `--brief off`, the default, mentions both.
  */
 
 import { $ } from "bun";
@@ -87,6 +90,7 @@ export function decide(
   runs: readonly ApiCheckRun[],
   comments: readonly ApiComment[],
   owner: string,
+  brief = false,
 ): Decision {
   if (pull.draft) return { kind: "skip", why: "a draft" };
 
@@ -110,6 +114,8 @@ export function decide(
     if (!green || !gate.startsWith("completed/")) {
       return { kind: "skip", why: `${checks}: not waiting on the label alone` };
     }
+
+    if (brief) return { kind: "skip", why: "waits on the label alone: the owner's brief lists it" };
 
     waits = "waits on your `human-approved` label alone";
     wait = "label";
@@ -147,7 +153,7 @@ export function decide(
 }
 
 /** Every page of a listing, as `gh api --paginate --slurp` gives them: one JSON array of the pages. */
-async function pagesOf<Page>(gh: Gh, path: string): Promise<Page[]> {
+export async function pagesOf<Page>(gh: Gh, path: string): Promise<Page[]> {
   // SAFETY: `--slurp` wraps the pages of `path` in one array, and each page has the shape GitHub's REST API
   // documents for that endpoint, which the caller names as `Page`.
   return JSON.parse(await gh(["api", "--paginate", "--slurp", path])) as Page[];
@@ -159,6 +165,7 @@ export async function mention(
   repo: string,
   owner: string,
   base: string,
+  brief = false,
 ): Promise<string[]> {
   const pulls = (
     await pagesOf<ApiPull[]>(gh, `repos/${repo}/pulls?state=open&base=${base}&per_page=100`)
@@ -178,7 +185,7 @@ export async function mention(
       await pagesOf<ApiComment[]>(gh, `repos/${repo}/issues/${pull.number}/comments?per_page=100`)
     ).flat();
 
-    const decision = decide(pull, runs, comments, owner);
+    const decision = decide(pull, runs, comments, owner, brief);
 
     if (decision.kind === "mention") {
       await gh([
@@ -204,16 +211,21 @@ export interface Args {
   readonly repo: string;
   readonly owner: string;
   readonly base: string;
+  readonly brief: boolean;
 }
 
 export function parseArgs(args: readonly string[]): Args | null {
-  const [f1, repo, f2, owner, f3, base, ...extra] = args;
+  const [f1, repo, f2, owner, f3, base, f4, brief, ...extra] = args;
 
   if (f1 !== "--repo" || f2 !== "--owner" || f3 !== "--base" || extra.length > 0) return null;
 
   if (repo === undefined || owner === undefined || base === undefined) return null;
 
-  return { repo, owner, base };
+  if (f4 === undefined) return { repo, owner, base, brief: false };
+
+  if (f4 !== "--brief" || (brief !== "on" && brief !== "off")) return null;
+
+  return { repo, owner, base, brief: brief === "on" };
 }
 
 function ghCli(args: readonly string[]): Promise<string> {
@@ -225,12 +237,12 @@ if (import.meta.main) {
 
   if (parsed === null) {
     console.error(
-      "usage: bun ./scripts/ci/owner-mention.ts --repo <owner/name> --owner <login> --base <branch>",
+      "usage: bun ./scripts/ci/owner-mention.ts --repo <owner/name> --owner <login> --base <branch> [--brief on|off]",
     );
     process.exit(2);
   }
 
-  for (const line of await mention(ghCli, parsed.repo, parsed.owner, parsed.base)) {
+  for (const line of await mention(ghCli, parsed.repo, parsed.owner, parsed.base, parsed.brief)) {
     console.log(`owner-mention: ${line}`);
   }
 }

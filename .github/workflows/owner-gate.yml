@@ -275,7 +275,12 @@ jobs:
             echo "Tier low: $REASON"
             exit 0
           fi
-          echo "Tier human: ${REASON:-no tier was computed, after a failed step or for a pull request from a fork}"
+          # A notice, so the reason reaches the check run's annotations, which owner-brief.ts reads for the owner's brief.
+          reason=${REASON:-no tier was computed, after a failed step or for a pull request from a fork}
+          reason=${reason//'%'/'%25'}
+          reason=${reason//$'\r'/'%0D'}
+          reason=${reason//$'\n'/'%0A'}
+          echo "::notice title=Tier human::$reason"
           # An agent acts with the owner's account but through the Claude GitHub App; only a label added without an app counts.
           last=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" \
             --jq '.[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "human-approved") | "\(.event) \(.performed_via_github_app == null) \(.actor.login)"' | tail -n1)

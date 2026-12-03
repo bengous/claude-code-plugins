@@ -26,6 +26,8 @@ jobs:
       REPO: ${{ github.repository }}
       BRANCH: dev
       OWNER: bengous
+      # The repository variable OWNER_BRIEF set to off turns the owner's brief off: the label's mention comes back.
+      BRIEF: ${{ vars.OWNER_BRIEF == 'off' && 'off' || 'on' }}
     steps:
       # The script alone, from dev: no code of a pull request is checked out, and no file of the root configures bun.
       - uses: actions/checkout@v7.0.1
@@ -35,4 +37,4 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@v2.2.0
       - name: Mention the owner on each pull request that waits on him alone
-        run: bun ./scripts/ci/owner-mention.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH"
+        run: bun ./scripts/ci/owner-mention.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --brief "$BRIEF"
