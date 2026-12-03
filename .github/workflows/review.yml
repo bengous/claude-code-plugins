@@ -19,7 +19,7 @@ jobs:
   # stopped it and the owner has not restarted it: he restarts it with a comment of his own since the stop, after
   # which a ready runs a round with a fresh count.
   turn:
-    if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false && github.event.pull_request.base.ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'needs-human')
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == 'dev'
     runs-on: ubuntu-latest
     # GitHub refuses this token a flip between draft and ready without contents: write. The job runs only the
     # script below: no checkout, no code of the pull request, no model.
@@ -28,6 +28,7 @@ jobs:
       pull-requests: write
       issues: write
     outputs:
+      draft: ${{ steps.turn.outputs.draft }}
       go: ${{ steps.turn.outputs.go }}
       why: ${{ steps.turn.outputs.why }}
       restarted: ${{ steps.turn.outputs.restarted }}
@@ -42,6 +43,17 @@ jobs:
         id: turn
         run: |
           set -euo pipefail
+          # The event can reach this run minutes late, when GitHub delays its webhooks, and describe the pull
+          # request as it was when it was sent: a draft since marked ready, labels since changed. Its run then
+          # cancels the round the ready started. So the draft state and the stop label are read as they are now.
+          live=$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.draft) \(any(.labels[]; .name == "needs-human"))"')
+          read -r draft held <<<"$live"
+          echo "draft=$draft" >> "$GITHUB_OUTPUT"
+          # A draft is held by the verdict job, and a pull request the factory stopped too: no round, no flip.
+          if [ "$draft" = true ] || [ "$held" = true ]; then
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # A stop is the recap of the round that stopped the pull request, a review of this workflow that carries
           # the marker. GitHub records no app behind a ready: the worker's, made under the owner's login through
           # the Claude app, reads as his. It records one behind a comment, so the owner restarts a stopped pull
@@ -249,7 +261,7 @@ jobs:
           echo "::error::A pull request from a fork is not reviewed: the review runs on pull requests from this repository only."
           exit 1
       - name: Hold a draft, which no round reads
-        if: github.event.pull_request.draft == true
+        if: needs.turn.outputs.draft == 'true'
         run: |
           echo "::error::A draft is not reviewed. Mark it ready: the review then reads it."
           exit 1
