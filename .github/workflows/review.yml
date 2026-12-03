@@ -232,6 +232,10 @@ jobs:
     # head's verdict from the moment the draft is marked ready until its review ends.
     if: ${{ !cancelled() && github.event_name == 'pull_request_target' }}
     runs-on: ubuntu-latest
+    # The App's key, which only a run on dev reaches: a workflow a pull request adds runs on its merge ref.
+    environment:
+      name: factory
+      deployment: false
     # The recap of the round, the flip back to draft and the label of a stop need write access, which no model
     # gets: this job runs none. GitHub refuses the flip without contents: write.
     permissions:
@@ -254,6 +258,30 @@ jobs:
       RESTARTED: ${{ needs.turn.outputs.restarted }}
       WHO: ${{ needs.read.outputs.who }}
     steps:
+      # The signer alone, from dev: the pull request's code is never checked out.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: dev
+          sparse-checkout: |
+            scripts/ci/signed-check.ts
+            scripts/ci/arm-auto-merge.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@v2.2.0
+        continue-on-error: true
+      # The ruleset of dev requires `review (signed)` from the factory's App: a workflow of the pull request can
+      # delete this run and report a `review` of its own, never write as the App. Opened first, so the verdict it
+      # signs is the whole job's; an App that cannot sign leaves it missing, which holds the merge.
+      - name: Open the signed review
+        id: signed
+        continue-on-error: true
+        env:
+          APP_ID: ${{ secrets.AGENTS_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
+        run: |
+          set -euo pipefail
+          out=$(bun ./scripts/ci/signed-check.ts open --repo "$REPO" --check review --head "$HEAD")
+          echo "$out"
+          echo "id=$(tail -n1 <<<"$out")" >> "$GITHUB_OUTPUT"
       # A fork's pull request gets no run of the job that holds the owner's token, so no round reads it.
       - name: Hold a pull request from a fork
         if: github.event.pull_request.head.repo.full_name != github.repository
@@ -469,3 +497,11 @@ jobs:
             echo "::error::The review found $findings issue(s). Fix them, answer every thread, then mark it ready: the next review judges it."
           fi
           exit 1
+      - name: Close the signed review
+        if: always() && steps.signed.outputs.id != ''
+        env:
+          APP_ID: ${{ secrets.AGENTS_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
+          ID: ${{ steps.signed.outputs.id }}
+          STATUS: ${{ job.status }}
+        run: bun ./scripts/ci/signed-check.ts close --repo "$REPO" --id "$ID" --conclusion "$STATUS"

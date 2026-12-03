@@ -85,7 +85,7 @@ export interface Env {
 }
 
 /** The body of GitHub's answer, or an error that carries its status and body. */
-async function call(fetch: Fetch, url: string, init: RequestInit): Promise<string> {
+export async function call(fetch: Fetch, url: string, init: RequestInit): Promise<string> {
   const response = await fetch(url, {
     ...init,
     headers: {
@@ -148,6 +148,36 @@ export async function arm(fetch: Fetch, env: Env, repo: string, pull: number): P
 
   if (decision.kind === "skip") return `#${pull}: left as it is, ${decision.why}`;
 
+  return withAppToken(fetch, env, repo, async (app) => {
+    const refusal = await mutate(fetch, env.graphql, app, ENABLE_AUTO_MERGE, current.node_id);
+
+    if (refusal === null) return `#${pull}: auto-merge armed by the App`;
+
+    // GitHub arms no pull request whose required checks are already green: it merges it now, as auto-merge would.
+    if (!refusal.includes(CLEAN_STATUS))
+      throw new Error(`GitHub refused to arm #${pull}: ${refusal}`);
+
+    const merge = await mutate(fetch, env.graphql, app, MERGE, current.node_id);
+
+    if (merge !== null) throw new Error(`GitHub refused to merge #${pull}: ${merge}`);
+
+    return `#${pull}: already green, merged by the App`;
+  });
+}
+
+/** The headers of a request made as the factory's App. */
+export type AppHeaders = Readonly<{ authorization: string }>;
+
+/**
+ * Runs `use` with an installation token of the factory's App, minted from `APP_ID` and `APP_PRIVATE_KEY` and scoped to
+ * the repository, then revokes it. What the App does starts workflows, which the workflow's own `GITHUB_TOKEN` does not.
+ */
+export async function withAppToken<T>(
+  fetch: Fetch,
+  env: Env,
+  repo: string,
+  use: (app: AppHeaders) => Promise<T>,
+): Promise<T> {
   if (env.appId === "" || env.appPrivateKey === "") {
     throw new Error(
       "the secrets AGENTS_APP_ID and AGENTS_APP_KEY are not set: the owner creates the App and sets them",
@@ -177,19 +207,7 @@ export async function arm(fetch: Fetch, env: Env, repo: string, pull: number): P
   const app = { authorization: `Bearer ${token}` };
 
   try {
-    const refusal = await mutate(fetch, env.graphql, app, ENABLE_AUTO_MERGE, current.node_id);
-
-    if (refusal === null) return `#${pull}: auto-merge armed by the App`;
-
-    // GitHub arms no pull request whose required checks are already green: it merges it now, as auto-merge would.
-    if (!refusal.includes(CLEAN_STATUS))
-      throw new Error(`GitHub refused to arm #${pull}: ${refusal}`);
-
-    const merge = await mutate(fetch, env.graphql, app, MERGE, current.node_id);
-
-    if (merge !== null) throw new Error(`GitHub refused to merge #${pull}: ${merge}`);
-
-    return `#${pull}: already green, merged by the App`;
+    return await use(app);
   } finally {
     // A token left unrevoked expires within the hour: a failed revoke must not hide what the mutation did.
     try {
@@ -198,6 +216,18 @@ export async function arm(fetch: Fetch, env: Env, repo: string, pull: number): P
       console.log(`::warning::${error instanceof Error ? error.message : String(error)}`);
     }
   }
+}
+
+/** The `Env` of a workflow's step: GitHub's URLs, `GH_TOKEN`, and the App's `APP_ID` and `APP_PRIVATE_KEY`. */
+export function appEnv(): Env {
+  return {
+    api: process.env["GITHUB_API_URL"] ?? "https://api.github.com",
+    graphql: process.env["GITHUB_GRAPHQL_URL"] ?? "https://api.github.com/graphql",
+    githubToken: process.env["GH_TOKEN"] ?? "",
+    appId: process.env["APP_ID"] ?? "",
+    appPrivateKey: process.env["APP_PRIVATE_KEY"] ?? "",
+    nowSeconds: Math.floor(Date.now() / 1000),
+  };
 }
 
 export interface Args {
@@ -225,17 +255,8 @@ if (import.meta.main) {
     process.exit(2);
   }
 
-  const env: Env = {
-    api: process.env["GITHUB_API_URL"] ?? "https://api.github.com",
-    graphql: process.env["GITHUB_GRAPHQL_URL"] ?? "https://api.github.com/graphql",
-    githubToken: process.env["GH_TOKEN"] ?? "",
-    appId: process.env["APP_ID"] ?? "",
-    appPrivateKey: process.env["APP_PRIVATE_KEY"] ?? "",
-    nowSeconds: Math.floor(Date.now() / 1000),
-  };
-
   try {
-    console.log(`arm-auto-merge: ${await arm(fetch, env, parsed.repo, parsed.pull)}`);
+    console.log(`arm-auto-merge: ${await arm(fetch, appEnv(), parsed.repo, parsed.pull)}`);
   } catch (error) {
     console.log(`::error::${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);

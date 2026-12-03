@@ -143,9 +143,9 @@ test("the classifier runs on the owner's pull request or Renovate's, and on noth
   }
 });
 
-test("the last step of the gate makes human a pull request the owner did not open", async () => {
+test("the last step of the gate, before the App signs it, makes human a pull request the owner did not open", async () => {
   const steps = (await gate()).steps ?? [];
-  const last = steps.at(-1);
+  const last = steps.at(-2);
   const script = lines(last?.run);
   const open = script.indexOf('case "$BY" in');
   const close = script.indexOf("esac", open);
@@ -157,6 +157,7 @@ test("the last step of the gate makes human a pull request the owner did not ope
     .filter((arm) => arm !== "");
 
   expect(last?.name).toStartWith("Hold a human change");
+  expect(steps.at(-1)?.name).toBe("Close the signed owner-gate");
   expect(last?.env?.["BY"]).toBe("${{ steps.start.outputs.by }}");
   expect(open).toBeGreaterThan(-1);
   expect(close).toBeLessThan(script.indexOf('if [ "$TIER" = low ]; then'));
