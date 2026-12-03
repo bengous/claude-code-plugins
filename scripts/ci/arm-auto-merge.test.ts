@@ -1,18 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { createVerify, generateKeyPairSync } from "node:crypto";
+import { createVerify } from "node:crypto";
 import { join } from "node:path";
 
 import { parse } from "yaml";
 
-import {
-  type ApiPull,
-  appJwt,
-  arm,
-  decide,
-  type Env,
-  type Fetch,
-  parseArgs,
-} from "./arm-auto-merge.ts";
+import { type ApiPull, appJwt, arm, decide, parseArgs } from "./arm-auto-merge.ts";
+import { APP_ROUTES, ENV, github, PEM, publicKey, type Routes } from "./fake-github.ts";
 
 const REPO = "o/r";
 
@@ -69,10 +62,6 @@ describe("parseArgs", () => {
   });
 });
 
-const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-
-const PEM = privateKey.export({ type: "pkcs1", format: "pem" }).toString();
-
 test("appJwt signs, with the App's key, a token GitHub accepts for ten minutes back-dated one", () => {
   const [header, payload, signature] = appJwt("42", PEM, 1_000_000).split(".");
 
@@ -92,57 +81,6 @@ test("appJwt signs, with the App's key, a token GitHub accepts for ten minutes b
   ).toBe(true);
 });
 
-const ENV: Env = {
-  api: "https://api.test",
-  graphql: "https://api.test/graphql",
-  githubToken: "actions-token",
-  appId: "42",
-  appPrivateKey: PEM,
-  nowSeconds: 1_000_000,
-};
-
-interface Call {
-  readonly method: string;
-  readonly url: string;
-  readonly auth: string;
-  readonly body: unknown;
-}
-
-/** GitHub's answers, keyed by `METHOD url`. */
-type Routes = Readonly<Record<string, (body: string) => Response>>;
-
-interface FakeGithub {
-  readonly fetch: Fetch;
-  readonly calls: Call[];
-}
-
-/** A GitHub that records each call and answers from `routes`. */
-function github(routes: Routes): FakeGithub {
-  const calls: Call[] = [];
-
-  const fetch: Fetch = (url, init) => {
-    const method = init.method ?? "GET";
-    const headers = new Headers(init.headers);
-
-    calls.push({
-      method,
-      url,
-      auth: headers.get("authorization") ?? "",
-      body: init.body === undefined ? undefined : JSON.parse(String(init.body)),
-    });
-
-    const answer = routes[`${method} ${url}`];
-
-    return Promise.resolve(
-      answer === undefined
-        ? new Response("not found", { status: 404 })
-        : answer(String(init.body ?? "")),
-    );
-  };
-
-  return { fetch, calls };
-}
-
 function graphqlAnswer(errors: readonly string[]): Response {
   return Response.json(
     errors.length === 0
@@ -158,13 +96,10 @@ function answers(
   mergeErrors: readonly string[] = [],
 ) {
   return {
+    ...APP_ROUTES,
     "GET https://api.test/repos/o/r/pulls/7": () => Response.json(current),
-    "GET https://api.test/repos/o/r/installation": () => Response.json({ id: 99 }),
-    "POST https://api.test/app/installations/99/access_tokens": () =>
-      Response.json({ token: "app-token" }, { status: 201 }),
     "POST https://api.test/graphql": (body) =>
       graphqlAnswer(body.includes("enablePullRequestAutoMerge") ? armErrors : mergeErrors),
-    "DELETE https://api.test/installation/token": () => new Response(null, { status: 204 }),
   } satisfies Routes;
 }
 
