@@ -89,14 +89,17 @@ jobs:
             echo "::error::This pull request's base is not dev: the factory judges pull requests against dev only."
             exit 1
           fi
-      # The tier rules alone, from dev: the pull request's code is never checked out, and no file of
-      # the repository's root configures the bun that runs tier.ts.
+      # The tier rules and the reader of the owner's approval on his brief alone, from dev: the pull request's code
+      # is never checked out, and no file of the repository's root configures the bun that runs tier.ts.
       # tier.ts reads the rest of the base branch through git, for the files a sensitive file imports.
       - uses: actions/checkout@v7.0.1
         with:
           sparse-checkout: |
             .github/factory
             .github/CODEOWNERS
+            scripts/ci/owner-decision.ts
+            scripts/ci/owner-brief.ts
+            scripts/ci/owner-mention.ts
           sparse-checkout-cone-mode: false
       # A step that fails from here to the verdict leaves no tier, which the last step reads as human.
       - uses: oven-sh/setup-bun@v2.2.0
@@ -288,5 +291,9 @@ jobs:
             echo "Approved by $OWNER."
             exit 0
           fi
-          echo "::error::Tier human: $OWNER adds the human-approved label, which holds for this commit alone."
+          # Or his comment on his brief approved this head: dispatch.yml marked it, and the script reads the comment again.
+          if bun ./scripts/ci/owner-decision.ts gate --repo "$REPO" --owner "$OWNER" --pr "$PR" --head "$HEAD"; then
+            exit 0
+          fi
+          echo "::error::Tier human: $OWNER adds the human-approved label, or comments ok on his brief, which holds for this commit alone."
           exit 1

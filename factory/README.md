@@ -21,7 +21,7 @@ sequenceDiagram
   alt low
     G->>G: auto-merge lands it once every check is green
   else human, or a sensitive path
-    O->>G: human-approved, for this commit only
+    O->>G: human-approved, or ok on his brief, for this commit only
     G->>G: auto-merge lands it
   end
 ```
@@ -47,6 +47,8 @@ A `tier:human` pull request whose `test` and `review` are green waits on the own
 
 The owner's brief takes that mention's place: `owner-brief.yml` runs twice an hour, since GitHub may delay or drop a scheduled run, and, at the hours of the repository variable `OWNER_BRIEF_HOURS` (default `9,19`) in the time zone of `OWNER_BRIEF_TZ` (default `Europe/Paris`), opens one issue labelled `brief` from `github-actions[bot]` that mentions the owner once and closes the previous brief. It lists each ready pull request against `dev` that waits on his `human-approved` alone, as above, with its head commit, the reason the owner gate gave in its `Tier human` notice, and the diagrams of its body: the `**Before**` and `**After**` ones the `pr` skill writes, or else its first; each pull request merged into `dev` since the previous brief without his `human-approved`, a Renovate `major` he merged himself aside; and each open issue of his that no `ready` or `in-progress` label moves yet. Each item ends with `<!-- brief:pull|merged|issue <number> [<sha>] -->`, which `itemsOf` of `scripts/ci/owner-brief.ts` reads back. A brief with nothing to list is not posted. While the brief is on, `owner-mention.yml` passes `--brief on` and mentions the owner only on a pull request that waits on his merge; a `needs-human` label reaches him as before. The repository variable `OWNER_BRIEF` set to `off` turns the brief off and brings the per-PR mention back. This repository runs it first, like `owner-mention.yml`.
 
+The owner decides a whole brief with one comment on it. Its first word is one of `ok`, `oui` or `yes`, which the brief prints beside each item; each `#<number>` it names leaves that item waiting. `dispatch.yml`, on each comment on a brief, runs `scripts/ci/owner-decision.ts` from the default branch, which acts only on a comment the owner posted without an app, on a brief `github-actions[bot]` opened: the same words posted through the Claude GitHub App, as an agent writes with his account, do nothing. The brief's body can be edited, so an item counts only when GitHub, read at the comment's time, shows it as the brief would have listed it. A pull request listed at a head it still has, that waits on his `human-approved` alone and whose `test`, `review` and `owner-gate` had ended before the brief was posted, gets an `approved on the brief` check run on that head, from GitHub Actions, naming the comment, and its owner gate runs again: `owner-gate.yml` reads the comment once more and passes, and auto-merge lands it once green. The approval holds for that commit alone: a push leaves it on a commit that is no longer the head. An issue of his listed, opened before the brief, that waits on his `ready` alone is labelled `ready`, and `dispatch.yml` fires the routine on it. A pull request or an issue missing from the brief is never touched. The brief's body then ends with what the comment decided: approved, refused, or no longer waiting. The `human-approved` label keeps working beside it.
+
 The merge closes the issue through its pull request's `Closes #N`, which wakes no session: `unclaim.yml`, on the issue's close, removes `in-progress`.
 
 GitHub offers the merge queue in a public repository of an organization, and in a private one under GitHub Enterprise Cloud. Both workflows above are installed with or without it.
@@ -70,7 +72,7 @@ Each repository has its own environment on claude.ai, which keeps its own copy o
 
 | Label | On | Set by | Meaning |
 |-------|----|--------|---------|
-| `ready` | issue | the owner, without an app; `trunk-red.yml` and `renovate-red.yml` on their own issues; `trunk-red.yml` on an issue blocked by the trunk | Start a Worker on it |
+| `ready` | issue | the owner, without an app; `dispatch.yml` from his comment on his brief; `trunk-red.yml` and `renovate-red.yml` on their own issues; `trunk-red.yml` on an issue blocked by the trunk | Start a Worker on it |
 | `in-progress` | issue | the Worker; removed by `unclaim.yml` when the issue closes | Claimed |
 | `blocked` | issue | the Worker; removed by `trunk-red.yml` beside `blocked-by-trunk` | Something outside the issue stops it |
 | `blocked-by-trunk` | issue | the Worker; removed by `trunk-red.yml` | The block is the red default branch: the next green run restarts the issue |

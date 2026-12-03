@@ -18,7 +18,8 @@
  *   own merge of a Renovate `major`;
  * - each open issue he wrote that no `ready` or `in-progress` label moves yet.
  *
- * A brief with nothing to list is not posted. A posted brief mentions him once and closes the previous one. Each
+ * A brief with nothing to list is not posted. A posted brief mentions him once, says how his comment decides it
+ * (`owner-decision.ts`), and closes the previous one. Each
  * item ends with a marker, `<!-- brief:<kind> <number> [<sha>] -->`, which `itemsOf` reads back. Nothing of a pull
  * request's code runs: everything is read through GitHub's REST API, and the titles are quoted so none mentions.
  */
@@ -36,6 +37,12 @@ import {
 } from "./owner-mention.ts";
 
 export const LABEL = "brief";
+
+/**
+ * The first words of an owner's comment on a brief that accept it (`owner-decision.ts`): the brief prints them, so he
+ * need not guess them in a language not his own.
+ */
+export const ACCEPT: readonly string[] = ["ok", "oui", "yes"];
 
 /** GitHub refuses an issue body past 65536 characters: past this, the brief drops its diagrams. */
 export const MAX_BODY = 60_000;
@@ -297,6 +304,13 @@ export function render(listed: Brief, owner: string, since: Date, diagrams = tru
     `@${owner} what waits on you, and what merged without you since ${since.toISOString()}.`,
   ];
 
+  if (listed.waiting.length > 0 || listed.unready.length > 0) {
+    lines.push(
+      "",
+      `Comment ${ACCEPT.map((word) => `\`${word}\``).join(", ")} on this brief: it approves each pull request below at the head it shows and starts each issue below. Name an item to leave it waiting: \`${ACCEPT[0]} #123\`.`,
+    );
+  }
+
   if (listed.waiting.length > 0) {
     lines.push("", `## Waits on your \`human-approved\` (${listed.waiting.length})`);
 
@@ -306,6 +320,8 @@ export function render(listed: Brief, owner: string, since: Date, diagrams = tru
         `### [#${pull.number}](${pull.url}) ${quote(pull.title)}`,
         "",
         `Head \`${short(pull.head)}\`. ${pull.reason === null ? "The gate gave no reason." : `Gate: ${quote(pull.reason)}`}`,
+        "",
+        `\`${ACCEPT[0]}\` approves it at \`${short(pull.head)}\`; \`#${pull.number}\` in your comment leaves it waiting.`,
       );
 
       for (const diagram of diagrams ? pull.diagrams : []) {
@@ -335,7 +351,7 @@ export function render(listed: Brief, owner: string, since: Date, diagrams = tru
 
     for (const issue of listed.unready) {
       lines.push(
-        `- [#${issue.number}](${issue.url}) ${quote(issue.title)} <!-- brief:issue ${issue.number} -->`,
+        `- [#${issue.number}](${issue.url}) ${quote(issue.title)}: \`${ACCEPT[0]}\` starts it, \`#${issue.number}\` leaves it. <!-- brief:issue ${issue.number} -->`,
       );
     }
   }
