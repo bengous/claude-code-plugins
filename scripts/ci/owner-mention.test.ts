@@ -203,6 +203,14 @@ describe("decide", () => {
     expect(decide(pr, runs(), [], "bengous").kind).toBe("skip");
   });
 
+  test("with the brief on, the label's wait is the brief's, and the merge's mention stays", () => {
+    expect(decide(pull(7, ["tier:human"]), green(), [], "bengous", true)).toEqual({
+      kind: "skip",
+      why: "waits on the label alone: the owner's brief lists it",
+    });
+    expect(decide(pull(7, ["tier:low"]), allGreen(), [], "bengous", true).kind).toBe("mention");
+  });
+
   test("the newest run of each check speaks, by id, whatever the order GitHub lists them in", () => {
     const older = run("review", "failure");
     const newer = run("review", "success");
@@ -294,7 +302,18 @@ describe("parseArgs", () => {
       repo: "o/r",
       owner: "bengous",
       base: "dev",
+      brief: false,
     });
+    expect(
+      parseArgs(["--repo", "o/r", "--owner", "bengous", "--base", "dev", "--brief", "on"]),
+    ).toMatchObject({ brief: true });
+    expect(
+      parseArgs(["--repo", "o/r", "--owner", "bengous", "--base", "dev", "--brief", "off"]),
+    ).toMatchObject({ brief: false });
+    expect(parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief"])).toBeNull();
+    expect(
+      parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "yes"]),
+    ).toBeNull();
     expect(parseArgs(["--repo", "o/r"])).toBeNull();
     expect(parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "extra"])).toBeNull();
   });
@@ -313,7 +332,11 @@ interface Workflow {
   readonly jobs: Readonly<
     Record<
       string,
-      { readonly permissions?: Readonly<Record<string, string>>; readonly steps?: readonly Step[] }
+      {
+        readonly env?: Readonly<Record<string, string>>;
+        readonly permissions?: Readonly<Record<string, string>>;
+        readonly steps?: readonly Step[];
+      }
     >
   >;
 }
@@ -354,7 +377,11 @@ describe("owner-mention.yml", () => {
       "sparse-checkout": "scripts/ci/owner-mention.ts",
     });
     expect(steps.at(-1)?.run).toBe(
-      'bun ./scripts/ci/owner-mention.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH"',
+      'bun ./scripts/ci/owner-mention.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --brief "$BRIEF"',
+    );
+    // The one setting: OWNER_BRIEF set to off brings the label's mention back.
+    expect(workflow.jobs["mention"]?.env?.["BRIEF"]).toBe(
+      "${{ vars.OWNER_BRIEF == 'off' && 'off' || 'on' }}",
     );
   });
 });
