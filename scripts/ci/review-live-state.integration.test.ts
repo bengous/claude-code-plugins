@@ -12,17 +12,33 @@ interface Step {
   readonly run?: string;
 }
 
+interface Job {
+  readonly if?: string;
+  readonly needs?: string | readonly string[];
+  readonly steps?: readonly Step[];
+}
+
 interface Workflow {
-  readonly jobs: Readonly<Record<string, { readonly steps?: readonly Step[] }>>;
+  readonly jobs: Readonly<Record<string, Job>>;
 }
 
 /**
  * Where each review workflow reads the pull request as it is now: this repository's turn job, and the job the
- * template other repositories get runs for it.
+ * template other repositories get runs for it. `gate` is what the job that runs the model requires of it.
  */
 const WORKFLOWS = [
-  { file: ".github/workflows/review.yml", job: "turn", step: "turn" },
-  { file: "factory/templates/repo/.github/workflows/review.yml", job: "live", step: "pr" },
+  {
+    file: ".github/workflows/review.yml",
+    job: "turn",
+    step: "turn",
+    gate: "needs.turn.outputs.go == 'true'",
+  },
+  {
+    file: "factory/templates/repo/.github/workflows/review.yml",
+    job: "live",
+    step: "pr",
+    gate: "needs.live.outputs.draft == 'false'",
+  },
 ] as const;
 
 /** The workflow parsed; a template's placeholders, such as `{{OWNER}}`, read as `__OWNER__`. */
@@ -94,7 +110,7 @@ function outputsOf(
   );
 }
 
-describe.each(WORKFLOWS)("$file", ({ file, job, step }) => {
+describe.each(WORKFLOWS)("$file", ({ file, job, step, gate }) => {
   test("never reads the draft state from the event, which can arrive late and stale", async () => {
     expect(await Bun.file(join(import.meta.dir, "../..", file)).text()).not.toContain(
       "github.event.pull_request.draft",
@@ -107,7 +123,8 @@ describe.each(WORKFLOWS)("$file", ({ file, job, step }) => {
     const outputs = outputsOf(script, { draft: false, labels: [] });
 
     expect(outputs["draft"]).toBe("false");
-    expect(outputs["go"]).not.toBe("false");
+    expect([workflow.jobs["read"]?.needs].flat()).toContain(job);
+    expect(workflow.jobs["read"]?.if).toContain(gate);
   });
 
   test("a pull request that is a draft now is held as one, whatever its event said", async () => {
@@ -118,6 +135,14 @@ describe.each(WORKFLOWS)("$file", ({ file, job, step }) => {
     expect(outputsOf(script, { draft: true, labels: [] })["draft"]).toBe("true");
     expect(hold?.if).toBe(`needs.${job}.outputs.draft == 'true'`);
   });
+});
+
+test("this repository's turn job lets the round run on a pull request ready now, and holds one that is a draft now", async () => {
+  const workflow = await workflowOf(".github/workflows/review.yml");
+  const script = workflow.jobs["turn"]?.steps?.find((s) => s.id === "turn")?.run ?? "";
+
+  expect(outputsOf(script, { draft: false, labels: [] })["go"]).toBe("true");
+  expect(outputsOf(script, { draft: true, labels: [] })).toEqual({ draft: "true", go: "false" });
 });
 
 test("this repository's review runs no round on a pull request the factory stopped now, whatever its event said", async () => {
