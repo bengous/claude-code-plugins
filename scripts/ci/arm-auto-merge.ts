@@ -218,6 +218,18 @@ export async function withAppToken<T>(
   }
 }
 
+/** The `Env` of a workflow's step: GitHub's URLs, `GH_TOKEN`, and the App's `APP_ID` and `APP_PRIVATE_KEY`. */
+export function appEnv(): Env {
+  return {
+    api: process.env["GITHUB_API_URL"] ?? "https://api.github.com",
+    graphql: process.env["GITHUB_GRAPHQL_URL"] ?? "https://api.github.com/graphql",
+    githubToken: process.env["GH_TOKEN"] ?? "",
+    appId: process.env["APP_ID"] ?? "",
+    appPrivateKey: process.env["APP_PRIVATE_KEY"] ?? "",
+    nowSeconds: Math.floor(Date.now() / 1000),
+  };
+}
+
 export interface Args {
   readonly repo: string;
   readonly pull: number;
@@ -243,17 +255,8 @@ if (import.meta.main) {
     process.exit(2);
   }
 
-  const env: Env = {
-    api: process.env["GITHUB_API_URL"] ?? "https://api.github.com",
-    graphql: process.env["GITHUB_GRAPHQL_URL"] ?? "https://api.github.com/graphql",
-    githubToken: process.env["GH_TOKEN"] ?? "",
-    appId: process.env["APP_ID"] ?? "",
-    appPrivateKey: process.env["APP_PRIVATE_KEY"] ?? "",
-    nowSeconds: Math.floor(Date.now() / 1000),
-  };
-
   try {
-    console.log(`arm-auto-merge: ${await arm(fetch, env, parsed.repo, parsed.pull)}`);
+    console.log(`arm-auto-merge: ${await arm(fetch, appEnv(), parsed.repo, parsed.pull)}`);
   } catch (error) {
     console.log(`::error::${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);

@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { parse } from "yaml";
 
+import { APP_ROUTES, ENV, github, type Routes } from "./fake-github.ts";
 import { type ApiIssue, itemsOf, render } from "./owner-brief.ts";
 import {
   type ApiApprovalRun,
@@ -17,6 +18,8 @@ import {
   judgeIssue,
   judgePull,
   parseArgs,
+  RESTART_LABEL,
+  restartAsApp,
   type Verdict,
 } from "./owner-decision.ts";
 import { APPROVAL, type ApiCheckRunPage, type Gh, waitsOnLabel } from "./owner-mention.ts";
@@ -360,6 +363,68 @@ describe("decide", () => {
 
     expect(calls.some((call) => call.includes("repos/o/r/pulls/12"))).toBe(false);
     expect(writes(calls).filter((call) => call.includes("repos/o/r/check-runs"))).toHaveLength(2);
+  });
+});
+
+const LABELS = "https://api.test/repos/o/r/issues/7/labels";
+
+const routes = (fields: Routes): Routes => ({ ...APP_ROUTES, ...fields });
+
+const labelled = (): Response => Response.json([{ name: RESTART_LABEL }]);
+
+describe("restartAsApp", () => {
+  test("takes the label off, then puts it back as the App, so GitHub reports a labeled event, and revokes the token", async () => {
+    const { fetch, calls } = github(
+      routes({
+        [`DELETE ${LABELS}/${RESTART_LABEL}`]: () => new Response(null, { status: 200 }),
+        [`POST ${LABELS}`]: labelled,
+      }),
+    );
+
+    await restartAsApp(fetch, ENV, "o/r")(7);
+
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+      "GET https://api.test/repos/o/r/installation",
+      "POST https://api.test/app/installations/99/access_tokens",
+      `DELETE ${LABELS}/${RESTART_LABEL}`,
+      `POST ${LABELS}`,
+      "DELETE https://api.test/installation/token",
+    ]);
+    expect(calls.slice(2).map((call) => call.auth)).toEqual([
+      "Bearer app-token",
+      "Bearer app-token",
+      "Bearer app-token",
+    ]);
+    expect(calls[3]?.body).toEqual({ labels: [RESTART_LABEL] });
+  });
+
+  test("a label not on yet, which GitHub answers 404 to take off, still goes on", async () => {
+    const { fetch, calls } = github(routes({ [`POST ${LABELS}`]: labelled }));
+
+    await restartAsApp(fetch, ENV, "o/r")(7);
+
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toContain(`POST ${LABELS}`);
+  });
+
+  test("a label GitHub refuses throws, and decide writes it in the brief's decision", async () => {
+    const { fetch, calls } = github(
+      routes({ [`POST ${LABELS}`]: () => new Response("forbidden", { status: 403 }) }),
+    );
+
+    await expect(restartAsApp(fetch, ENV, "o/r")(7)).rejects.toThrow(`POST ${LABELS}: HTTP 403`);
+
+    const { gh, calls: written } = fakeGh(decideGithub(comment("ok #8")));
+
+    await decide(gh, restartAsApp(fetch, ENV, "o/r"), "o/r", "bengous", 4242);
+
+    expect(calls.at(-1)?.url).toBe("https://api.test/installation/token");
+    expect(
+      writes(written)
+        .find((call) => call.includes("PATCH"))
+        ?.find((arg) => arg.startsWith("body=")),
+    ).toContain(
+      `its owner gate did not start again, so it stays red and comes back in the next brief: POST ${LABELS}: HTTP 403`,
+    );
   });
 });
 

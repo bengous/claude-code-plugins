@@ -26,7 +26,7 @@
 
 import { $ } from "bun";
 
-import { call, type Env, withAppToken } from "./arm-auto-merge.ts";
+import { appEnv, call, type Env, type Fetch, withAppToken } from "./arm-auto-merge.ts";
 import { ACCEPT, type ApiIssue, type Item, itemsOf, LABEL, unreadyOf } from "./owner-brief.ts";
 import {
   ACTIONS_APP,
@@ -430,16 +430,7 @@ export function parseArgs(args: readonly string[]): Args | null {
 export const RESTART_LABEL = "brief-approved";
 
 /** `Restart` as the factory's App: it takes the label off if it is on, then puts it on, which GitHub reports as `labeled`. */
-function restartAsApp(repo: string): Restart {
-  const env: Env = {
-    api: process.env["GITHUB_API_URL"] ?? "https://api.github.com",
-    graphql: process.env["GITHUB_GRAPHQL_URL"] ?? "https://api.github.com/graphql",
-    githubToken: process.env["GH_TOKEN"] ?? "",
-    appId: process.env["APP_ID"] ?? "",
-    appPrivateKey: process.env["APP_PRIVATE_KEY"] ?? "",
-    nowSeconds: Math.floor(Date.now() / 1000),
-  };
-
+export function restartAsApp(fetch: Fetch, env: Env, repo: string): Restart {
   return (pr) =>
     withAppToken(fetch, env, repo, async (app) => {
       const labels = `${env.api}/repos/${repo}/issues/${pr}/labels`;
@@ -476,7 +467,7 @@ if (import.meta.main) {
   if (parsed.command === "decide") {
     const outcome = await decide(
       ghCli,
-      restartAsApp(parsed.repo),
+      restartAsApp(fetch, appEnv(), parsed.repo),
       parsed.repo,
       parsed.owner,
       parsed.comment,
