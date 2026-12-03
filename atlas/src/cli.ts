@@ -488,14 +488,12 @@ if (import.meta.main) {
   try {
     process.exitCode = await run(command, args);
   } catch (error: unknown) {
-    if (
-      !(
-        error instanceof CliError ||
-        error instanceof DraftError ||
-        error instanceof ReplyError ||
-        error instanceof InventoryError
-      )
-    ) {
+    if (!(
+      error instanceof CliError ||
+      error instanceof DraftError ||
+      error instanceof ReplyError ||
+      error instanceof InventoryError
+    )) {
       throw error;
     }
 
