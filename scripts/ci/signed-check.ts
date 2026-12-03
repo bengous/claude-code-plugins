@@ -5,7 +5,7 @@
  * alone. A check run written by GitHub Actions can be stood in for by any workflow a pull request adds: its job can
  * delete the run of the real gate, whose check run goes with it, and report a green one of the same name. A pull
  * request's workflow holds no key of the App, so it can neither write nor delete a check run the App wrote.
- * `owner-gate.yml` and `review.yml` run it from `dev`, in the job whose verdict it signs:
+ * `owner-gate.yml` runs it from `dev`, in the job whose verdict it signs:
  *
  *   bun ./scripts/ci/signed-check.ts open --repo <owner/name> --check <gate> --head <sha>
  *   bun ./scripts/ci/signed-check.ts close --repo <owner/name> --id <check run id> --conclusion <job status>

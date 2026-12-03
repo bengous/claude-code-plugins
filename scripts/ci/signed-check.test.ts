@@ -127,24 +127,20 @@ async function workflowOf(file: string): Promise<Workflow> {
 /** The environment that holds the App's key, which only a run on dev can read. */
 const ENVIRONMENT = { name: "factory", deployment: false };
 
-describe.each([
-  ["owner-gate.yml", "owner-gate"],
-  ["review.yml", "review"],
-])("%s", (file, gate) => {
-  test(`the ${gate} job opens its signed check first and closes it with the job's status`, async () => {
-    const job = (await workflowOf(file)).jobs[gate];
-    const steps = job?.steps ?? [];
-    const opened = steps.findIndex((step) => step.run?.includes("signed-check.ts open") === true);
-    const closed = steps.findIndex((step) => step.run?.includes("signed-check.ts close") === true);
+test("the owner-gate job opens its signed check first and closes it with the job's status", async () => {
+  const gate = "owner-gate";
+  const job = (await workflowOf("owner-gate.yml")).jobs[gate];
+  const steps = job?.steps ?? [];
+  const opened = steps.findIndex((step) => step.run?.includes("signed-check.ts open") === true);
+  const closed = steps.findIndex((step) => step.run?.includes("signed-check.ts close") === true);
 
-    expect(job?.environment).toEqual(ENVIRONMENT);
-    expect(steps[opened]?.run).toContain(`--check ${gate} `);
-    // Nothing before the open can fail the job: a verdict signed must be the verdict of the whole job.
-    expect(steps.slice(0, opened).every((step) => step.run === undefined)).toBe(true);
-    expect(closed).toBe(steps.length - 1);
-    expect(steps[closed]?.if).toContain("always()");
-    expect(steps[closed]?.run).toContain("--conclusion");
-  });
+  expect(job?.environment).toEqual(ENVIRONMENT);
+  expect(steps[opened]?.run).toContain(`--check ${gate} `);
+  // Nothing before the open can fail the job: a verdict signed must be the verdict of the whole job.
+  expect(steps.slice(0, opened).every((step) => step.run === undefined)).toBe(true);
+  expect(closed).toBe(steps.length - 1);
+  expect(steps[closed]?.if).toContain("always()");
+  expect(steps[closed]?.run).toContain("--conclusion");
 });
 
 test("every job that reads the App's key runs in the environment only dev reaches", async () => {
@@ -164,9 +160,5 @@ test("every job that reads the App's key runs in the environment only dev reache
     }
   }
 
-  expect(readers.toSorted()).toEqual([
-    "auto-merge.yml:arm",
-    "owner-gate.yml:owner-gate",
-    "review.yml:review",
-  ]);
+  expect(readers.toSorted()).toEqual(["auto-merge.yml:arm", "owner-gate.yml:owner-gate"]);
 });
