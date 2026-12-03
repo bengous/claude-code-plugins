@@ -46,6 +46,8 @@ function run(
     status: conclusion === null ? "in_progress" : "completed",
     conclusion,
     app: { slug: "github-actions" },
+    // Each run its own workflow run, as a push or a ready starts one; a re-run passes the suite it re-runs.
+    check_suite: { id: nextId },
     ...fields,
   };
 }
@@ -77,6 +79,20 @@ describe("decide", () => {
     expect(decision.body).toStartWith("@bengous ");
     expect(decision.body).toContain("waits on your `human-approved` label alone");
     expect(decision.body).toContain(markerOf(HEAD));
+  });
+
+  test("a red review whose newest run is re-run green gets the mention", () => {
+    const red = run("review", "failure");
+
+    const runs = [
+      run("test", "success"),
+      run("review", "success"),
+      red,
+      run("review", "success", { check_suite: red.check_suite }),
+      run("owner-gate", "failure"),
+    ];
+
+    expect(decide(pull(7, ["tier:human"]), runs, [], "bengous").kind).toBe("mention");
   });
 
   test("a comment of github-actions[bot] with this head's marker: no second mention", () => {
@@ -124,6 +140,21 @@ describe("decide", () => {
     ],
     ["a newer red review behind an older green one", () => [...green(), run("review", "failure")]],
     ["a newer test run that started again", () => [...green(), run("test", null)]],
+    [
+      "a green re-run of an older review run, while the newer run stays red (PR 663)",
+      () => {
+        const older = run("review", "cancelled");
+        const newer = run("review", "failure");
+
+        return [
+          run("test", "success"),
+          older,
+          newer,
+          run("review", "success", { check_suite: older.check_suite }),
+          run("owner-gate", "failure"),
+        ];
+      },
+    ],
     [
       "a green review reported by another app alone",
       () => [

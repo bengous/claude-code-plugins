@@ -9,8 +9,9 @@
  *
  * It reads every open pull request against the base, a Worker's like a session's, as GitHub's REST API returns
  * them, and decides here, never in a `--jq` filter. A ready one labelled `tier:human`, without `human-approved` or
- * `needs-human`, whose newest `test` and `review` runs of GitHub Actions on its head are green and whose
- * `owner-gate` has ended on that head, gets one comment. So does a ready `tier:low` one, without `needs-human`,
+ * `needs-human`, whose `test` and `review` of GitHub Actions on its head are green and whose `owner-gate` has
+ * ended on that head, gets one comment. Each check is judged as GitHub's merge gate judges it: by its newest
+ * workflow run, so a re-run of an older run that turns green does not hide a newer run that is red. So does a ready `tier:low` one, without `needs-human`,
  * whose `test`, `review` and `owner-gate` are green and whose auto-merge is not armed, such as a major update
  * Renovate leaves for the owner, and a `tier:human` one he labelled `human-approved` in that state: nothing else
  * would merge it, and nothing else would tell him. The comment carries `<!-- factory:owner-waits <head> -->`, or
@@ -46,6 +47,8 @@ export interface ApiCheckRun {
   readonly status: string;
   readonly conclusion: string | null;
   readonly app: { readonly slug: string } | null;
+  /** The check suite of the workflow run that reported it: a re-run adds a check run to the same suite. */
+  readonly check_suite: { readonly id: number };
 }
 
 /** A page of `GET /repos/{repo}/commits/{sha}/check-runs`. */
@@ -72,12 +75,20 @@ export function markerOf(head: string, wait: Wait = "label"): string {
   return `<!-- factory:${wait === "label" ? "owner-waits" : "owner-merge"} ${head} -->`;
 }
 
-/** `status/conclusion` of the newest run of GitHub Actions named `name`, `none` when there is none. */
+/** Whether `a` is newer than `b` for GitHub's merge gate: the newer workflow run's suite, then its latest attempt. */
+function newer(a: ApiCheckRun, b: ApiCheckRun): boolean {
+  return a.check_suite.id === b.check_suite.id ? a.id > b.id : a.check_suite.id > b.check_suite.id;
+}
+
+/**
+ * `status/conclusion` of the check of GitHub Actions named `name`, `none` when there is none: the latest
+ * attempt of its newest workflow run, which GitHub's merge gate holds, whatever a re-run of an older run says.
+ */
 export function stateOf(name: string, runs: readonly ApiCheckRun[]): string {
   const newest = runs
     .filter((run) => run.name === name && run.app?.slug === ACTIONS_APP)
     .reduce<ApiCheckRun | null>(
-      (last, run) => (last === null || run.id > last.id ? run : last),
+      (last, run) => (last === null || newer(run, last) ? run : last),
       null,
     );
 

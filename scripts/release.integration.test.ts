@@ -1920,6 +1920,11 @@ function check(
   return { name, url: `https://ci.example/${name}`, verdict, startedAt };
 }
 
+/** The URL of a job of the workflow run `id` of GitHub Actions, as `statusCheckRollup` gives it. */
+function actionsRun(id: number): string {
+  return `https://github.com/o/r/actions/runs/${id}/job/1`;
+}
+
 describe("the wait for the release pull request", () => {
   const pushed = "b".repeat(40);
 
@@ -1957,6 +1962,23 @@ describe("the wait for the release pull request", () => {
         checks: [check("review", "green", EARLIER), check("review", "red", LATER)],
       }),
     ).toEqual({ kind: "red", checks: [check("review", "red", LATER)] });
+  });
+
+  test("judges a check by its newest workflow run, as GitHub's merge gate, not by a later re-run of an older one", () => {
+    const newerRed = { ...check("review", "red", EARLIER), url: actionsRun(20) };
+
+    expect(
+      decided({
+        ...open,
+        checks: [newerRed, { ...check("review", "green", LATER), url: actionsRun(10) }],
+      }),
+    ).toEqual({ kind: "red", checks: [newerRed] });
+    expect(
+      decided({
+        ...open,
+        checks: [newerRed, { ...check("review", "green", LATER), url: actionsRun(20) }],
+      }),
+    ).toEqual({ kind: "wait" });
   });
 
   test("waits on a red check whose re-run is queued, not started yet", () => {
