@@ -84,6 +84,29 @@ export function stateOf(name: string, runs: readonly ApiCheckRun[]): string {
   return newest === null ? "none" : `${newest.status}/${newest.conclusion ?? ""}`;
 }
 
+/**
+ * Whether the pull request, at its head, waits on the owner's `human-approved` label alone: ready, `tier:human`
+ * without `human-approved` or `needs-human`, `test` and `review` green, and its owner gate ended on that head.
+ * `decide` and the owner's brief share it, so a pull request the brief leaves out keeps its mention.
+ */
+export function waitsOnLabel(
+  pull: Pick<ApiPull, "draft" | "labels">,
+  runs: readonly ApiCheckRun[],
+): boolean {
+  const labels = pull.labels.map((label) => label.name);
+
+  return (
+    !pull.draft &&
+    labels.includes("tier:human") &&
+    !labels.includes("human-approved") &&
+    !labels.includes("needs-human") &&
+    stateOf("test", runs) === "completed/success" &&
+    stateOf("review", runs) === "completed/success" &&
+    // Until the owner gate has ended on the head, its tier label may still be an earlier head's.
+    stateOf("owner-gate", runs).startsWith("completed/")
+  );
+}
+
 /** Whether the pull request at its head waits on the owner alone, for his label or his merge, and the comment that says so. */
 export function decide(
   pull: ApiPull,
@@ -111,7 +134,7 @@ export function decide(
   let wait: Wait;
 
   if (labels.includes("tier:human") && !labels.includes("human-approved")) {
-    if (!green || !gate.startsWith("completed/")) {
+    if (!waitsOnLabel(pull, runs)) {
       return { kind: "skip", why: `${checks}: not waiting on the label alone` };
     }
 

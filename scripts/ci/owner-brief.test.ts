@@ -10,7 +10,7 @@ import {
   type ApiOpenPull,
   type Args,
   brief,
-  diagramOf,
+  diagramsOf,
   due,
   itemsOf,
   MAX_BODY,
@@ -20,9 +20,8 @@ import {
   render,
   titleOf,
   unreadyOf,
-  waitsOnLabel,
 } from "./owner-brief.ts";
-import type { ApiCheckRun, Gh } from "./owner-mention.ts";
+import { type ApiCheckRun, type Gh, waitsOnLabel } from "./owner-mention.ts";
 
 const HEAD = "abc1230000000000000000000000000000000000";
 
@@ -139,7 +138,7 @@ describe("waitsOnLabel", () => {
   });
 });
 
-describe("reasonOf and diagramOf", () => {
+describe("reasonOf and diagramsOf", () => {
   test("the reason is the gate's Tier human notice, none without it", () => {
     const annotations: ApiAnnotation[] = [
       { title: null, message: "Tier human: bengous adds the human-approved label" },
@@ -150,21 +149,42 @@ describe("reasonOf and diagramOf", () => {
     expect(reasonOf([annotations[0]!])).toBeNull();
   });
 
-  test("the first Mermaid block of the body, none when the body has none", () => {
-    expect(diagramOf(BODY)).toBe(DIAGRAM);
-    expect(diagramOf(BODY.replaceAll("\n", "\r\n"))).toBe(DIAGRAM);
-    expect(diagramOf("```ts\nconst a = 1;\n```")).toBeNull();
-    expect(diagramOf(null)).toBeNull();
+  test("an unlabelled body gives its first Mermaid block, none when the body has none", () => {
+    const one = [{ label: null, text: DIAGRAM }];
+
+    expect(diagramsOf(`${BODY}\n\n\`\`\`mermaid\nflowchart TB\n\`\`\``)).toEqual(one);
+    expect(diagramsOf(BODY.replaceAll("\n", "\r\n"))).toEqual(one);
+    expect(diagramsOf("```ts\nconst a = 1;\n```")).toEqual([]);
+    expect(diagramsOf(null)).toEqual([]);
+  });
+
+  test("a body in the pr skill's shape gives its Before diagram, then its After one", async () => {
+    const body = await Bun.file(
+      join(import.meta.dir, "../../github-flow/skills/pr/references/bodies/flow.md"),
+    ).text();
+
+    const diagrams = diagramsOf(body);
+
+    expect(diagrams.map((diagram) => diagram.label)).toEqual(["Before", "After"]);
+    expect(diagrams[0]?.text).toContain("ready --> round: factory starts a review");
+    expect(diagrams[1]?.text).toContain("ready --> handback: a thread unanswered");
+  });
+
+  test("a Before with no After gives the Before alone", () => {
+    expect(diagramsOf(`**Before**\n\n${BODY.slice(BODY.indexOf("```"))}`)).toEqual([
+      { label: "Before", text: DIAGRAM },
+    ]);
   });
 });
 
 describe("mergedSince and unreadyOf", () => {
   const since = new Date("2026-12-02T18:00:00Z");
 
-  test("lists the merges after the previous brief the owner did not approve", () => {
+  test("lists the merges after the previous brief the owner neither approved nor merged", () => {
     const pulls = [
       closed(1, "2026-12-03T07:00:00Z"),
       closed(2, "2026-12-03T07:00:00Z", ["tier:human", "human-approved"]),
+      closed(5, "2026-12-03T07:00:00Z", ["tier:low", "major"]),
       closed(3, null),
       closed(4, "2026-12-02T17:59:00Z"),
     ];
@@ -221,9 +241,12 @@ describe("render and itemsOf", () => {
         url: "u7",
         head: HEAD,
         reason: "touches .github/",
-        diagram: DIAGRAM,
+        diagrams: [
+          { label: "Before" as const, text: DIAGRAM },
+          { label: "After" as const, text: "flowchart LR\n  B --> C" },
+        ],
       },
-      { number: 8, title: "No diagram", url: "u8", head: OTHER, reason: null, diagram: null },
+      { number: 8, title: "No diagram", url: "u8", head: OTHER, reason: null, diagrams: [] },
     ],
     merged: [{ number: 1, title: "Merged", url: "u1", sha: MERGE }],
     unready: [{ number: 10, title: "Issue", url: "u10" }],
@@ -236,7 +259,9 @@ describe("render and itemsOf", () => {
     expect(body).toStartWith("@bengous ");
     expect(body).toContain("Ask &#64;someone");
     expect(body).toContain("Head `abc1230`. Gate: touches .github/");
-    expect(body).toContain(`\`\`\`mermaid\n${DIAGRAM}\n\`\`\``);
+    expect(body).toContain(
+      `**Before**\n\n\`\`\`mermaid\n${DIAGRAM}\n\`\`\`\n\n**After**\n\n\`\`\`mermaid\nflowchart LR\n  B --> C\n\`\`\``,
+    );
     expect(body).toContain("The gate gave no reason.");
     expect(body).toContain("## Merged without you (1)");
     expect(body).toContain("## Your issues that wait on `ready` (1)");
@@ -257,7 +282,16 @@ describe("render and itemsOf", () => {
 
     const body = render(
       {
-        waiting: [{ number: 7, title: forged, url: "u7", head: HEAD, reason: forged, diagram }],
+        waiting: [
+          {
+            number: 7,
+            title: forged,
+            url: "u7",
+            head: HEAD,
+            reason: forged,
+            diagrams: [{ label: null, text: diagram }],
+          },
+        ],
         merged: [{ number: 1, title: forged, url: "u1", sha: MERGE }],
         unready: [],
       },
@@ -273,7 +307,11 @@ describe("render and itemsOf", () => {
   });
 
   test("a body past GitHub's limit drops its diagrams", () => {
-    const big = { ...listed, waiting: [{ ...listed.waiting[0]!, diagram: "x".repeat(MAX_BODY) }] };
+    const big = {
+      ...listed,
+      waiting: [{ ...listed.waiting[0]!, diagrams: [{ label: null, text: "x".repeat(MAX_BODY) }] }],
+    };
+
     const body = render(big, "bengous", since);
 
     expect(body).not.toContain("```mermaid");
@@ -439,12 +477,12 @@ interface Workflow {
 }
 
 describe("owner-brief.yml", () => {
-  test("runs the script from dev every hour, unless OWNER_BRIEF is off", async () => {
+  test("runs the script from dev twice an hour, unless OWNER_BRIEF is off", async () => {
     const workflow: Workflow = parse(
       await Bun.file(join(import.meta.dir, "../../.github/workflows/owner-brief.yml")).text(),
     );
 
-    expect(workflow.on.schedule).toEqual([{ cron: "7 * * * *" }]);
+    expect(workflow.on.schedule).toEqual([{ cron: "7,37 * * * *" }]);
     expect(workflow.concurrency?.group).toBe("owner-brief");
 
     const job = workflow.jobs["brief"];

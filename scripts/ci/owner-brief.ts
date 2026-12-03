@@ -3,7 +3,7 @@
 /**
  * The owner's brief: at the hours he chose, one issue from `github-actions[bot]` lists what waits on him and what
  * merged without him, so he looks once per brief instead of once per pull request. `owner-brief.yml` runs this
- * every hour, from `dev`:
+ * twice an hour, from `dev`:
  *
  *   bun ./scripts/ci/owner-brief.ts --repo <owner/name> --owner <login> --base <branch> --hours <h,h> --tz <zone>
  *
@@ -12,9 +12,10 @@
  *
  * - each ready pull request against the base labelled `tier:human`, without `human-approved` or `needs-human`,
  *   whose newest `test` and `review` runs are green and whose `owner-gate` has ended on its head: its link, its
- *   head commit, the reason the gate gave (the `Tier human` notice of its run) and the first Mermaid diagram of its
+ *   head commit, the reason the gate gave (the `Tier human` notice of its run) and the diagrams of its body (`diagramsOf`);
  *   body, when it has one;
- * - each pull request merged into the base since the previous brief without his `human-approved` label;
+ * - each pull request merged into the base since the previous brief without his `human-approved` label, nor his
+ *   own merge of a Renovate `major`;
  * - each open issue he wrote that no `ready` or `in-progress` label moves yet.
  *
  * A brief with nothing to list is not posted. A posted brief mentions him once and closes the previous one. Each
@@ -31,7 +32,7 @@ import {
   BOT,
   type Gh,
   pagesOf,
-  stateOf,
+  waitsOnLabel,
 } from "./owner-mention.ts";
 
 export const LABEL = "brief";
@@ -87,7 +88,13 @@ export interface Waiting {
   readonly url: string;
   readonly head: string;
   readonly reason: string | null;
-  readonly diagram: string | null;
+  readonly diagrams: readonly Diagram[];
+}
+
+/** A Mermaid diagram of a pull request's body, with its `**Before**` or `**After**` label when it has one. */
+export interface Diagram {
+  readonly label: "Before" | "After" | null;
+  readonly text: string;
 }
 
 export interface Merged {
@@ -112,21 +119,6 @@ export interface Brief {
 const namesOf = (labels: readonly { readonly name: string }[]): string[] =>
   labels.map((label) => label.name);
 
-/** Whether the pull request, at its head, waits on the owner's `human-approved` label alone. */
-export function waitsOnLabel(pull: ApiOpenPull, runs: readonly ApiCheckRun[]): boolean {
-  const labels = namesOf(pull.labels);
-
-  return (
-    !pull.draft &&
-    labels.includes("tier:human") &&
-    !labels.includes("human-approved") &&
-    !labels.includes("needs-human") &&
-    stateOf("test", runs) === "completed/success" &&
-    stateOf("review", runs) === "completed/success" &&
-    stateOf("owner-gate", runs).startsWith("completed/")
-  );
-}
-
 /** The newest run of GitHub Actions named `owner-gate`, whose annotations carry the gate's reason. */
 export function gateRunOf(runs: readonly ApiCheckRun[]): ApiCheckRun | null {
   return runs
@@ -142,21 +134,52 @@ export function reasonOf(annotations: readonly ApiAnnotation[]): string | null {
   return annotations.find((annotation) => annotation.title === "Tier human")?.message ?? null;
 }
 
-/** The first Mermaid block of a pull request's body, the before/after diagram the `pr` skill writes. */
-export function diagramOf(body: string | null): string | null {
-  const match = /^```mermaid[ \t]*\n([\s\S]*?)^```[ \t]*$/mu.exec(
-    (body ?? "").replaceAll("\r\n", "\n"),
-  );
+/** Each Mermaid block of a body, with the label of the paragraph before it: `**Before**`, `**After**` or none. */
+function blocksOf(body: string): Diagram[] {
+  const blocks =
+    /(?:^(\*\*(Before|After)\*\*)[^\n]*\n+)?^```mermaid[ \t]*\n([\s\S]*?)^```[ \t]*$/gmu;
 
-  return match?.[1]?.trimEnd() || null;
+  return [...body.replaceAll("\r\n", "\n").matchAll(blocks)].flatMap((match) => {
+    const text = match[3]?.trimEnd() ?? "";
+
+    // SAFETY: the pattern's second group is one of the two labels, or absent.
+    const label = (match[2] ?? null) as Diagram["label"];
+
+    return text === "" ? [] : [{ label, text }];
+  });
 }
 
-/** The pull requests merged into the base after `since` that the owner did not approve. */
+/**
+ * The diagrams the brief shows of a pull request's body. The `pr` skill writes a moved flow as a `**Before**`
+ * diagram then an `**After**` one: the brief shows both. Any other body shows its first diagram, if it has one.
+ */
+export function diagramsOf(body: string | null): Diagram[] {
+  const blocks = blocksOf(body ?? "");
+  const [first] = blocks;
+
+  if (first === undefined) return [];
+
+  if (first.label === "Before") {
+    const after = blocks.find((block) => block.label === "After");
+
+    return after === undefined ? [first] : [first, after];
+  }
+
+  return [first];
+}
+
+/**
+ * The labels of a merged pull request the owner took part in: his approval, or a Renovate major, which nothing
+ * arms and he merges himself.
+ */
+const OWNERS_MERGE = ["human-approved", "major"];
+
+/** The pull requests merged into the base after `since` that the owner neither approved nor merged. */
 export function mergedSince(pulls: readonly ApiClosedPull[], since: Date): Merged[] {
   return pulls.flatMap((pull) =>
     pull.merged_at !== null &&
     new Date(pull.merged_at) > since &&
-    !namesOf(pull.labels).includes("human-approved")
+    !namesOf(pull.labels).some((name) => OWNERS_MERGE.includes(name))
       ? [
           {
             number: pull.number,
@@ -285,10 +308,12 @@ export function render(listed: Brief, owner: string, since: Date, diagrams = tru
         `Head \`${short(pull.head)}\`. ${pull.reason === null ? "The gate gave no reason." : `Gate: ${quote(pull.reason)}`}`,
       );
 
-      if (diagrams && pull.diagram !== null) {
-        const fence = fenceOf(pull.diagram);
+      for (const diagram of diagrams ? pull.diagrams : []) {
+        const fence = fenceOf(diagram.text);
 
-        lines.push("", `${fence}mermaid`, pull.diagram, fence);
+        if (diagram.label !== null) lines.push("", `**${diagram.label}**`);
+
+        lines.push("", `${fence}mermaid`, diagram.text, fence);
       }
 
       lines.push("", `<!-- brief:pull ${pull.number} ${pull.head} -->`);
@@ -421,7 +446,7 @@ export async function gather(
       url: pull.html_url,
       head: pull.head.sha,
       reason: reasonOf(annotations),
-      diagram: diagramOf(pull.body),
+      diagrams: diagramsOf(pull.body),
     });
   }
 
