@@ -12,6 +12,7 @@ import {
   brief,
   diagramsOf,
   due,
+  gateRunOf,
   itemsOf,
   MAX_BODY,
   mergedSince,
@@ -98,6 +99,7 @@ function run(
     status: conclusion === null ? "in_progress" : "completed",
     conclusion,
     app: { slug: "github-actions" },
+    // Each run its own workflow run, as a push or a ready starts one; a re-run passes the suite it re-runs.
     check_suite: { id: nextId },
     ...fields,
   };
@@ -136,6 +138,16 @@ describe("waitsOnLabel", () => {
     ],
   ])("%s is left out", (_, pull, runs) => {
     expect(waitsOnLabel(pull, runs())).toBe(false);
+  });
+});
+
+describe("gateRunOf", () => {
+  test("a re-run of an older workflow run does not hide the newest one's gate", () => {
+    const older = run("owner-gate", "failure");
+    const newest = run("owner-gate", "failure");
+    const rerun = run("owner-gate", "success", { check_suite: older.check_suite });
+
+    expect(gateRunOf([older, newest, rerun])).toBe(newest);
   });
 });
 

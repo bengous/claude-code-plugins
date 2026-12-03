@@ -27,11 +27,11 @@
 import { $ } from "bun";
 
 import {
-  ACTIONS_APP,
   type ApiCheckRun,
   type ApiCheckRunPage,
   BOT,
   type Gh,
+  newestOf,
   pagesOf,
   waitsOnLabel,
 } from "./owner-mention.ts";
@@ -128,12 +128,7 @@ const namesOf = (labels: readonly { readonly name: string }[]): string[] =>
 
 /** The newest run of GitHub Actions named `owner-gate`, whose annotations carry the gate's reason. */
 export function gateRunOf(runs: readonly ApiCheckRun[]): ApiCheckRun | null {
-  return runs
-    .filter((run) => run.name === "owner-gate" && run.app?.slug === ACTIONS_APP)
-    .reduce<ApiCheckRun | null>(
-      (last, run) => (last === null || run.id > last.id ? run : last),
-      null,
-    );
+  return newestOf("owner-gate", runs);
 }
 
 /** The reason of the owner gate's `Tier human` notice, `null` when its run gave none. */
