@@ -15,7 +15,8 @@
  *
  * - a pull request still waits on the owner alone (`waitsOnLabel`) at the head the brief lists, and its newest
  *   `test`, `review` and `owner-gate` ended before the brief was posted. It gets an `APPROVAL` check run on that
- *   head, from `github-actions`, naming the comment, and its owner gate runs again, which verifies the comment;
+ *   head, from `github-actions`, naming the comment, and the factory's App puts `RESTART_LABEL` on it, whose
+ *   `labeled` event starts a new run of its owner gate, as `dev` holds it, which verifies the comment;
  * - an issue of the owner's that waits on his `ready` alone (`unreadyOf`), opened before the brief, is labelled
  *   `ready`, and its number is printed on stdout, one per line, for the workflow to fire the routine on it.
  *
@@ -25,6 +26,7 @@
 
 import { $ } from "bun";
 
+import { call, type Env, withAppToken } from "./arm-auto-merge.ts";
 import { ACCEPT, type ApiIssue, type Item, itemsOf, LABEL, unreadyOf } from "./owner-brief.ts";
 import {
   ACTIONS_APP,
@@ -144,6 +146,8 @@ export function judgeIssue(
 export interface Judged {
   readonly item: Item;
   readonly verdict: Verdict;
+  /** Why the owner gate of an approved pull request did not start again, `null` when it did. */
+  readonly unstarted?: string | null;
 }
 
 const WHAT: Readonly<Record<Verdict, Readonly<Record<"pull" | "issue", string>>>> = {
@@ -170,6 +174,14 @@ export function decisionOf(comment: ApiDecisionComment, judged: readonly Judged[
       );
 
       if (numbers.length > 0) lines.push(`- ${WHAT[verdict][kind]}: ${numbers.join(", ")}`);
+    }
+  }
+
+  for (const one of judged) {
+    if (one.unstarted !== undefined && one.unstarted !== null) {
+      lines.push(
+        `- #${one.item.number}: its owner gate did not start again, so it stays red and comes back in the next brief: ${one.unstarted}`,
+      );
     }
   }
 
@@ -205,25 +217,12 @@ async function briefOf(
   return isBrief(issue) ? issue : null;
 }
 
-/** Runs the owner gate of the head again, so it reads the approval; GitHub refuses while a run of it is going. */
-async function rerunGate(gh: Gh, repo: string, sha: string): Promise<string> {
-  const { workflow_runs: runs } = await json<{ workflow_runs: { id: number }[] }>(
-    gh,
-    `repos/${repo}/actions/workflows/owner-gate.yml/runs?head_sha=${sha}&event=pull_request_target&per_page=1`,
-  );
-
-  const [last] = runs;
-
-  if (last === undefined) return "no owner-gate run to run again: a push starts one";
-
-  try {
-    await gh(["api", "-X", "POST", `repos/${repo}/actions/runs/${last.id}/rerun`, "--silent"]);
-
-    return `owner-gate run ${last.id} runs again`;
-  } catch {
-    return `owner-gate run ${last.id} could not run again: run it once it has ended`;
-  }
-}
+/**
+ * Starts a new run of the owner gate on the pull request, as `dev` holds it: a re-run of an earlier run would replay
+ * the workflow of the commit that run started from. The workflow's own token starts no run, so the CLI does it as the
+ * factory's App (`restartAsApp`).
+ */
+export type Restart = (pr: number) => Promise<void>;
 
 export interface Outcome {
   readonly lines: readonly string[];
@@ -231,7 +230,13 @@ export interface Outcome {
 }
 
 /** Acts on the owner's comment on his brief, and says what it did. */
-export async function decide(gh: Gh, repo: string, owner: string, id: number): Promise<Outcome> {
+export async function decide(
+  gh: Gh,
+  restart: Restart,
+  repo: string,
+  owner: string,
+  id: number,
+): Promise<Outcome> {
   const comment = await json<ApiDecisionComment>(gh, `repos/${repo}/issues/comments/${id}`);
 
   if (!isOwners(comment, owner)) {
@@ -261,9 +266,8 @@ export async function decide(gh: Gh, repo: string, owner: string, id: number): P
       const pull = await json<ApiListedPull>(gh, `repos/${repo}/pulls/${item.number}`);
       const verdict = judgePull(item, pull, await runsOf(gh, repo, item.sha), posted, answer);
 
-      judged.push({ item, verdict });
-
       if (verdict !== "accepted") {
+        judged.push({ item, verdict });
         lines.push(`#${item.number}: ${verdict}`);
         continue;
       }
@@ -290,8 +294,17 @@ export async function decide(gh: Gh, repo: string, owner: string, id: number): P
         `output[summary]=${comment.html_url}`,
       ]);
 
+      let unstarted: string | null = null;
+
+      try {
+        await restart(item.number);
+      } catch (error) {
+        unstarted = error instanceof Error ? error.message : String(error);
+      }
+
+      judged.push({ item, verdict, unstarted });
       lines.push(
-        `#${item.number}: approved at ${item.sha}, ${await rerunGate(gh, repo, item.sha)}`,
+        `#${item.number}: approved at ${item.sha}, ${unstarted === null ? "its owner gate starts again" : `its owner gate did not start again: ${unstarted}`}`,
       );
     } else if (item.kind === "issue") {
       const issue = await json<ApiIssue>(gh, `repos/${repo}/issues/${item.number}`);
@@ -413,6 +426,38 @@ export function parseArgs(args: readonly string[]): Args | null {
   return null;
 }
 
+/** The label the factory's App puts back on an approved pull request, whose `labeled` event starts its owner gate. */
+export const RESTART_LABEL = "brief-approved";
+
+/** `Restart` as the factory's App: it takes the label off if it is on, then puts it on, which GitHub reports as `labeled`. */
+function restartAsApp(repo: string): Restart {
+  const env: Env = {
+    api: process.env["GITHUB_API_URL"] ?? "https://api.github.com",
+    graphql: process.env["GITHUB_GRAPHQL_URL"] ?? "https://api.github.com/graphql",
+    githubToken: process.env["GH_TOKEN"] ?? "",
+    appId: process.env["APP_ID"] ?? "",
+    appPrivateKey: process.env["APP_PRIVATE_KEY"] ?? "",
+    nowSeconds: Math.floor(Date.now() / 1000),
+  };
+
+  return (pr) =>
+    withAppToken(fetch, env, repo, async (app) => {
+      const labels = `${env.api}/repos/${repo}/issues/${pr}/labels`;
+
+      try {
+        await call(fetch, `${labels}/${RESTART_LABEL}`, { method: "DELETE", headers: app });
+      } catch {
+        // Not on: GitHub answers 404, and the label goes on below.
+      }
+
+      await call(fetch, labels, {
+        method: "POST",
+        headers: app,
+        body: JSON.stringify({ labels: [RESTART_LABEL] }),
+      });
+    });
+}
+
 function ghCli(args: readonly string[]): Promise<string> {
   return $`gh ${args}`.quiet().text();
 }
@@ -429,7 +474,13 @@ if (import.meta.main) {
   }
 
   if (parsed.command === "decide") {
-    const outcome = await decide(ghCli, parsed.repo, parsed.owner, parsed.comment);
+    const outcome = await decide(
+      ghCli,
+      restartAsApp(parsed.repo),
+      parsed.repo,
+      parsed.owner,
+      parsed.comment,
+    );
 
     for (const line of outcome.lines) console.error(`owner-decision: ${line}`);
 

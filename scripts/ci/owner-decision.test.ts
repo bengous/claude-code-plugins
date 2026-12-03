@@ -127,13 +127,7 @@ function comment(body: string, fields: Partial<ApiDecisionComment> = {}): ApiDec
 const VIA_CLAUDE = { performed_via_github_app: { slug: "claude" } };
 
 /** One read's answer, as GitHub's REST API returns it, or as `--paginate --slurp` wraps its pages. */
-type Answer =
-  | ApiDecisionComment
-  | ApiBrief
-  | ApiListedPull
-  | ApiIssue
-  | readonly ApiCheckRunPage[]
-  | { readonly workflow_runs: readonly { readonly id: number }[] };
+type Answer = ApiDecisionComment | ApiBrief | ApiListedPull | ApiIssue | readonly ApiCheckRunPage[];
 
 /** What a fake `gh` answers: the JSON of each read, by the start of its path. */
 type Answers = Readonly<Record<string, Answer>>;
@@ -197,10 +191,26 @@ describe("judgePull and judgeIssue", () => {
     expect(judgePull(item, pull(7), waiting(), posted, ok)).toBe("accepted");
   });
 
+  test("one approved on an earlier brief whose gate stayed red still waits, and is approved again", () => {
+    expect(judgePull(item, pull(7), [...waiting(), run(APPROVAL, "success")], posted, ok)).toBe(
+      "accepted",
+    );
+  });
+
   test.each<[string, ApiListedPull, ApiApprovalRun[], Verdict]>([
     ["pushed since", pull(7, { head: { sha: PUSHED } }), waiting(), "stale"],
     ["closed", pull(7, { state: "closed" }), waiting(), "stale"],
-    ["already approved on a brief", pull(7), [...waiting(), run(APPROVAL, "success")], "stale"],
+    [
+      "already approved on a brief, its gate green",
+      pull(7),
+      [
+        run("test", "success"),
+        run("review", "success"),
+        run("owner-gate", "success"),
+        run(APPROVAL, "success"),
+      ],
+      "stale",
+    ],
     [
       "green only after the brief",
       pull(7),
@@ -243,16 +253,31 @@ const decideGithub = (said: ApiDecisionComment, listed: ApiBrief = brief()) => (
   "repos/o/r/pulls/8": pull(8),
   "repos/o/r/pulls/9": pull(9, { head: { sha: PUSHED } }),
   [`repos/o/r/commits/${HEAD}/check-runs`]: pages(waiting()),
-  "repos/o/r/actions/workflows/owner-gate.yml/runs": { workflow_runs: [{ id: 77 }] },
   "repos/o/r/issues/10": issue(10),
   "repos/o/r/issues/11": issue(11, { created_at: AFTER }),
 });
+
+/** A restart GitHub refuses, as when the App's secrets are not set. */
+const refused = (): Promise<void> =>
+  Promise.reject(new Error("the secrets AGENTS_APP_ID and AGENTS_APP_KEY are not set"));
 
 describe("decide", () => {
   test("the owner's ok approves each listed pull request at its head but the one he names, and starts each issue", async () => {
     const { gh, calls } = fakeGh(decideGithub(comment("ok except #8")));
 
-    const outcome = await decide(gh, "o/r", "bengous", 4242);
+    const restarted: number[] = [];
+
+    const outcome = await decide(
+      gh,
+      (pr) => {
+        restarted.push(pr);
+
+        return Promise.resolve();
+      },
+      "o/r",
+      "bengous",
+      4242,
+    );
 
     expect(outcome.started).toEqual([10]);
 
@@ -267,13 +292,7 @@ describe("decide", () => {
         "external_id=4242",
       ]),
     );
-    expect(writes(calls)).toContainEqual([
-      "api",
-      "-X",
-      "POST",
-      "repos/o/r/actions/runs/77/rerun",
-      "--silent",
-    ]);
+    expect(restarted).toEqual([7]);
     expect(writes(calls)).toContainEqual([
       "api",
       "-X",
@@ -292,13 +311,29 @@ describe("decide", () => {
     expect(body).toContain("- Approved at the head listed: #7\n- Refused, left waiting: #8\n");
     expect(body).toContain("- Not approved: it moved or no longer waits on you: #9");
     expect(body).toContain("- Started: #10\n- Not started: opened after this brief: #11");
+    expect(body).not.toContain("did not start again");
     expect(itemsOf(body)).toEqual(itemsOf(brief().body ?? ""));
+  });
+
+  test("a gate that does not start again is written in the brief's decision", async () => {
+    const { gh, calls } = fakeGh(decideGithub(comment("ok #8")));
+
+    await decide(gh, refused, "o/r", "bengous", 4242);
+
+    const body =
+      writes(calls)
+        .find((call) => call.includes("PATCH"))
+        ?.find((arg) => arg.startsWith("body=")) ?? "";
+
+    expect(body).toContain(
+      "- #7: its owner gate did not start again, so it stays red and comes back in the next brief: the secrets AGENTS_APP_ID and AGENTS_APP_KEY are not set",
+    );
   });
 
   test("the same words posted through an app approve and start nothing", async () => {
     const { gh, calls } = fakeGh(decideGithub(comment("ok", VIA_CLAUDE)));
 
-    expect((await decide(gh, "o/r", "bengous", 4242)).started).toEqual([]);
+    expect((await decide(gh, refused, "o/r", "bengous", 4242)).started).toEqual([]);
     expect(writes(calls)).toEqual([]);
   });
 
@@ -310,7 +345,7 @@ describe("decide", () => {
     ]) {
       const { gh, calls } = fakeGh(answers);
 
-      await decide(gh, "o/r", "bengous", 4242);
+      await decide(gh, refused, "o/r", "bengous", 4242);
       expect(writes(calls)).toEqual([]);
     }
   });
@@ -321,7 +356,7 @@ describe("decide", () => {
       "repos/o/r/pulls/12": pull(12),
     });
 
-    await decide(gh, "o/r", "bengous", 4242);
+    await decide(gh, refused, "o/r", "bengous", 4242);
 
     expect(calls.some((call) => call.includes("repos/o/r/pulls/12"))).toBe(false);
     expect(writes(calls).filter((call) => call.includes("repos/o/r/check-runs"))).toHaveLength(2);
@@ -355,7 +390,15 @@ describe("gate", () => {
     const { gh } = fakeGh(gateGithub([...waiting(), mark()]));
 
     expect(await gate(gh, "o/r", "bengous", 7, HEAD)).toBe(comment("ok").html_url);
-    expect(waitsOnLabel(pull(7), [...waiting(), mark()])).toBe(false);
+    expect(waitsOnLabel(pull(7), [...waiting(), mark()])).toBe(true);
+    expect(
+      waitsOnLabel(pull(7), [
+        run("test", "success"),
+        run("review", "success"),
+        run("owner-gate", "success"),
+        mark(),
+      ]),
+    ).toBe(false);
   });
 
   test("a push leaves the approval on the commit before: the new head is not approved", async () => {
@@ -412,6 +455,7 @@ describe("parseArgs", () => {
 });
 
 interface Step {
+  readonly name?: string;
   readonly if?: string;
   readonly uses?: string;
   readonly run?: string;
@@ -437,7 +481,7 @@ async function workflowOf(file: string): Promise<Workflow> {
 }
 
 const SCRIPTS =
-  "scripts/ci/owner-decision.ts\nscripts/ci/owner-brief.ts\nscripts/ci/owner-mention.ts\n";
+  "scripts/ci/owner-decision.ts\nscripts/ci/owner-brief.ts\nscripts/ci/owner-mention.ts\nscripts/ci/arm-auto-merge.ts\n";
 
 describe("dispatch.yml and owner-gate.yml", () => {
   test("a comment of the owner on a brief runs decide from dev, and fires the routine on each issue it starts", async () => {
@@ -447,7 +491,7 @@ describe("dispatch.yml and owner-gate.yml", () => {
 
     expect(workflow.on["issue_comment"]?.types).toEqual(["created"]);
     expect(job?.if).toContain("contains(github.event.issue.labels.*.name, 'brief')");
-    expect(job?.permissions).toMatchObject({ checks: "write", actions: "write", issues: "write" });
+    expect(job?.permissions).toMatchObject({ checks: "write", issues: "write" });
     expect(steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with).toMatchObject({
       ref: "dev",
       "sparse-checkout": SCRIPTS,
@@ -464,6 +508,9 @@ describe("dispatch.yml and owner-gate.yml", () => {
     ).toEndWith(SCRIPTS);
     expect(steps.at(-1)?.run).toContain(
       'bun ./scripts/ci/owner-decision.ts gate --repo "$REPO" --owner "$OWNER" --pr "$PR" --head "$HEAD"',
+    );
+    expect(steps.find((step) => step.name === "A push ends the owner's approval")?.run).toContain(
+      'gh api -X DELETE "repos/$REPO/issues/$PR/labels/brief-approved" --silent',
     );
   });
 });

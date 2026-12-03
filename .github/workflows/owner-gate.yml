@@ -79,6 +79,10 @@ jobs:
           if grep -qx human-approved <<<"$labels"; then
             gh api -X DELETE "repos/$REPO/issues/$PR/labels/human-approved" --silent
           fi
+          # Nor the one his comment on his brief gave: its check run stays on the commit before.
+          if grep -qx brief-approved <<<"$labels"; then
+            gh api -X DELETE "repos/$REPO/issues/$PR/labels/brief-approved" --silent
+          fi
       # A change of base reruns nothing: this check stays red on the head until a push runs it against dev.
       - name: Judge pull requests against dev only
         env:
@@ -100,6 +104,7 @@ jobs:
             scripts/ci/owner-decision.ts
             scripts/ci/owner-brief.ts
             scripts/ci/owner-mention.ts
+            scripts/ci/arm-auto-merge.ts
           sparse-checkout-cone-mode: false
       # A step that fails from here to the verdict leaves no tier, which the last step reads as human.
       - uses: oven-sh/setup-bun@v2.2.0

@@ -108,9 +108,15 @@ export function stateOf(name: string, runs: readonly ApiCheckRun[]): string {
   return newest === null ? "none" : `${newest.status}/${newest.conclusion ?? ""}`;
 }
 
-/** Whether the owner's comment on his brief approved the head these check runs are on (`APPROVAL`). */
+/**
+ * Whether the owner's comment on his brief approved the head these check runs are on (`APPROVAL`) and his gate took
+ * it: one whose owner gate stayed red still waits on him, and the next brief lists it again.
+ */
 export function approvedOnBrief(runs: readonly ApiCheckRun[]): boolean {
-  return stateOf(APPROVAL, runs) === "completed/success";
+  return (
+    stateOf(APPROVAL, runs) === "completed/success" &&
+    stateOf("owner-gate", runs) === "completed/success"
+  );
 }
 
 /**

@@ -21,9 +21,8 @@ jobs:
       contents: read
       issues: write
       pull-requests: read
-      # The approval's check run on each pull request's head, and the run again of its owner gate.
+      # The approval's check run on each pull request's head.
       checks: write
-      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
@@ -54,6 +53,7 @@ jobs:
             scripts/ci/owner-decision.ts
             scripts/ci/owner-brief.ts
             scripts/ci/owner-mention.ts
+            scripts/ci/arm-auto-merge.ts
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@v2.2.0
         if: github.event_name == 'issue_comment'
@@ -61,6 +61,9 @@ jobs:
         if: github.event_name == 'issue_comment'
         env:
           COMMENT: ${{ github.event.comment.id }}
+          # The factory's App labels each approved pull request: its event starts the owner gate, as dev holds it.
+          APP_ID: ${{ secrets.AGENTS_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
         run: bun ./scripts/ci/owner-decision.ts decide --repo "$REPO" --owner "$OWNER" --comment "$COMMENT" > "$RUNNER_TEMP/started"
       - name: Fire the routine for each issue the owner started
         run: |
