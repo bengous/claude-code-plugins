@@ -11,11 +11,33 @@ concurrency:
   group: review-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 jobs:
+  # The event can reach this run minutes late, when GitHub delays its webhooks, and describe the pull request as it
+  # was when it was sent: a draft since marked ready. Its run then cancels the round the ready started. So the draft
+  # state is read as it is now. The job runs no code of the pull request and no model.
+  live:
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      draft: ${{ steps.pr.outputs.draft }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Read the pull request as it is now
+        id: pr
+        run: |
+          set -euo pipefail
+          draft=$(gh api "repos/$REPO/pulls/$PR" --jq .draft)
+          echo "draft=$draft" >> "$GITHUB_OUTPUT"
   read:
     name: review (read)
+    needs: live
     # A draft is reviewed once, when it becomes ready. A pull request against another base is not reviewed. Nor
     # one from a fork: this job holds the owner's token, which pull_request_target would hand to it.
-    if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false && github.event.pull_request.base.ref == '{{BRANCH}}'
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository && needs.live.outputs.draft == 'false' && github.event.pull_request.base.ref == '{{BRANCH}}'
     runs-on: ubuntu-latest
     # Read access, and the write the model's inline comments need: this job hands the pull request's text to a
     # model, which runs no code of it.
@@ -94,7 +116,7 @@ jobs:
             --allowedTools "mcp__github_inline_comment__create_inline_comment"
             --json-schema '{"type":"object","properties":{"findings":{"type":"integer","minimum":0},"read":{"type":"array","items":{"type":"string"}},"issue":{"type":["integer","null"]},"round":{"type":"string","enum":["first","later"]}},"required":["findings","read","issue","round"]}'
   review:
-    needs: read
+    needs: [live, read]
     # The merge queue requires every required check on its merge group; a skipped job reports success. On a
     # draft the job runs and fails: skipped, it would read green on a head no round has read, and stay the
     # head's verdict from the moment the draft is marked ready until its review ends.
@@ -123,7 +145,7 @@ jobs:
           echo "::error::A pull request from a fork is not reviewed: the review runs on pull requests from this repository only."
           exit 1
       - name: Hold a draft, which no round reads
-        if: github.event.pull_request.draft == true
+        if: needs.live.outputs.draft == 'true'
         run: |
           echo "::error::A draft is not reviewed. Mark it ready: the review then reads it."
           exit 1
