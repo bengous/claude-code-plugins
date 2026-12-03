@@ -5,14 +5,18 @@
  * waited on until GitHub calls it mergeable, and squash-merged on the one head commit the release
  * pushed. A re-run check shows beside its earlier runs, so each check is judged as GitHub's merge
  * gate judges it: by its newest workflow run, whatever a re-run of an older one says, then by
- * `startedAt`; `owner-gate` is never a reason to stop, since it stays red until the owner adds his
- * label.
+ * `startedAt`; `owner-gate` and the App's `owner-gate (signed)` are never a reason to stop, since
+ * both stay red until the owner adds his label.
  */
 
 import { isRecord, stringField } from "../../agent-hooks/core/util/json.ts";
+import { signedName } from "../ci/signed-check.ts";
 import { type Clock, type Gh, SYSTEM_CLOCK, type WaitLimits } from "./ci-wait.ts";
 
 const OWNER_GATE = "owner-gate";
+
+/** The checks red until the owner's label: the gate, and its verdict the factory's App signs. */
+const HELD_FOR_OWNER: ReadonlySet<string> = new Set([OWNER_GATE, signedName(OWNER_GATE)]);
 
 const PULL_URL = /\/pull\/(\d+)$/u;
 
@@ -244,7 +248,7 @@ function startedAfter(a: PullCheck, b: PullCheck): boolean {
   return a.startedAt >= b.startedAt;
 }
 
-/** The checks whose latest run is red, `owner-gate` aside, each named once. */
+/** The checks whose latest run is red, those held for the owner aside, each named once. */
 function redChecks(checks: readonly PullCheck[]): readonly PullCheck[] {
   const latest = new Map<string, PullCheck>();
 
@@ -255,7 +259,7 @@ function redChecks(checks: readonly PullCheck[]): readonly PullCheck[] {
   }
 
   return [...latest.values()].filter(
-    ({ name, verdict }) => name !== OWNER_GATE && verdict === "red",
+    ({ name, verdict }) => !HELD_FOR_OWNER.has(name) && verdict === "red",
   );
 }
 

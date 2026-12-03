@@ -1946,6 +1946,19 @@ describe("the wait for the release pull request", () => {
     ).toEqual({ kind: "wait" });
   });
 
+  test("waits while the App's owner-gate (signed) is red beside it: both are red until the owner's label", () => {
+    expect(
+      decided({
+        ...open,
+        checks: [
+          check("owner-gate", "red"),
+          check("owner-gate (signed)", "red"),
+          check("test", "green"),
+        ],
+      }),
+    ).toEqual({ kind: "wait" });
+  });
+
   test("judges each check by its latest run, ordered by startedAt, not by its place in the list", () => {
     expect(
       decided({ ...open, checks: [check("test", "red", LATER), check("test", "green", EARLIER)] }),
