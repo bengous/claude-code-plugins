@@ -2,6 +2,8 @@
 
 A native software factory for a GitHub repository: cloud Claude sessions take the owner's issues and ship pull requests that land with no human in the loop. It calls the owner only for a change a revert cannot undo, a sensitive path, or a bound it reached: three failed rounds, a third conflict, a force-push, or a trunk still red after two repairs.
 
+[ARCHITECTURE.md](ARCHITECTURE.md) maps how the factory is assembled, why each piece is there, and what this repository runs that the templates do not ship yet.
+
 ## The loop
 
 ```mermaid
