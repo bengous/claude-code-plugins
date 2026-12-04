@@ -3,7 +3,7 @@ name: install
 description: "Install the native software factory in the current repository: the dispatch, review, owner-gate, conflict, trunk-red and unclaim workflows, the tier classifier and its rules, CODEOWNERS, the review command, the github-flow plugin with its pr and issue skills, the verify skill and its hook, the declaration of its cloud environment, the CLAUDE.md sections and the claude.ai routine that turns a `ready` issue into a merged pull request; then report what the GitHub side still lacks. Use when the user asks to install, set up or add the factory to a repository, or to check a repository's factory setup."
 argument-hint: "[owner/name]"
 disable-model-invocation: true
-allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/install.ts *), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/check.ts *), Bash(bun .github/factory/tier.ts replay *), Bash(claude -p *), Bash(mktemp -d), Bash(gh repo view:*), Bash(gh api user:*), Bash(gh pr list:*), Bash(gh pr diff:*), Bash(gh workflow list:*), Bash(mise -C .github/factory lock:*), Bash(bun run --cwd ~/dotfiles routines:check), Read
+allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/install.ts *), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/check.ts *), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/github.ts *), Bash(bun .github/factory/tier.ts replay *), Bash(claude -p *), Bash(mktemp -d), Bash(gh repo view:*), Bash(gh api user:*), Bash(gh pr list:*), Bash(gh pr diff:*), Bash(gh workflow list:*), Bash(mise -C .github/factory lock:*), Bash(bun run --cwd ~/dotfiles routines:check), Read
 ---
 
 # Install the factory
@@ -17,7 +17,7 @@ Run it from a checkout of `<REPO>`. The factory's pull requests target the repos
 Ask the owner, in the session, before each of these, and do it only on a yes:
 
 - creating or changing the routine, and writing outside this repository, where the owner versions his routines;
-- creating a label, a ruleset, or changing a repository setting;
+- `github.ts apply`, which creates the labels, the ruleset and the environment `factory` and changes the repository's merge settings: show him `github.ts plan` first;
 - merging anything into `<BRANCH>`: the owner merges the install's pull request himself, or says yes to it;
 - setting a secret. A secret value never passes through you: the owner types it into `gh secret set` in his own terminal.
 
@@ -76,7 +76,7 @@ The Worker's instructions are not in the routine: they are `.github/factory/work
 
 A repository that already has its routine keeps it, and its `trig_…` id is `ROUTINE_ID`: render the prompt as item 2 below says, then move the routine into the environment and give it that prompt with the `RemoteTrigger` tool, action `update`, sending its whole `job_config` with the new `environment_id` and the new prompt. Saving a routine from its page on claude.ai adds an outcome branch it did not have. A routine whose prompt still holds the Worker's instructions, from an install before `worker.md`, moves to the short prompt this way, once: land `.github/factory/worker.md` on `<BRANCH>` first (step 3, then step 6), then update the routine. Only the owner's machine can do it, or the owner from the routine's page: a cloud session cannot update a routine created through the API. After that, no change to the instructions needs it again. Version it as item 4 says, then go to step 3.
 
-1. Ask the owner to give the Claude GitHub App access to `<REPO>` first, at <https://github.com/apps/claude>, and to confirm it. A routine created before that cannot read the repository, and its cloud session cannot push.
+1. Ask the owner to give the Claude GitHub App access to `<REPO>` first, at <https://github.com/apps/claude/installations/new>, or with `/install-github-app` in Claude Code, and to confirm it. A routine created before that cannot read the repository, and its cloud session cannot push.
 2. Render the prompt into a scratch directory: `mktemp -d` prints one, then
 
    ```bash
@@ -86,7 +86,7 @@ A repository that already has its routine keeps it, and its `trig_…` id is `RO
 3. Create the routine from that prompt with the `RemoteTrigger` tool, action `create` (the owner's own way is `/schedule`): `name` `<repo name>: issue to PR`, `enabled` true, no cron, `model` `claude-opus-5-5`, `effort_level` `medium`, `allowed_tools` `["Bash", "Read", "Write", "Edit", "Glob", "Grep"]`, `sources` `["<REPO>"]`, `persist_session` false, that environment's id as `environment_id`, and `clear_mcp_connections` true: a routine created with no connector named gets every connector of the owner's account, mail and drive included, and the Worker needs none.
 4. Only once the routine exists, version it where the owner keeps his routines: ask him where, and follow what he has. Nothing of the factory reads that copy; it is how the owner sees a routine drift from what he wrote. It is the short prompt: the instructions themselves are versioned in the repository. One convention, given as an example to adapt: a folder `~/dotfiles/cloud/routines/<repo name>-worker/` holds `prompt.md`, written by running the same `install.ts prompt` command again with that folder as `--dir`, and `routine.json` beside it on the model of an existing routine there, with the `trig_…` id; the folder's name joins the list `scripts/routines/routine.test.ts` expects there; then `bun run --cwd ~/dotfiles routines:check` exits 0. An owner who versions no routine keeps the prompt's directory and the id in his report.
 
-The routine has no trigger yet, and only the owner can add one: on the routine's page on claude.ai, *Edit*, the *Trigger* row, **+**, *API*, *Generate token*. The token is shown once. Ask him to do it, then to run `gh secret set ROUTINE_FIRE_TOKEN --repo <REPO>` and paste it there.
+The routine has no trigger yet, and only the owner can add one: on the routine's page on claude.ai, *Edit*, the *Trigger* row, **+**, *API*, *Generate token*. The token is shown once. Ask him to do it, then to run `gh secret set ROUTINE_FIRE_TOKEN --repo <REPO>` and paste it there. `github.ts guide`, step 6, prints this gesture and the others with their links.
 
 ## 3. Files
 
@@ -139,63 +139,64 @@ Then the cases, right away, with the owner. Tell him what skipping this step cos
 
 Commit the files on a new branch, push it and open a pull request against `<BRANCH>`; the owner merges it, or says yes to its merge. On a first install, do it before the ruleset requires the checks: `owner-gate.yml` runs as it is on `<BRANCH>`, so a pull request opened before it lands waits for a check that never reports. On a repository that already runs an older factory, the pull request is held by the gate that is on `<BRANCH>`: the owner approves it with the label that gate reads, and deletes that label once the new gate, which reads `human-approved`, has landed. There, when the `review.yml` on `<BRANCH>` still runs on `pull_request`, land `.github/workflows/review.yml` in a pull request of its own, after the others, so that the others are reviewed. That pull request gets no `review` run at all: its own copy no longer listens to `pull_request`, and the copy on `<BRANCH>` does not listen to `pull_request_target`, so the required `review` check never reports and no push changes it. The owner approves it, then lifts the ruleset's `review` requirement for its merge. From then on `review.yml` runs on `pull_request_target`, as `<BRANCH>` holds it, and reviews the pull requests that change it like any other. On a public repository GitHub runs `pull_request_target`, which `review.yml`, `owner-gate.yml` and `conflict.yml` run on, from 2026-12-02 only where an Actions policy of the repository or its owner allows it: the owner sets it in Settings → Actions → General.
 
+The GitHub side has three kinds of step: the automatic ones, which a script takes; the guided ones, which only the owner can make, in his browser or his terminal; and the final check.
+
+### Automatic
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/scripts/github.ts" plan --repo <REPO>
+```
+
+It prints each step it would take, `would` per line, or `identical` when everything is in place: the factory's labels; auto-merge and squash merge allowed; one ruleset on the default branch that requires the checks `test`, `review` and `owner-gate` and resolved review threads, allows squash, and has no bypass actor, which it creates or, where the repository already has one, completes in place, every rule it holds kept; and the protected environment `factory`, whose deployment branch is `<BRANCH>` alone. Show the owner the plan, then, on his yes:
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/scripts/github.ts" apply --repo <REPO>
+```
+
+It prints `done` or `failed` and the reason per step; a second run on the same repository prints `identical` and writes nothing. It adds no merge queue, and the factory runs without one: a merge group runs on a branch of its own, which the environment `factory` refuses, so the factory's App cannot sign `owner-gate (signed)` there and the group waits until it times out. `check.ts` reports a merge queue as missing its removal. Nor does it delete a deployment policy of the environment other than `<BRANCH>`'s: `check.ts` names each, with its fix. On a private repository GitHub offers environment secrets on a paid plan alone: without one, the key has nowhere a pull request cannot read it, so tell the owner the gate can be forged there.
+
+### Guided
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/scripts/github.ts" guide --repo <REPO>
+```
+
+It prints each gesture only the owner can make, in his order: a link that opens the page, what to type there, why it matters and what it unlocks. Give him each one as printed, one at a time, and wait for his word that it is done:
+
+- the Claude GitHub App on the repository, which step 2 already asked for; from Claude Code, `/install-github-app` installs it too, and stops at *Skip for now* once it is in;
+- the factory's GitHub App: the link opens GitHub's registration form filled through its URL parameters, its permissions *Contents*, *Pull requests*, *Issues* and *Checks* on *Read and write* and no webhook; he confirms the name, creates it and installs it on `<REPO>` alone. An owner who already has such an App reuses it;
+- the App's id and key, which he sets with `gh secret set --env factory` in his terminal, the `.pem` file fed to it and then deleted: the environment `factory` lets only a run on `<BRANCH>` read them, which a repository secret does not. `AGENTS_APP_KEY` is never a repository secret: any workflow a pull request adds reads those, and would sign as the App; `check.ts` reports one;
+- `CLAUDE_CODE_OAUTH_TOKEN`, from `claude setup-token`;
+- the cloud environment and the routine's API trigger with `ROUTINE_FIRE_TOKEN`, which step 2 already gave;
+- on a public repository, the GitHub Actions policy that allows `pull_request_target`: since 2026-12-02 GitHub blocks that event there unless a policy allows it, and `review.yml`, `owner-gate.yml` and `conflict.yml` run on it. They read the pull request as text and never run its code, so allowing the event is safe for them. In Settings > Actions > Policy insights, a new `pull_request_target` run no longer shows "Would block"; older runs keep that badge. A private repository needs none.
+
+A secret's value never passes through you: the owner types or pastes it into `gh secret set` in his own terminal.
+
+Once the App's id and key are in the environment `factory` and the files of step 3 have landed, run `apply` again with the App's ID, which its page shows and is no secret:
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/scripts/github.ts" apply --repo <REPO> --app-id <APP_ID>
+```
+
+It adds to the ruleset of `<BRANCH>` the check `owner-gate (signed)`, required from that App alone. GitHub Actions writes `test`, `review` and `owner-gate`, and so does any workflow a pull request adds, under the same names; only the App's signed check holds the gate's verdict out of its reach. Required before `owner-gate.yml` can sign, it would hold every pull request, so `apply` adds it only once the environment lists both secrets, and prints `not yet` with the reason otherwise. A cloud session's token cannot read the environment: run it from the owner's terminal.
+
+### Final check
+
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/scripts/check.ts" --repo <REPO>
 ```
 
-One line per item, `ok` or `missing` with what fixes it; exit 1 while one is missing, and exit 2 when a read of GitHub failed: show the owner that error. An item marked `not visible` is one this token cannot read, a secret or a setting: ask the owner whether it is in place. For each missing item, tell the owner what it does and ask before running its fix:
+One line per item, `ok` or `missing` with what fixes it, and a last line that counts them by kind: `automatic`, what `github.ts apply` sets; `guided`, what a gesture of `github.ts guide` sets; `owner's`, what he writes and lands with the install, steps 2 to 5. Exit 1 while one is missing, and exit 2 when a read of GitHub failed: show the owner that error. An item marked `not visible` is one this token cannot read, a secret or a setting: ask the owner whether it is in place. For an `owner's` item:
 
-- **Labels**: the fix creates the label. `ready`, `in-progress`, `blocked`, `blocked-by-trunk`, `needs-human`, `trunk-red`, `tier:low`, `tier:human` and `human-approved` are the factory's states.
 - **Files**, and the hooks and the `github-flow` plugin of `.claude/settings.json`: steps 3 to 5, then land them. A file that exists but says the wrong thing is an older or adapted version: `owner-gate.yml` must run `tier.ts` and read `human-approved`, `review.yml` name `needs-human`, `CODEOWNERS` list `/.github/` and `/.claude/` and hold path prefixes from the root alone, no glob, the verify skill carry no `disable-model-invocation: true`, `CLAUDE.md` name `needs-human` and `human-approved`, and `.github/factory/environment.json` hold a network, its variables and `.github/factory/setup.sh` as its setup script, with `<redacted>` for the value of each variable named like a secret, and `setup.sh` install the `github-flow` plugin.
 - **CI workflow**: the workflow `trunk-red.yml` names must exist and hold a job that reports the check `test`, on pull requests, on pushes to `<BRANCH>` and, with a merge queue, on `merge_group`, with no paths filter.
-- **Ruleset**: the checks and resolved threads live in one ruleset on the default branch. The fix reads a `ruleset.json`: write it in the scratch directory of step 2, and put that path in place of `ruleset.json` in the command `check.ts` prints, so the file never lands in the repository. When the fix is a `PUT`, a ruleset already exists and `PUT` replaces all its rules: read it first with `gh api repos/<REPO>/rulesets/<id>`, keep its rules and add the missing ones. The proven body:
-
-  ```json
-  {
-    "name": "main",
-    "target": "branch",
-    "enforcement": "active",
-    "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
-    "bypass_actors": [],
-    "rules": [
-      { "type": "deletion" },
-      { "type": "non_fast_forward" },
-      { "type": "pull_request", "parameters": { "required_approving_review_count": 0, "dismiss_stale_reviews_on_push": true, "required_reviewers": [], "require_code_owner_review": true, "dismissal_restriction": { "enabled": false, "allowed_actors": [] }, "require_last_push_approval": false, "required_review_thread_resolution": true, "require_extra_approval_for_unattributed_changes": true, "allowed_merge_methods": ["squash"] } },
-      { "type": "required_status_checks", "parameters": { "strict_required_status_checks_policy": false, "do_not_enforce_on_create": false, "required_status_checks": [{ "context": "test" }, { "context": "review" }, { "context": "owner-gate" }, { "context": "owner-gate (signed)", "integration_id": <APP_ID> }] } }
-    ]
-  }
-  ```
-
-  `<APP_ID>` is the *App ID* of the factory's App, from its page: `owner-gate (signed)` counts only from that App. GitHub Actions writes `test`, `review` and `owner-gate`, and so does any workflow a pull request adds, under the same names: its job can delete the run of the real gate and leave a green `owner-gate` of its own. Only the App's signed check holds the gate's verdict out of its reach. A ruleset that requires it before `owner-gate.yml` signs holds every pull request: write it once the files of step 3 landed and the App's secrets are in the environment `factory`.
-
-  No `merge_queue` rule: a merge group runs on a branch of its own, which the environment that holds the App's key refuses, so `owner-gate (signed)` never reports on it and the group waits until it times out. `check.ts` reports a merge queue as missing its removal.
-
-  A bypass actor on a ruleset of `<BRANCH>` merges past the checks: the fix empties `bypass_actors`. `check.ts` reports them `not visible` when this token may not read them: ask the owner to look in the ruleset's settings.
-
-- **Auto-merge**: the cloud session enables it on its pull request; the fix allows it on the repository.
-- **Squash merge**: the ruleset allows only squash merges, so the repository must allow them.
-- **GitHub Actions**: it must be enabled and allow every action, or the three the workflows use: `actions/checkout`, `oven-sh/setup-bun` and `anthropics/claude-code-action`. With selected actions only, `check.ts` prints the line `ok`: have the owner check that those three are allowed.
-- **`CLAUDE_CODE_OAUTH_TOKEN`**: the token of the review and of the tier classifier. The owner generates it with `claude setup-token` and pastes it into `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo <REPO>`, in his terminal.
-- **`ROUTINE_FIRE_TOKEN`**: step 2.
-- **Environment `factory`**: it holds the App's secrets, and only a run on `<BRANCH>` reads them. `owner-gate.yml` runs on `pull_request_target`, on `<BRANCH>`, and names it; a workflow a pull request adds runs on the pull request's merge ref, which the environment refuses. The fix creates it with one deployment branch policy, `<BRANCH>`, and deletes any other. On a private repository GitHub offers environment secrets on a paid plan alone: without one, the key has nowhere a pull request cannot read it, so tell the owner the gate can be forged there.
-- **`AGENTS_APP_ID`** and **`AGENTS_APP_KEY`**: the factory's GitHub App, which signs the owner gate's verdict as `owner-gate (signed)` and arms the auto-merge of each pull request, so that the merge it makes starts the `push` run of CI on `<BRANCH>`; a merge armed with a workflow's own `GITHUB_TOKEN` starts none. An owner who already has such an App reuses it, and gives it *Checks* on *Read and write* if it lacks it. Otherwise he creates one in his browser: Settings → Developer settings → GitHub Apps → *New GitHub App*, any name, *Webhook* unticked, the repository permissions *Checks*, *Contents* and *Pull requests* on *Read and write*, *Only on this account*, *Create*. Then, on the App's page, *Install App* on the repository alone, and *Generate a private key*, which downloads a `.pem` file. In his terminal: `gh secret set AGENTS_APP_ID --env factory --repo <REPO>` with the *App ID* the App's page shows, and `gh secret set AGENTS_APP_KEY --env factory --repo <REPO> < <file>.pem`, then he deletes the file. No key passes through you. The key is never a repository secret: any workflow a pull request adds reads those, and would sign as the App. `check.ts` reports one, and its fix deletes it once the environment holds it. *Workflows* on *Read and write* is added to the App only if GitHub refuses its merge of a pull request that changes a workflow file.
+- **GitHub Actions**: it must be enabled and allow every action, or the three the workflows use: `actions/checkout`, `oven-sh/setup-bun` and `anthropics/claude-code-action`. With selected actions only, `check.ts` prints the line `ok`: have the owner check that those three are allowed. This one is his policy: ask before running its fix.
 
 On a private repository `check.ts` also prints what a workflow's token may do by default. The factory's workflows declare the permissions they need. A job of the repository's own that calls the API without declaring any, such as a CI step that lists pull requests, fails there: tell the owner which of his workflows declare none.
 
-On a public repository GitHub blocks the `pull_request_target` event unless a GitHub Actions policy allows it, since 2026-12-02. `owner-gate.yml` and `conflict.yml` run on that event, and `owner-gate` is a required check: without the policy it never reports and no pull request merges. The workflows read the pull request as data and never run its code, so allowing the event is safe for them. `check.ts` does not see the policy: ask the owner whether it exists, and if not, have him create it:
+`check.ts` does not see the Claude GitHub App on the repository, the routine, the environment on claude.ai nor the Actions policy: the guided steps cover them.
 
-1. Settings > Actions > Policies > New policy.
-2. Policy name, for example `allow pull_request_target`.
-3. Target workflows: leave "All workflows".
-4. Tick "Restrict events" and keep the list GitHub prefills, which allows every event, `pull_request_target` included. The list is an allowlist: an event removed from it is blocked.
-5. Enforcement status: "Active". Create.
-6. Check: in Settings > Actions > Policy insights, a new `pull_request_target` run no longer shows "Would block"; older runs keep that badge.
-
-A private repository needs no policy: GitHub does not block the event there.
-
-`check.ts` does not see the Claude GitHub App on the repository, nor the routine, nor the environment on claude.ai: step 2 covers the three.
-
-Run `check.ts` again after the fixes; it exits 0 once everything is in place.
+Run `check.ts` again after the fixes; it exits 0 once everything is in place. Re-running the whole install on a repository already set up writes nothing: `install.ts` prints `identical`, `github.ts plan` prints `identical`, and `check.ts` exits 0.
 
 ## 7. First run
 
@@ -211,4 +212,4 @@ then read the log again. `[cloud-setup] done` with no `FAILED` line, and nothing
 
 ## Report
 
-What `install.ts` wrote, merged and refused, and what the owner decided; the routine's directory and id; the environment's name and what its declaration holds; the verify recipe and the tier files shown to the owner; whether the cases are validated or the floor runs alone; each `check.ts` line still `missing` and what it waits for. The factory is ready when `check.ts` exits 0, the App has access and a first run started with no message from `cloud-tools.sh`.
+What `install.ts` wrote, merged and refused, and what the owner decided; the routine's directory and id; the environment's name and what its declaration holds; the verify recipe and the tier files shown to the owner; whether the cases are validated or the floor runs alone; the steps `github.ts apply` took; the gestures the owner made; `check.ts`'s last line, which counts the items by kind, automatic, guided and owner's, and each line still `missing` and what it waits for. The factory is ready when `check.ts` exits 0, the App has access and a first run started with no message from `cloud-tools.sh`.

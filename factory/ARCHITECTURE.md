@@ -117,7 +117,7 @@ What this repository runs and `factory/templates` does not ship yet, so an insta
 | `renovate-red.yml` | a repair issue per red Renovate update | no |
 | The brief's decision in `dispatch.yml` and `owner-gate.yml` | the owner's comment on his brief approves and starts what it lists | the label `ready` and `human-approved` alone |
 | `owner-gate (signed)` | opened and closed by the App, required by the ruleset | no signed check; the install's ruleset requires three checks |
-| The environment `factory` | holds the App's key | the install sets the App's key as a repository secret |
+| The environment `factory` | holds the App's key, read by `auto-merge.yml`, `dispatch.yml` and `owner-gate.yml` | `github.ts apply` creates it and the install guides the key into it, but no templated workflow reads it yet |
 | *Whose move* in `owner-gate.yml` | review and classifier on the owner's move; `--renovate` | `tier.ts` takes `--renovate`, no workflow passes it |
 | The `turn` job of `review.yml` | draft and ready carry the turn, `Tour n/3`, the fourth failure names the owner | a `live` job that reads the draft state |
 | `.claude/hooks/stop-publish.ts` | the end of turn opens the pull request | the Worker opens it, per `worker.md` |

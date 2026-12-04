@@ -5,16 +5,13 @@ import { run } from "../lib/platform/process.ts";
 import {
   ACTIONS_JQ,
   actionsOf,
-  appEnvironmentOf,
-  ENVIRONMENT_JQ,
   BYPASS_JQ,
   bypassOf,
   parseRepositoryLines,
-  parseRuleLines,
-  POLICIES_JQ,
   REPOSITORY_JQ,
-  RULES_JQ,
 } from "./check.ts";
+import { parseRuleLines, RULES_JQ } from "./gh.ts";
+import { appEnvironmentOf, ENVIRONMENT_JQ, POLICIES_JQ } from "./github.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures");
 
@@ -36,7 +33,7 @@ describe("the gh queries on the trial's answers", () => {
       pinned: new Map(),
       threadsResolved: true,
       mergeQueue: true,
-      rulesetId: "27380410",
+      repositoryRulesetIds: new Set(["27380410"]),
       rulesetIds: new Set(["27380410"]),
     });
   });
