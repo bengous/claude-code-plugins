@@ -30,6 +30,12 @@ export const BOT = "github-actions[bot]";
 /** The app whose check runs count: a run another app reports under the same name does not. */
 export const ACTIONS_APP = "github-actions";
 
+/**
+ * The check run `owner-decision.ts` adds on a pull request's head when the owner's comment on his brief approved
+ * it there: the owner gate verifies the comment it names, and a push leaves it on a commit that is no longer the head.
+ */
+export const APPROVAL = "approved on the brief";
+
 /** A pull request as `GET /repos/{repo}/pulls` returns it, the fields read here. */
 export interface ApiPull {
   readonly number: number;
@@ -47,6 +53,8 @@ export interface ApiCheckRun {
   readonly status: string;
   readonly conclusion: string | null;
   readonly app: { readonly slug: string } | null;
+  /** When the run ended, `null` while it runs. */
+  readonly completed_at?: string | null;
   /** The check suite of the workflow run that reported it: a re-run adds a check run to the same suite. */
   readonly check_suite: { readonly id: number };
 }
@@ -101,8 +109,20 @@ export function newestOf(name: string, runs: readonly ApiCheckRun[]): ApiCheckRu
 }
 
 /**
+ * Whether the owner's comment on his brief approved the head these check runs are on (`APPROVAL`) and his gate took
+ * it: one whose owner gate stayed red still waits on him, and the next brief lists it again.
+ */
+export function approvedOnBrief(runs: readonly ApiCheckRun[]): boolean {
+  return (
+    stateOf(APPROVAL, runs) === "completed/success" &&
+    stateOf("owner-gate", runs) === "completed/success"
+  );
+}
+
+/**
  * Whether the pull request, at its head, waits on the owner's `human-approved` label alone: ready, `tier:human`
- * without `human-approved` or `needs-human`, `test` and `review` green, and its owner gate ended on that head.
+ * without `human-approved` or `needs-human` nor his approval on the brief, `test` and `review` green, and its
+ * owner gate ended on that head.
  * `decide` and the owner's brief share it, so a pull request the brief leaves out keeps its mention.
  */
 export function waitsOnLabel(
@@ -116,6 +136,7 @@ export function waitsOnLabel(
     labels.includes("tier:human") &&
     !labels.includes("human-approved") &&
     !labels.includes("needs-human") &&
+    !approvedOnBrief(runs) &&
     stateOf("test", runs) === "completed/success" &&
     stateOf("review", runs) === "completed/success" &&
     // Until the owner gate has ended on the head, its tier label may still be an earlier head's.
@@ -149,7 +170,11 @@ export function decide(
   let waits: string;
   let wait: Wait;
 
-  if (labels.includes("tier:human") && !labels.includes("human-approved")) {
+  if (
+    labels.includes("tier:human") &&
+    !labels.includes("human-approved") &&
+    !approvedOnBrief(runs)
+  ) {
     if (!waitsOnLabel(pull, runs)) {
       return { kind: "skip", why: `${checks}: not waiting on the label alone` };
     }
@@ -162,7 +187,7 @@ export function decide(
     (labels.includes("tier:low") || labels.includes("tier:human")) &&
     pull.auto_merge === null
   ) {
-    // A tier:low pull request, or a tier:human one he approved: green, it merges once auto-merge is armed.
+    // A tier:low pull request, or a tier:human one he approved, by his label or on his brief: green, it merges once auto-merge is armed.
     if (!green || gate !== "completed/success") {
       return { kind: "skip", why: `${checks}: not waiting on a merge alone` };
     }

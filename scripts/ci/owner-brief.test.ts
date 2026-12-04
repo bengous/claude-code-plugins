@@ -280,6 +280,16 @@ describe("render and itemsOf", () => {
     expect(body).toContain("## Your issues that wait on `ready` (1)");
   });
 
+  test("prints the words the owner's comment decides it with, beside each item", () => {
+    const body = render(listed, "bengous", since);
+
+    expect(body).toContain("Comment `ok`, `oui`, `yes` on this brief");
+    expect(body).toContain(
+      "`ok` approves it at `abc1230`; `#7` in your comment leaves it waiting.",
+    );
+    expect(body).toContain("Issue: `ok` starts it, `#10` leaves it. <!-- brief:issue 10 -->");
+  });
+
   test("a script reads back each item, with the commit it was judged on", () => {
     expect(itemsOf(render(listed, "bengous", since))).toEqual([
       { kind: "pull", number: 7, sha: HEAD },

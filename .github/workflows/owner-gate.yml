@@ -29,7 +29,8 @@ jobs:
       AUTHOR: ${{ github.event.pull_request.user.login }}
       OWNER: bengous
     steps:
-      # The tier rules and the signer alone, from dev: the pull request's code is never checked out, and no file of
+      # The tier rules, the signer and the reader of the owner's approval on his brief alone, from dev: the pull
+      # request's code is never checked out, and no file of
       # the repository's root configures the bun that runs tier.ts.
       # tier.ts reads the rest of the base branch through git, for the files a sensitive file imports.
       - uses: actions/checkout@v7.0.1
@@ -39,6 +40,9 @@ jobs:
             .github/CODEOWNERS
             scripts/ci/signed-check.ts
             scripts/ci/arm-auto-merge.ts
+            scripts/ci/owner-decision.ts
+            scripts/ci/owner-brief.ts
+            scripts/ci/owner-mention.ts
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@v2.2.0
         continue-on-error: true
@@ -109,6 +113,10 @@ jobs:
           labels=$(gh api "repos/$REPO/issues/$PR/labels" --paginate --jq '.[].name')
           if grep -qx human-approved <<<"$labels"; then
             gh api -X DELETE "repos/$REPO/issues/$PR/labels/human-approved" --silent
+          fi
+          # Nor the one his comment on his brief gave: its check run stays on the commit before.
+          if grep -qx brief-approved <<<"$labels"; then
+            gh api -X DELETE "repos/$REPO/issues/$PR/labels/brief-approved" --silent
           fi
       # A change of base reruns nothing: this check stays red on the head until a push runs it against dev.
       - name: Judge pull requests against dev only
@@ -308,7 +316,11 @@ jobs:
             echo "Approved by $OWNER."
             exit 0
           fi
-          echo "::error::Tier human: $OWNER adds the human-approved label, which holds for this commit alone."
+          # Or his comment on his brief approved this head: dispatch.yml marked it, and the script reads the comment again.
+          if bun ./scripts/ci/owner-decision.ts gate --repo "$REPO" --owner "$OWNER" --pr "$PR" --head "$HEAD"; then
+            exit 0
+          fi
+          echo "::error::Tier human: $OWNER adds the human-approved label, or comments ok on his brief, which holds for this commit alone."
           exit 1
       - name: Close the signed owner-gate
         if: always() && steps.signed.outputs.id != ''

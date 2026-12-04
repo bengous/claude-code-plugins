@@ -1,22 +1,43 @@
 name: Dispatch
+# The owner starts an issue with his ready label, or with his comment on his brief (scripts/ci/owner-brief.ts), which
+# also approves the pull requests it lists: scripts/ci/owner-decision.ts, from dev, verifies the comment, labels
+# each issue it starts ready, and this fires the routine on each. A label the workflow's own token adds starts no run.
 on:
   issues:
     types: [labeled]
+  issue_comment:
+    types: [created]
 jobs:
   dispatch:
-    if: github.event.label.name == 'ready' && github.event.sender.login == 'bengous' && github.event.issue.user.login == 'bengous'
+    if: >-
+      (github.event_name == 'issues' && github.event.label.name == 'ready' && github.event.sender.login == 'bengous' && github.event.issue.user.login == 'bengous') ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request && contains(github.event.issue.labels.*.name, 'brief') && github.event.comment.user.login == 'bengous')
     runs-on: ubuntu-latest
+    # The App's key, which only a run on dev reaches: an issue's or a comment's event runs on dev.
+    environment:
+      name: factory
+      deployment: false
+    # Two comments on one brief at once would both start the same issues; each label of ready runs on its own.
+    concurrency:
+      group: dispatch-${{ github.event_name == 'issue_comment' && format('brief-{0}', github.event.issue.number) || github.run_id }}
+      cancel-in-progress: false
     permissions:
-      issues: read
+      contents: read
+      issues: write
+      pull-requests: read
+      # The approval's check run on each pull request's head.
+      checks: write
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
-      ISSUE: ${{ github.event.issue.number }}
       OWNER: bengous
       FIRE_URL: https://api.anthropic.com/v1/claude_code/routines/trig_013GFViM3BmyhPaxNajFrzxE/fire
       FIRE_TOKEN: ${{ secrets.ROUTINE_FIRE_TOKEN }}
     steps:
-      - name: Fire the routine for an issue the owner labeled ready
+      - name: The issue the owner labeled ready
+        if: github.event_name == 'issues'
+        env:
+          ISSUE: ${{ github.event.issue.number }}
         run: |
           set -euo pipefail
           # An agent acts with the owner's account but through the Claude GitHub App; only a label added without an app counts.
@@ -26,9 +47,36 @@ jobs:
             echo "::error::The ready label on #$ISSUE was not added by $OWNER."
             exit 1
           fi
-          curl -sS --fail-with-body -X POST "$FIRE_URL" \
-            -H "Authorization: Bearer $FIRE_TOKEN" \
-            -H "anthropic-beta: experimental-cc-routine-2026-04-01" \
-            -H "anthropic-version: 2023-06-01" \
-            -H "Content-Type: application/json" \
-            -d "{\"text\": \"Work on issue #$ISSUE.\"}" | jq -r .claude_code_session_url
+          echo "$ISSUE" > "$RUNNER_TEMP/started"
+      # The script alone, from dev: no code of a pull request is checked out, and no file of the root configures bun.
+      - uses: actions/checkout@v7.0.1
+        if: github.event_name == 'issue_comment'
+        with:
+          ref: dev
+          sparse-checkout: |
+            scripts/ci/owner-decision.ts
+            scripts/ci/owner-brief.ts
+            scripts/ci/owner-mention.ts
+            scripts/ci/arm-auto-merge.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@v2.2.0
+        if: github.event_name == 'issue_comment'
+      - name: What the owner's comment on his brief approves and starts
+        if: github.event_name == 'issue_comment'
+        env:
+          COMMENT: ${{ github.event.comment.id }}
+          # The factory's App labels each approved pull request: its event starts the owner gate, as dev holds it.
+          APP_ID: ${{ secrets.AGENTS_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
+        run: bun ./scripts/ci/owner-decision.ts decide --repo "$REPO" --owner "$OWNER" --comment "$COMMENT" > "$RUNNER_TEMP/started"
+      - name: Fire the routine for each issue the owner started
+        run: |
+          set -euo pipefail
+          while read -r issue; do
+            curl -sS --fail-with-body -X POST "$FIRE_URL" \
+              -H "Authorization: Bearer $FIRE_TOKEN" \
+              -H "anthropic-beta: experimental-cc-routine-2026-04-01" \
+              -H "anthropic-version: 2023-06-01" \
+              -H "Content-Type: application/json" \
+              -d "{\"text\": \"Work on issue #$issue.\"}" | jq -r .claude_code_session_url
+          done < "$RUNNER_TEMP/started"

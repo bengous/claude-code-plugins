@@ -160,5 +160,9 @@ test("every job that reads the App's key runs in the environment only dev reache
     }
   }
 
-  expect(readers.toSorted()).toEqual(["auto-merge.yml:arm", "owner-gate.yml:owner-gate"]);
+  expect(readers.toSorted()).toEqual([
+    "auto-merge.yml:arm",
+    "dispatch.yml:dispatch",
+    "owner-gate.yml:owner-gate",
+  ]);
 });

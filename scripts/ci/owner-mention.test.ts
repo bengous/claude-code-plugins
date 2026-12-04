@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { parse } from "yaml";
 
 import {
+  APPROVAL,
   type ApiCheckRun,
   type ApiCheckRunPage,
   type ApiComment,
@@ -175,6 +176,17 @@ describe("decide", () => {
     ],
   ])("%s gets one mention that it waits on the owner's merge", (_, pr) => {
     const decision = decide(pr, allGreen(), [], "bengous");
+
+    expect(decision.kind).toBe("mention");
+
+    if (decision.kind !== "mention") return;
+
+    expect(decision.body).toContain("has no auto-merge armed, so it waits on your merge alone");
+  });
+
+  test("a tier:human pull request the owner approved on his brief waits on his merge, not on his label", () => {
+    const runs = [...allGreen(), run(APPROVAL, "success")];
+    const decision = decide(pull(7, ["tier:human"]), runs, [], "bengous");
 
     expect(decision.kind).toBe("mention");
 
