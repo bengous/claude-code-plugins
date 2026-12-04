@@ -29,6 +29,10 @@ function labeled(
 
 const APP = { slug: "claude" };
 
+function closedBy(login = OWNER, app: ApiEvent["performed_via_github_app"] = null): ApiEvent {
+  return { event: "closed", actor: { login }, performed_via_github_app: app };
+}
+
 describe("closingRefs", () => {
   test("reads each issue a closing keyword names, once", () => {
     expect(closingRefs("Closes #695.\n\nfixes #12, Resolved: #7 and see #3. closes #695")).toEqual([
@@ -175,12 +179,12 @@ describe("close", () => {
   test("a report closed without a merge closes its issue and takes in-progress off", async () => {
     const { gh, writes } = fakeGh({
       "repos/o/r/pulls/9": pull(),
-      [events(9)]: [[labeled("exploratory")]],
+      [events(9)]: [[labeled("exploratory"), closedBy()]],
       [events(5)]: [[]],
       "repos/o/r/issues/5": issue(),
     });
 
-    expect(await close(gh, "o/r", 9)).toBe("#9, a report closed unmerged, closes #5");
+    expect(await close(gh, "o/r", 9, OWNER)).toBe("#9, a report closed unmerged, closes #5");
     expect(writes).toEqual([
       [
         "api",
@@ -197,21 +201,38 @@ describe("close", () => {
     ]);
   });
 
+  test.each<[string, ApiEvent]>([
+    ["someone else", closedBy("someone")],
+    ["the owner's login through an app", closedBy(OWNER, APP)],
+  ])("a report closed by %s leaves its issue open", async (_, closing) => {
+    const { gh, writes } = fakeGh({
+      "repos/o/r/pulls/9": pull(),
+      [events(9)]: [[closing]],
+      [events(5)]: [[labeled("exploratory")]],
+      "repos/o/r/issues/5": issue(),
+    });
+
+    expect(await close(gh, "o/r", 9, OWNER)).toBe(
+      "#9, a report, was not closed by bengous without an app: its issues stay as they are",
+    );
+    expect(writes).toEqual([]);
+  });
+
   test("a pull request that is no report, closed without a merge, leaves its issue open", async () => {
     const { gh, writes } = fakeGh({
       "repos/o/r/pulls/9": pull(),
-      [events(9)]: [[]],
+      [events(9)]: [[closedBy()]],
       [events(5)]: [[labeled("ready")]],
     });
 
-    expect(await close(gh, "o/r", 9)).toBe("#9 is no report: its issues stay as they are");
+    expect(await close(gh, "o/r", 9, OWNER)).toBe("#9 is no report: its issues stay as they are");
     expect(writes).toEqual([]);
   });
 
   test("a merged one leaves its issues to its Closes", async () => {
     const { gh, writes } = fakeGh({ "repos/o/r/pulls/9": pull({ merged_at: "2026-12-04" }) });
 
-    expect(await close(gh, "o/r", 9)).toBe("#9 merged: its Closes closed its issues");
+    expect(await close(gh, "o/r", 9, OWNER)).toBe("#9 merged: its Closes closed its issues");
     expect(writes).toEqual([]);
   });
 });
@@ -224,17 +245,18 @@ describe("parseArgs", () => {
       pr: 9,
       owner: OWNER,
     });
-    expect(parseArgs(["close", "--repo", "o/r", "--pr", "9"])).toEqual({
+    expect(parseArgs(["close", "--repo", "o/r", "--pr", "9", "--owner", OWNER])).toEqual({
       command: "close",
       repo: "o/r",
       pr: 9,
+      owner: OWNER,
     });
   });
 
   test.each([
     [["gate", "--repo", "o/r", "--pr", "9"]],
     [["close", "--repo", "o/r", "--pr", "x"]],
-    [["close", "--repo", "o/r", "--pr", "9", "--owner", OWNER]],
+    [["close", "--repo", "o/r", "--pr", "9"]],
     [["hold", "--repo", "o/r", "--pr", "9"]],
   ])("refuses %p", (args) => {
     expect(parseArgs(args)).toBeNull();
@@ -281,6 +303,8 @@ describe("the workflows", () => {
     expect(job?.if).toContain("!github.event.pull_request.merged");
     expect(job?.steps[0]?.with?.ref).toBe("dev");
     expect(job?.steps[0]?.with?.["sparse-checkout"]).toContain("scripts/ci/report-hold.ts");
-    expect(job?.steps.at(-1)?.run).toContain("report-hold.ts close");
+    expect(job?.steps.at(-1)?.run).toContain(
+      'report-hold.ts close --repo "$REPO" --pr "$PR" --owner "$OWNER"',
+    );
   });
 });

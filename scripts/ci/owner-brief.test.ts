@@ -118,12 +118,21 @@ describe("waitsOnLabel", () => {
     expect(waitsOnLabel(open(7, ["tier:human"]), green())).toBe(true);
   });
 
+  test("a report held for the owner to read waits on his merge-report, not his label", () => {
+    expect(waitsOnLabel(open(7, ["tier:human", "exploratory"]), green())).toBe(false);
+  });
+
+  test("a report the owner released waits on his label as any tier:human pull request", () => {
+    expect(waitsOnLabel(open(7, ["tier:human", "exploratory", "merge-report"]), green())).toBe(
+      true,
+    );
+  });
+
   test.each<[string, ApiOpenPull, () => ApiCheckRun[]]>([
     ["a draft", open(7, ["tier:human"], { draft: true }), green],
     ["a tier:low one", open(7, ["tier:low"]), green],
     ["one approved", open(7, ["tier:human", "human-approved"]), green],
     ["one the factory stopped", open(7, ["tier:human", "needs-human"]), green],
-    ["a report, held for the owner to read", open(7, ["tier:human", "exploratory"]), green],
     [
       "a red test",
       open(7, ["tier:human"]),

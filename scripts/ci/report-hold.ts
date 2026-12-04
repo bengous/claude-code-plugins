@@ -5,7 +5,7 @@
  * a change to land, so the factory never merges it unless he says so. Two commands, both run from `dev`:
  *
  *   bun ./scripts/ci/report-hold.ts gate --repo <owner/name> --pr <number> --owner <login>
- *   bun ./scripts/ci/report-hold.ts close --repo <owner/name> --pr <number>
+ *   bun ./scripts/ci/report-hold.ts close --repo <owner/name> --pr <number> --owner <login>
  *
  * A pull request is held once it, or an issue its body closes (`Closes #N`), was ever labelled `exploratory`: a label
  * removed since, by anyone, still counts, so the hold is set once and stays. Only the owner lifts it, with the label
@@ -14,8 +14,8 @@
  * `gate`, the owner gate's first judgement, reads no diff: a pull request it holds gets the label `exploratory`, which
  * says why, loses any tier label, and fails the gate; a released one or one that is no report passes on to the tier.
  *
- * `close`, when a pull request closes without a merge: a held one closes each open issue its body closes, which a
- * merge alone would have done, and takes their `in-progress` off, since a close by the workflow's own token starts no
+ * `close`, when a pull request closes without a merge: a held one the owner closed, under his login without an app,
+ * closes each open issue its body closes, which a merge alone would have done, and takes their `in-progress` off, since a close by the workflow's own token starts no
  * `unclaim.yml`.
  */
 
@@ -84,6 +84,13 @@ export type Verdict =
   | { readonly kind: "free" }
   | { readonly kind: "released" }
   | { readonly kind: "held"; readonly why: string };
+
+/** Whether the pull request's last close is the owner's, under his login with no app: his word that he read it. */
+export function closedByOwner(events: readonly ApiEvent[], owner: string): boolean {
+  const last = events.filter((event) => event.event === "closed").at(-1);
+
+  return last?.actor?.login === owner && last.performed_via_github_app === null;
+}
 
 /** The hold of a pull request from its events and those of each issue it closes, keyed by number. */
 export function judge(
@@ -197,7 +204,7 @@ export async function gate(gh: Gh, repo: string, pr: number, owner: string): Pro
 }
 
 /** On a pull request closed without a merge: closes the issues a held one answers, and takes their claim off. */
-export async function close(gh: Gh, repo: string, pr: number): Promise<string> {
+export async function close(gh: Gh, repo: string, pr: number, owner: string): Promise<string> {
   const pull = await json<ApiPull>(gh, `repos/${repo}/pulls/${pr}`);
 
   if (pull.merged_at !== null) return `#${pr} merged: its Closes closed its issues`;
@@ -205,9 +212,15 @@ export async function close(gh: Gh, repo: string, pr: number): Promise<string> {
   const refs = closingRefs(pull.body);
   const issues = await issuesOf(gh, repo, refs);
 
-  // The owner is no matter here: whether he released it or not, its close says he read it.
-  if (judge(await eventsOf(gh, repo, pr), issues, "").kind === "free") {
+  const events = await eventsOf(gh, repo, pr);
+
+  if (judge(events, issues, owner).kind === "free") {
     return `#${pr} is no report: its issues stay as they are`;
+  }
+
+  // A Worker, an app or anyone else who closes it leaves its issue to the owner.
+  if (!closedByOwner(events, owner)) {
+    return `#${pr}, a report, was not closed by ${owner} without an app: its issues stay as they are`;
   }
 
   const closed: string[] = [];
@@ -244,7 +257,12 @@ export async function close(gh: Gh, repo: string, pr: number): Promise<string> {
 
 export type Args =
   | { readonly command: "gate"; readonly repo: string; readonly pr: number; readonly owner: string }
-  | { readonly command: "close"; readonly repo: string; readonly pr: number };
+  | {
+      readonly command: "close";
+      readonly repo: string;
+      readonly pr: number;
+      readonly owner: string;
+    };
 
 export function parseArgs(args: readonly string[]): Args | null {
   const [command, f1, repo, f2, pr, f3, owner, ...extra] = args;
@@ -252,11 +270,14 @@ export function parseArgs(args: readonly string[]): Args | null {
   if (f1 !== "--repo" || repo === undefined || f2 !== "--pr" || !/^\d+$/u.test(pr ?? ""))
     return null;
 
-  if (command === "gate" && f3 === "--owner" && owner !== undefined && extra.length === 0) {
+  if (
+    (command === "gate" || command === "close") &&
+    f3 === "--owner" &&
+    owner !== undefined &&
+    extra.length === 0
+  ) {
     return { command, repo, pr: Number(pr), owner };
   }
-
-  if (command === "close" && f3 === undefined) return { command, repo, pr: Number(pr) };
 
   return null;
 }
@@ -276,13 +297,13 @@ if (import.meta.main) {
   if (parsed === null) {
     console.error(
       "usage: bun ./scripts/ci/report-hold.ts gate --repo <owner/name> --pr <number> --owner <login>\n" +
-        "       bun ./scripts/ci/report-hold.ts close --repo <owner/name> --pr <number>",
+        "       bun ./scripts/ci/report-hold.ts close --repo <owner/name> --pr <number> --owner <login>",
     );
     process.exit(2);
   }
 
   if (parsed.command === "close") {
-    console.log(`report-hold: ${await close(ghCli, parsed.repo, parsed.pr)}`);
+    console.log(`report-hold: ${await close(ghCli, parsed.repo, parsed.pr, parsed.owner)}`);
   } else {
     const outcome = await gate(ghCli, parsed.repo, parsed.pr, parsed.owner);
 

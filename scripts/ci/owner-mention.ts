@@ -237,7 +237,8 @@ export function waitsOnLabel(
     labels.includes("tier:human") &&
     !labels.includes("human-approved") &&
     !labels.includes("needs-human") &&
-    !labels.includes(REPORT_LABEL) &&
+    // A report held for him to read waits on his merge-report, not his human-approved; a released one waits as any.
+    !(labels.includes(REPORT_LABEL) && !labels.includes(RELEASE_LABEL)) &&
     !approvedOnBrief(runs) &&
     stateOf("test", runs) === "completed/success" &&
     stateOf("review", runs) === "completed/success" &&
