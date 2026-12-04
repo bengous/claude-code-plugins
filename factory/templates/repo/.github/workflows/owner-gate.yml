@@ -9,6 +9,10 @@ jobs:
     # The merge queue requires every required check on its merge group; a skipped job reports success.
     if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
+    # The App's key, which only a run on {{BRANCH}} reaches: a workflow a pull request adds runs on its merge ref.
+    environment:
+      name: factory
+      deployment: false
     permissions:
       contents: read
       pull-requests: write
@@ -22,6 +26,31 @@ jobs:
       ACTION: ${{ github.event.action }}
       OWNER: {{OWNER}}
     steps:
+      # The tier rules and the signer alone, from {{BRANCH}}: the pull request's code is never checked out, and no
+      # file of the repository's root configures the bun that runs them.
+      # tier.ts reads the rest of the base branch through git, for the files a sensitive file imports.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/factory
+            .github/CODEOWNERS
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@v2
+        continue-on-error: true
+      # The ruleset of {{BRANCH}} requires `owner-gate (signed)` from the factory's App: a workflow of the pull
+      # request can delete this run and report an `owner-gate` of its own, never write as the App. Opened first, so
+      # the verdict it signs is the whole job's; an App that cannot sign leaves it missing, which holds the merge.
+      - name: Open the signed owner-gate
+        id: signed
+        continue-on-error: true
+        env:
+          APP_ID: ${{ secrets.AGENTS_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
+        run: |
+          set -euo pipefail
+          out=$(bun .github/factory/signed-check.ts open --repo "$REPO" --check owner-gate --head "$HEAD")
+          echo "$out"
+          echo "id=$(tail -n1 <<<"$out")" >> "$GITHUB_OUTPUT"
       - name: A push ends the owner's approval
         if: github.event.action == 'synchronize' || github.event.action == 'reopened'
         run: |
@@ -41,18 +70,7 @@ jobs:
             echo "::error::This pull request's base is not {{BRANCH}}: the factory judges pull requests against {{BRANCH}} only."
             exit 1
           fi
-      # The tier rules alone, from {{BRANCH}}: the pull request's code is never checked out, and no file of
-      # the repository's root configures the bun that runs tier.ts.
-      # tier.ts reads the rest of the base branch through git, for the files a sensitive file imports.
-      - uses: actions/checkout@v7
-        with:
-          sparse-checkout: |
-            .github/factory
-            .github/CODEOWNERS
-          sparse-checkout-cone-mode: false
       # A step that fails from here to the verdict leaves no tier, which the last step reads as human.
-      - uses: oven-sh/setup-bun@v2
-        continue-on-error: true
       - name: Tier of the head commit
         id: tier
         continue-on-error: true
@@ -112,3 +130,11 @@ jobs:
           fi
           echo "::error::Tier human: $OWNER adds the human-approved label, which holds for this commit alone."
           exit 1
+      - name: Close the signed owner-gate
+        if: always() && steps.signed.outputs.id != ''
+        env:
+          APP_ID: ${{ secrets.AGENTS_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
+          ID: ${{ steps.signed.outputs.id }}
+          STATUS: ${{ job.status }}
+        run: bun .github/factory/signed-check.ts close --repo "$REPO" --id "$ID" --conclusion "$STATUS"
