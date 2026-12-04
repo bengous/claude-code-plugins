@@ -11,6 +11,12 @@ interface Workflow {
   >;
 }
 
+/** The trunk-red workflow of this repository, and the template other repositories get. */
+const WORKFLOWS = [
+  ".github/workflows/trunk-red.yml",
+  "factory/templates/repo/.github/workflows/trunk-red.yml",
+] as const;
+
 let bin = "";
 
 beforeEach(() => {
@@ -27,6 +33,7 @@ interface Issue {
   readonly user: { readonly login: string };
   readonly state_reason?: string;
   readonly closed_at?: string;
+  readonly closed_by?: { readonly login: string };
 }
 
 interface IssueEvent {
@@ -65,7 +72,7 @@ const GREEN: Run = {
 function issue(
   number: number,
   labels: readonly string[],
-  closed: Pick<Issue, "state_reason" | "closed_at"> = {},
+  closed: Pick<Issue, "state_reason" | "closed_at" | "closed_by"> = {},
 ): Issue {
   return {
     number,
@@ -79,10 +86,11 @@ function issue(
  * through the step's own `--jq` filter, and a `curl` that records the fire. */
 async function runStep(
   fixtures: Fixtures,
+  file: string = WORKFLOWS[0],
 ): Promise<{ code: number; calls: string[]; out: string }> {
-  const workflow: Workflow = parse(
-    await Bun.file(join(import.meta.dir, "../../.github/workflows/trunk-red.yml")).text(),
-  );
+  // A template's placeholders, such as `{{BRANCH}}`, are no YAML: each reads as `__BRANCH__` here.
+  const text = await Bun.file(join(import.meta.dir, "../..", file)).text();
+  const workflow: Workflow = parse(text.replaceAll(/\{\{(?<name>\w+)\}\}/gu, "__$<name>__"));
 
   const script = workflow.jobs["trunk-red"]?.steps?.[0]?.run ?? "";
   const calls = join(bin, "calls");
@@ -206,8 +214,16 @@ test("an issue a green run closed is no repair: the next red run opens a ready i
   const { code, calls } = await runStep({
     newest: { ...GREEN, conclusion: "failure" },
     closed: [
-      issue(4, ["trunk-red"], { state_reason: "not_planned", closed_at: "2026-11-01T00:00:00Z" }),
-      issue(5, ["trunk-red"], { state_reason: "not_planned", closed_at: "2026-11-02T00:00:00Z" }),
+      issue(4, ["trunk-red"], {
+        state_reason: "not_planned",
+        closed_at: "2026-11-01T00:00:00Z",
+        closed_by: { login: "github-actions[bot]" },
+      }),
+      issue(5, ["trunk-red"], {
+        state_reason: "not_planned",
+        closed_at: "2026-11-02T00:00:00Z",
+        closed_by: { login: "github-actions[bot]" },
+      }),
     ],
   });
 
@@ -217,6 +233,36 @@ test("an issue a green run closed is no repair: the next red run opens a ready i
   );
   expect(calls).toContain("curl");
 });
+
+test.each(WORKFLOWS)(
+  "%s: two repair issues closed by anyone else, as not planned too, stop the repairs",
+  async (file) => {
+    const { code, calls } = await runStep(
+      {
+        newest: { ...GREEN, conclusion: "failure" },
+        closed: [
+          issue(4, ["trunk-red"], {
+            state_reason: "not_planned",
+            closed_at: "2026-11-01T00:00:00Z",
+            closed_by: { login: "owner" },
+          }),
+          issue(5, ["trunk-red"], {
+            state_reason: "completed",
+            closed_at: "2026-11-02T00:00:00Z",
+            closed_by: { login: "owner" },
+          }),
+        ],
+      },
+      file,
+    );
+
+    expect(code).toBe(0);
+    expect(calls.find((call) => call.startsWith("gh api -X POST repos/o/r/issues -f"))).toContain(
+      "labels[]=needs-human",
+    );
+    expect(calls).not.toContain("curl");
+  },
+);
 
 function ready(login: string, app: IssueEvent["performed_via_github_app"] = null): IssueEvent {
   return {

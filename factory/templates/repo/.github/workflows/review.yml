@@ -159,11 +159,20 @@ jobs:
             echo "::error::This pull request's base is not {{BRANCH}}: the factory judges pull requests against {{BRANCH}} only."
             exit 1
           fi
+      # A stopped pull request goes on once the label is off and the owner has commented on it, with no app
+      # behind his comment, since the factory last put the label on. The label's removal alone restarts nothing.
       - name: Hold a pull request the factory stopped
         run: |
           set -euo pipefail
           labels=$(gh api "repos/$REPO/issues/$PR/labels" --paginate --jq '.[].name')
-          if grep -qx needs-human <<<"$labels"; then
+          stopped=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" \
+            --jq '.[] | select(.event == "labeled" and .label.name == "needs-human") | .created_at' | tail -n1)
+          said=""
+          if [ -n "$stopped" ]; then
+            said=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+              --jq ".[] | select(.user.login == \"$OWNER\" and .performed_via_github_app == null and .created_at > \"$stopped\") | .created_at" | tail -n1)
+          fi
+          if grep -qx needs-human <<<"$labels" || { [ -n "$stopped" ] && [ -z "$said" ]; }; then
             echo "::error::needs-human: the factory stopped this pull request. $OWNER comments what to do and removes the label."
             exit 1
           fi
