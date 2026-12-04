@@ -182,6 +182,17 @@ test("a draft's held review is no failed round: its run read nothing", async () 
   ).toBe("0");
 });
 
+test("a review whose read job failed, an outage and no verdict, is no failed round", async () => {
+  expect(
+    await failedRounds([
+      [
+        checkRun("review (read)", "failure", REVIEW_SUITE),
+        checkRun("review", "failure", REVIEW_SUITE),
+      ],
+    ]),
+  ).toBe("0");
+});
+
 test("a review that read the commit and failed is one", async () => {
   expect(
     await failedRounds([

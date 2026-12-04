@@ -730,7 +730,7 @@ describe("the environment factory", () => {
 describe("the report's count", () => {
   test("a repository set up counts every kind ok", () => {
     expect(tally(evaluate(COMPLETE))).toBe(
-      "gestures: automatic 19/19 ok, guided 5/5 ok, owner's 41/41 ok",
+      "gestures: automatic 19/19 ok, guided 5/5 ok, owner's 43/43 ok",
     );
   });
 
@@ -740,7 +740,7 @@ describe("the report's count", () => {
     );
 
     expect(report.split("\n").at(-1)).toBe(
-      "gestures: automatic 9/19 ok, guided 3/5 ok, owner's 41/41 ok",
+      "gestures: automatic 9/19 ok, guided 3/5 ok, owner's 43/43 ok",
     );
   });
 });

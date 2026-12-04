@@ -230,5 +230,5 @@ test("every template job that reads the App's key runs in the environment only t
     }
   }
 
-  expect(readers).toEqual(["owner-gate.yml:owner-gate"]);
+  expect(readers).toEqual(["owner-gate.yml:owner-gate", "review-relaunch.yml:relaunch"]);
 });

@@ -1,0 +1,258 @@
+#!/usr/bin/env bun
+
+/**
+ * Runs the review again on each pull request whose last review failed before it reached a verdict: the job that
+ * reads the pull request, or the one that decides whose turn it is, failed (a token refused, the model's API down,
+ * `review.yml` broken on `dev`), so no round judged its content. Such a pull request stays red, its content not at
+ * fault, until something starts a new run. A re-run of the failed run replays the workflow as it was then, broken
+ * version included; a new event runs `review.yml` as `dev` holds it now. So the factory's App turns the pull request
+ * into a draft and marks it ready again, which a person's move would do too and the workflow's own `GITHUB_TOKEN`
+ * cannot: GitHub starts no run on what that token does. `review-relaunch.yml` runs it from `dev` once a review run
+ * succeeds or `review.yml` changes on `dev`, the two signs that the review works again:
+ *
+ *   bun ./scripts/ci/review-relaunch.ts --repo <owner/name> --base <branch>
+ *
+ * A review that failed on the content, its read job green, is not run again: that verdict stands. Nor is a draft, a
+ * pull request labelled `needs-human`, one from a fork, or one whose review is running. A failure before a verdict
+ * counts no failed round: `review.yml` counts a red `review` only where `review (read)` of the same run is green.
+ */
+
+import {
+  type ApiPull,
+  appEnv,
+  call,
+  type Env,
+  type Fetch,
+  listOf,
+  mutate,
+  withAppToken,
+} from "./arm-auto-merge.ts";
+
+/** The workflow whose runs are read and started again. */
+export const REVIEW_WORKFLOW = ".github/workflows/review.yml";
+
+/** The check of `review.yml` the ruleset requires: its verdict job. */
+export const REVIEW_CHECK = "review";
+
+/** An open pull request as `GET /repos/{repo}/pulls` lists it, the fields read here. */
+export interface ApiOpenPull extends Pick<ApiPull, "node_id" | "draft" | "labels"> {
+  readonly number: number;
+  readonly head: { readonly sha: string; readonly repo: { readonly full_name: string } | null };
+}
+
+/** A check run as `GET .../check-runs` returns it, the fields read here. */
+export interface ApiCheckRun {
+  readonly id: number;
+  readonly name: string;
+  readonly status: string;
+  readonly conclusion: string | null;
+  readonly check_suite: { readonly id: number };
+  readonly app: { readonly slug: string } | null;
+}
+
+/** A workflow run as `GET /repos/{repo}/actions/runs` returns it, the fields read here. */
+export interface ApiWorkflowRun {
+  readonly path: string;
+  readonly status: string;
+}
+
+/** The newest `review` check run GitHub Actions wrote, the one GitHub judges the head by; `null` when there is none. */
+export function latestReview(runs: readonly ApiCheckRun[]): ApiCheckRun | null {
+  return runs
+    .filter((run) => run.name === REVIEW_CHECK && run.app?.slug === "github-actions")
+    .reduce<ApiCheckRun | null>((newest, run) => {
+      if (newest === null) return run;
+
+      if (run.check_suite.id !== newest.check_suite.id) {
+        return run.check_suite.id > newest.check_suite.id ? run : newest;
+      }
+
+      return run.id > newest.id ? run : newest;
+    }, null);
+}
+
+/**
+ * Whether a run of `review.yml`, given the check runs of its jobs, failed before a verdict: a job before `review`
+ * failed. Those jobs fail on nothing the pull request holds; a finding fails `review` alone.
+ */
+export function failedBeforeVerdict(suite: readonly ApiCheckRun[]): boolean {
+  return suite.some(
+    (run) =>
+      run.name !== REVIEW_CHECK &&
+      run.app?.slug === "github-actions" &&
+      run.conclusion === "failure",
+  );
+}
+
+export type Decision =
+  | { readonly kind: "relaunch" }
+  | { readonly kind: "skip"; readonly why: string };
+
+/** What the pull request's own state says before its checks are read: `null` when they decide. */
+export function precheck(pull: ApiOpenPull, repo: string): Decision | null {
+  if (pull.draft) return { kind: "skip", why: "a draft, the worker's turn" };
+
+  if (pull.labels.some((label) => label.name === "needs-human")) {
+    return { kind: "skip", why: "labelled needs-human: the factory stopped it" };
+  }
+
+  if (pull.head.repo?.full_name !== repo) {
+    return { kind: "skip", why: "its branch is not in this repository" };
+  }
+
+  return null;
+}
+
+/** Whether the review of a head is run again, from its review check runs, the jobs of the newest one's run and the head's workflow runs. */
+export function decide(
+  reviews: readonly ApiCheckRun[],
+  suite: readonly ApiCheckRun[],
+  runs: readonly ApiWorkflowRun[],
+): Decision {
+  if (runs.some((run) => run.path === REVIEW_WORKFLOW && run.status !== "completed")) {
+    return { kind: "skip", why: "a review is running" };
+  }
+
+  const latest = latestReview(reviews);
+
+  if (latest === null) return { kind: "skip", why: "no review on its head" };
+
+  if (latest.conclusion !== "failure") {
+    return { kind: "skip", why: `its review ended ${latest.conclusion ?? latest.status}` };
+  }
+
+  if (!failedBeforeVerdict(suite)) {
+    return { kind: "skip", why: "its review failed on the content: the verdict stands" };
+  }
+
+  return { kind: "relaunch" };
+}
+
+export const TO_DRAFT =
+  "mutation($id: ID!) { convertPullRequestToDraft(input: { pullRequestId: $id }) { clientMutationId } }";
+
+export const TO_READY =
+  "mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { clientMutationId } }";
+
+/** Decides every open pull request against `base`, starts the review of the ones a failure before a verdict left red, and says what it did, one line each. */
+export async function relaunch(
+  fetch: Fetch,
+  env: Env,
+  repo: string,
+  base: string,
+): Promise<string[]> {
+  const actions = { authorization: `Bearer ${env.githubToken}` };
+  const api = `${env.api}/repos/${repo}`;
+
+  const pulls = await listOf<ApiOpenPull>(
+    fetch,
+    `${api}/pulls?state=open&base=${encodeURIComponent(base)}&per_page=100`,
+    actions,
+  );
+
+  const lines: string[] = [];
+  const chosen: ApiOpenPull[] = [];
+
+  for (const pull of pulls) {
+    let decision = precheck(pull, repo);
+
+    if (decision === null) {
+      const checks = (url: string): Promise<readonly ApiCheckRun[]> =>
+        call(fetch, url, { headers: actions }).then(
+          // SAFETY: GET .../check-runs answers `{ check_runs }`, an array of check runs.
+          (text) =>
+            (JSON.parse(text) as { readonly check_runs: readonly ApiCheckRun[] }).check_runs,
+        );
+
+      const reviews = await checks(
+        `${api}/commits/${pull.head.sha}/check-runs?check_name=${REVIEW_CHECK}&filter=all&per_page=100`,
+      );
+
+      const latest = latestReview(reviews);
+
+      const suite =
+        latest === null
+          ? []
+          : await checks(
+              `${api}/check-suites/${latest.check_suite.id}/check-runs?filter=all&per_page=100`,
+            );
+
+      const runs = await call(fetch, `${api}/actions/runs?head_sha=${pull.head.sha}&per_page=100`, {
+        headers: actions,
+      }).then(
+        // SAFETY: GET .../actions/runs answers `{ workflow_runs }`, an array of workflow runs.
+        (text) =>
+          (JSON.parse(text) as { readonly workflow_runs: readonly ApiWorkflowRun[] }).workflow_runs,
+      );
+
+      decision = decide(reviews, suite, runs);
+    }
+
+    if (decision.kind === "relaunch") chosen.push(pull);
+    else lines.push(`#${pull.number}: left as it is, ${decision.why}`);
+  }
+
+  if (chosen.length === 0) return lines;
+
+  await withAppToken(fetch, env, repo, async (app) => {
+    for (const pull of chosen) {
+      const drafted = await mutate(fetch, env.graphql, app, TO_DRAFT, pull.node_id);
+
+      if (drafted !== null) {
+        lines.push(
+          `::warning::#${pull.number}: GitHub refused to turn it into a draft: ${drafted}`,
+        );
+        continue;
+      }
+
+      // The pull request was ready: it must not stay a draft, which no round reads.
+      const readied = await mutate(fetch, env.graphql, app, TO_READY, pull.node_id);
+
+      lines.push(
+        readied === null
+          ? `#${pull.number}: its review failed before a verdict, run again by the App`
+          : `::error::#${pull.number}: left a draft, GitHub refused to mark it ready again: ${readied}`,
+      );
+    }
+  });
+
+  return lines;
+}
+
+export interface Args {
+  readonly repo: string;
+  readonly base: string;
+}
+
+export function parseArgs(args: readonly string[]): Args | null {
+  const [f1, repo, f2, base, ...extra] = args;
+
+  if (f1 !== "--repo" || f2 !== "--base" || extra.length > 0) return null;
+
+  if (repo === undefined || !/^[^/]+\/[^/]+$/u.test(repo)) return null;
+
+  if (base === undefined || !/^[\w./-]+$/u.test(base)) return null;
+
+  return { repo, base };
+}
+
+if (import.meta.main) {
+  const parsed = parseArgs(process.argv.slice(2));
+
+  if (parsed === null) {
+    console.error("usage: bun ./scripts/ci/review-relaunch.ts --repo <owner/name> --base <branch>");
+    process.exit(2);
+  }
+
+  try {
+    const lines = await relaunch(fetch, appEnv(), parsed.repo, parsed.base);
+
+    for (const line of lines)
+      console.log(line.startsWith("::") ? line : `review-relaunch: ${line}`);
+
+    if (lines.some((line) => line.startsWith("::error::"))) process.exit(1);
+  } catch (error) {
+    console.log(`::error::${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
+}
