@@ -28,6 +28,13 @@ const RULES_HELD = parseRuleLines(
 
 const NO_RULES = parseRuleLines("");
 
+/** An environment that deploys from main alone and holds the App's secrets. */
+const SIGNABLE: State["environment"] = {
+  kind: "read",
+  policies: ["branch main"],
+  secrets: { kind: "listed", names: new Set(["AGENTS_APP_ID", "AGENTS_APP_KEY"]) },
+};
+
 /** The ruleset a step sends, read back as GitHub would read it. */
 const sent = (step: Step | undefined): Ruleset => parseRuleset(JSON.stringify(step?.body ?? null));
 
@@ -201,6 +208,78 @@ describe("plan", () => {
         ),
       }),
     ).toEqual([]);
+  });
+
+  test("--app-id swaps an owner-gate (signed) any App may write for the one pinned to the App", () => {
+    const body = parseRuleset(TRIAL_RULESET);
+
+    const actionsSigned: Ruleset = {
+      ...body,
+      rules: body.rules.map((rule) =>
+        rule.type === "required_status_checks"
+          ? {
+              ...rule,
+              parameters: {
+                ...rule.parameters,
+                required_status_checks: [
+                  { context: "test" },
+                  { context: "review" },
+                  { context: "owner-gate" },
+                  { context: "owner-gate (signed)", integration_id: 15368 },
+                ],
+              },
+            }
+          : rule,
+      ),
+    };
+
+    const steps = plan({
+      ...SET_UP,
+      appId: "5595908",
+      environment: SIGNABLE,
+      rules: parseRuleLines(
+        "check test\ncheck review\ncheck owner-gate\npinned 15368 owner-gate (signed)\nthreads\nruleset 7\napplies 7\n",
+      ),
+      ruleset: { id: "7", body: actionsSigned },
+    });
+
+    expect(steps.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "PUT repos/o/r/rulesets/7",
+    ]);
+    expect(
+      sent(steps[0]).rules.find(({ type }) => type === "required_status_checks")?.parameters?.[
+        "required_status_checks"
+      ],
+    ).toEqual([
+      { context: "test" },
+      { context: "review" },
+      { context: "owner-gate" },
+      { context: "owner-gate (signed)", integration_id: 5595908 },
+    ]);
+  });
+
+  test("--app-id on a repository with no ruleset creates one that pins owner-gate (signed) to the App", () => {
+    const steps = plan({
+      ...SET_UP,
+      appId: "5595908",
+      environment: SIGNABLE,
+      rules: NO_RULES,
+      ruleset: null,
+    });
+
+    expect(steps.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "POST repos/o/r/rulesets",
+    ]);
+    expect(
+      sent(steps[0]).rules.find(({ type }) => type === "required_status_checks")?.parameters?.[
+        "required_status_checks"
+      ],
+    ).toEqual([
+      { context: "test" },
+      { context: "review" },
+      { context: "owner-gate" },
+      { context: "owner-gate (signed)", integration_id: 5595908 },
+    ]);
   });
 
   test("--app-id adds no signed check while the environment lacks the App's secrets, and the plan says so", () => {
