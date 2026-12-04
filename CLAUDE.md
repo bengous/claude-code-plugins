@@ -28,6 +28,8 @@ On the owner's machine, the `pr` skill of `github-flow` writes it; in a cloud se
 
 A pull request that adds a hook, a script or a plugin carries a line `Native checked:` naming the Claude Code doc page or the Claude Code version you read to verify that Claude Code does not already ship it; the review sends it back without one.
 
+A pull request that changes how this repository's factory is assembled, its workflows, `.github/factory/`, the review, the hooks of its loop or the sections of this file from *The factory* to *Waiting*, carries the lesson into the install in the same change, in `factory/ARCHITECTURE.md`, `factory/templates/` or the install's scripts; or a line `Stays here:` in its body, giving the reason the piece belongs to this repository alone. The review sends it back without one.
+
 ## Review comments
 
 Each finding of the review starts with `**Important**` or `**Nit**`.
