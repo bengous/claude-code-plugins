@@ -22,9 +22,12 @@ const USAGE = `Usage: check.ts --repo <owner/name>
   ok, or missing with what fixes it. The labels, the files on the default branch, what the
   gate, the review, CODEOWNERS, setup.sh, the verify skill and CLAUDE.md say, the hooks
   and the github-flow plugin of its .claude/settings.json, the CI workflow trunk-red.yml
-  names, the default branch's rulesets and their bypass actors, the auto-merge and squash merge settings, whether GitHub Actions
-  runs the workflows' actions, and the secret names. Writes nothing; reads secret names
-  only, and reports an item not visible when the token cannot read it.
+  names, the default branch's rulesets and their bypass actors, the owner-gate (signed) check
+  they require from the factory's App, the environment factory that holds the App's key and
+  its deployment branches, the auto-merge and squash merge settings, whether GitHub Actions
+  runs the workflows' actions, and the secret names, the repository's and the environment's.
+  Writes nothing; reads secret names only, and reports an item not visible when the token
+  cannot read it.
   Exit 0 when every item is ok, 1 when one is missing, 2 on an error.`;
 
 export const LABELS: readonly { readonly name: string; readonly description: string }[] = [
@@ -48,12 +51,22 @@ export const LABELS: readonly { readonly name: string; readonly description: str
 
 export const REQUIRED_CHECKS: readonly string[] = ["test", "review", "owner-gate"];
 
-export const SECRETS: readonly string[] = [
-  "CLAUDE_CODE_OAUTH_TOKEN",
-  "ROUTINE_FIRE_TOKEN",
-  "AGENTS_APP_ID",
-  "AGENTS_APP_KEY",
-];
+/** The check `owner-gate.yml` signs as the factory's App, which the ruleset requires from the App alone. */
+export const SIGNED_CHECK = "owner-gate (signed)";
+
+/** The `integration_id` of GitHub Actions, which any workflow a pull request adds writes as. */
+export const GITHUB_ACTIONS_APP = "15368";
+
+/** The repository's secrets: a workflow a pull request adds can read these, so none of them is the App's key. */
+export const SECRETS: readonly string[] = ["CLAUDE_CODE_OAUTH_TOKEN", "ROUTINE_FIRE_TOKEN"];
+
+/** The environment that holds the App's secrets, which only a run on the default branch reaches. */
+export const APP_ENVIRONMENT = "factory";
+
+export const APP_SECRETS: readonly string[] = ["AGENTS_APP_ID", "AGENTS_APP_KEY"];
+
+/** The App's private key: as a repository secret, any workflow a pull request adds reads it. */
+export const APP_KEY = "AGENTS_APP_KEY";
 
 export const VERIFY_SKILL = ".claude/skills/verify/SKILL.md";
 
@@ -156,6 +169,8 @@ export const CONTENT_RULES: readonly ContentRule[] = [
 /** What the rules of every ruleset that targets the default branch require, merged. */
 export type BranchRules = {
   readonly checks: ReadonlySet<string>;
+  /** Each required check pinned to one App, with that App's `integration_id`. */
+  readonly pinned: ReadonlyMap<string, string>;
   readonly threadsResolved: boolean;
   readonly mergeQueue: boolean;
   /** A repository ruleset among them, which a fix updates in place; `null` for none. */
@@ -200,7 +215,21 @@ export type Facts = {
   readonly bypass: Bypass;
   readonly actions: Actions;
   readonly secrets: Secrets;
+  readonly environment: AppEnvironment;
 };
+
+/**
+ * The environment `factory`: absent, or the deployment policies it has, each `<type> <name>` (`null` when it deploys
+ * from every branch or from the protected ones), and the secrets it holds.
+ */
+export type AppEnvironment =
+  | { readonly kind: "absent" }
+  | { readonly kind: "hidden"; readonly reason: string }
+  | {
+      readonly kind: "read";
+      readonly policies: readonly string[] | null;
+      readonly secrets: Secrets;
+    };
 
 /** The repository's secret names, or why the token could not list them. */
 export type Secrets =
@@ -219,9 +248,13 @@ export type Actions =
 
 export type Item = { readonly name: string; readonly ok: boolean; readonly fix: string };
 
-/** One tagged line per fact the rules endpoint holds: `check <context>`, `threads`, `queue`, `ruleset <id>`, `applies <id>`. */
+/**
+ * One tagged line per fact the rules endpoint holds: `check <context>`, `pinned <integration id> <context>`,
+ * `threads`, `queue`, `ruleset <id>`, `applies <id>`.
+ */
 export const RULES_JQ = [
-  '.[] | (if .type == "required_status_checks" then "check \\(.parameters.required_status_checks[].context)"',
+  '.[] | (if .type == "required_status_checks" then (.parameters.required_status_checks[]',
+  '| "check \\(.context)", (if .integration_id == null then empty else "pinned \\(.integration_id) \\(.context)" end))',
   'elif .type == "pull_request" and .parameters.required_review_thread_resolution == true then "threads"',
   'elif .type == "merge_queue" then "queue" else empty end),',
   '(if .ruleset_source_type == "Repository" then "ruleset \\(.ruleset_id)" else empty end),',
@@ -246,6 +279,7 @@ const lines = (text: string): string[] => text.split("\n").filter((line) => line
 
 export function parseRuleLines(text: string): BranchRules {
   const checks = new Set<string>();
+  const pinned = new Map<string, string>();
   const rulesetIds = new Set<string>();
   let threadsResolved = false;
   let mergeQueue = false;
@@ -256,14 +290,18 @@ export function parseRuleLines(text: string): BranchRules {
     const value = rest.join(" ");
 
     if (tag === "check") checks.add(value);
-    else if (tag === "threads") threadsResolved = true;
+    else if (tag === "pinned") {
+      const [app = "", ...context] = rest;
+
+      pinned.set(context.join(" "), app);
+    } else if (tag === "threads") threadsResolved = true;
     else if (tag === "queue") mergeQueue = true;
     else if (tag === "ruleset") rulesetId ??= value;
     else if (tag === "applies") rulesetIds.add(value);
     else throw new Error(`the rules query printed a line it should not: ${line}`);
   }
 
-  return { checks, threadsResolved, mergeQueue, rulesetId, rulesetIds };
+  return { checks, pinned, threadsResolved, mergeQueue, rulesetId, rulesetIds };
 }
 
 const flag = (value: string): boolean | null =>
@@ -321,6 +359,53 @@ export function bypassOf(
   }
 
   return { kind: "read", rulesets: withActors };
+}
+
+/** What the environment endpoint says of its deployment branches: `any`, `protected` or `custom`. */
+export const ENVIRONMENT_JQ =
+  'if .deployment_branch_policy == null then "any" elif .deployment_branch_policy.custom_branch_policies then "custom" else "protected" end';
+
+/** One `<type> <name>` line per deployment policy of an environment. */
+export const POLICIES_JQ = '.branch_policies[] | "\\(.type // "branch") \\(.name)"';
+
+/** The environment from GitHub's answers: `policy` to ENVIRONMENT_JQ, `branches` to POLICIES_JQ, `secrets` its names. */
+export function appEnvironmentOf(
+  policy: GhAnswer,
+  branches: GhAnswer | null,
+  secrets: GhAnswer | null,
+): AppEnvironment {
+  if (policy.kind === "failed") {
+    return policy.reason.includes("HTTP 404")
+      ? { kind: "absent" }
+      : { kind: "hidden", reason: policy.reason };
+  }
+
+  const kind = policy.stdout.trim();
+
+  if (kind !== "any" && kind !== "protected" && kind !== "custom") {
+    throw new Error(`the environment query printed ${JSON.stringify(policy.stdout)}`);
+  }
+
+  let policies: string[] | null = null;
+
+  if (kind === "custom") {
+    if (branches === null) throw new Error("the environment has custom policies, unread");
+
+    if (branches.kind === "failed") return { kind: "hidden", reason: branches.reason };
+
+    policies = lines(branches.stdout);
+  }
+
+  return {
+    kind: "read",
+    policies,
+    secrets:
+      secrets === null
+        ? { kind: "hidden", reason: "not read" }
+        : secrets.kind === "ok"
+          ? { kind: "listed", names: new Set(lines(secrets.stdout)) }
+          : { kind: "hidden", reason: secrets.reason },
+  };
 }
 
 export function actionsOf(answer: GhAnswer): Actions {
@@ -479,6 +564,76 @@ function bypassItem({ repo, defaultBranch, bypass, rules }: Facts): Item {
     : { name, ok: bypass.rulesets.length === 0, fix };
 }
 
+/** The rules that keep a pull request from forging the owner gate: the App signs it, and holds its key out of reach. */
+function signedItems(
+  { repo, defaultBranch, rules, secrets, environment }: Facts,
+  ruleset: string,
+): Item[] {
+  const app = rules.pinned.get(SIGNED_CHECK);
+  const env = `repos/${repo}/environments/${APP_ENVIRONMENT}`;
+
+  const envFix = [
+    `gh api -X PUT ${env} -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'`,
+    `then gh api -X POST ${env}/deployment-branch-policies -f name=${defaultBranch} -f type=branch`,
+    `and delete every other policy with gh api -X DELETE ${env}/deployment-branch-policies/<id>: a run on any other ref, a pull request's own workflow among them, must not read the App's key`,
+  ].join(", ");
+
+  const policyItem: Item =
+    environment.kind === "hidden"
+      ? {
+          name: `environment ${APP_ENVIRONMENT} deploys from ${defaultBranch} alone (not visible: ${environment.reason})`,
+          ok: false,
+          fix: envFix,
+        }
+      : {
+          name:
+            environment.kind === "absent"
+              ? `environment ${APP_ENVIRONMENT}, which holds the App's key and deploys from ${defaultBranch} alone`
+              : `environment ${APP_ENVIRONMENT} deploys from ${defaultBranch} alone`,
+          ok:
+            environment.kind === "read" &&
+            environment.policies?.length === 1 &&
+            environment.policies[0] === `branch ${defaultBranch}`,
+          fix: envFix,
+        };
+
+  const envSecrets = environment.kind === "read" ? environment.secrets : null;
+
+  return [
+    {
+      name: `${defaultBranch} requires the check ${SIGNED_CHECK} from the factory's App`,
+      ok: app !== undefined && app !== GITHUB_ACTIONS_APP,
+      fix: `${ruleset}, its required_status_checks holding { "context": "${SIGNED_CHECK}", "integration_id": <the App ID of the factory's App> }: a check any workflow writes, under the name owner-gate, a pull request's workflow can forge`,
+    },
+    ...(rules.mergeQueue
+      ? [
+          {
+            name: `${defaultBranch} has no merge queue, on which ${SIGNED_CHECK} never reports`,
+            ok: false,
+            fix: `remove the merge_queue rule with ${ruleset}: the App's key is out of reach of a merge group's branch, so the factory's App cannot sign its owner-gate there, and a merge group would wait for ${SIGNED_CHECK} until it times out`,
+          },
+        ]
+      : []),
+    policyItem,
+    ...APP_SECRETS.map((secret) => ({
+      name:
+        envSecrets?.kind === "hidden"
+          ? `secret ${secret} in the environment ${APP_ENVIRONMENT} (not visible: ${envSecrets.reason})`
+          : `secret ${secret} in the environment ${APP_ENVIRONMENT}`,
+      ok: envSecrets?.kind === "listed" && envSecrets.names.has(secret),
+      fix: `gh secret set ${secret} --env ${APP_ENVIRONMENT} --repo ${repo}`,
+    })),
+    {
+      name:
+        secrets.kind === "hidden"
+          ? `${APP_KEY} is no repository secret (not visible: ${secrets.reason})`
+          : `${APP_KEY} is no repository secret`,
+      ok: secrets.kind === "listed" && !secrets.names.has(APP_KEY),
+      fix: `gh secret delete ${APP_KEY} --repo ${repo}, once it is set in the environment ${APP_ENVIRONMENT}: a workflow a pull request adds reads every repository secret, and would sign as the App`,
+    },
+  ];
+}
+
 function actionsItem({ repo, actions }: Facts): Item {
   const fix = `gh api -X PUT repos/${repo}/actions/permissions -F enabled=true -f allowed_actions=all, or allow ${ALLOWED_ACTIONS}`;
 
@@ -559,6 +714,7 @@ export function evaluate(facts: Facts): Item[] {
       ok: rules.checks.has(check),
       fix: ruleset,
     })),
+    ...signedItems(facts, ruleset),
     { name: `${branch} requires resolved review threads`, ok: rules.threadsResolved, fix: ruleset },
     bypassItem(facts),
     {
@@ -687,7 +843,9 @@ async function readFacts(repo: string): Promise<Facts> {
   const branch = repository.defaultBranch;
   const required = requiredFiles();
 
-  const [labels, ruleLines, secrets, token, actions, texts] = await Promise.all([
+  const environment = `repos/${repo}/environments/${APP_ENVIRONMENT}`;
+
+  const [labels, ruleLines, secrets, token, actions, texts, policy] = await Promise.all([
     gh(["api", `repos/${repo}/labels`, "--paginate", "--jq", ".[].name"]),
     gh(["api", `repos/${repo}/rules/branches/${branch}`, "--paginate", "--jq", RULES_JQ]),
     ghAnswer(["secret", "list", "--repo", repo, "--json", "name", "--jq", ".[].name"]),
@@ -699,6 +857,35 @@ async function readFacts(repo: string): Promise<Facts> {
     ]),
     ghAnswer(["api", `repos/${repo}/actions/permissions`, "--jq", ACTIONS_JQ]),
     Promise.all(required.map((path) => fileOf(repo, branch, path))),
+    ghAnswer(["api", environment, "--jq", ENVIRONMENT_JQ]),
+  ]);
+
+  const found = policy.kind === "ok";
+
+  const [branches, envSecrets] = await Promise.all([
+    found && policy.stdout.trim() === "custom"
+      ? ghAnswer([
+          "api",
+          `${environment}/deployment-branch-policies`,
+          "--paginate",
+          "--jq",
+          POLICIES_JQ,
+        ])
+      : null,
+    found
+      ? ghAnswer([
+          "secret",
+          "list",
+          "--env",
+          APP_ENVIRONMENT,
+          "--repo",
+          repo,
+          "--json",
+          "name",
+          "--jq",
+          ".[].name",
+        ])
+      : null,
   ]);
 
   const rules = parseRuleLines(ruleLines);
@@ -739,6 +926,7 @@ async function readFacts(repo: string): Promise<Facts> {
       secrets.kind === "ok"
         ? { kind: "listed", names: new Set(lines(secrets.stdout)) }
         : { kind: "hidden", reason: secrets.reason },
+    environment: appEnvironmentOf(policy, branches, envSecrets),
   };
 }
 

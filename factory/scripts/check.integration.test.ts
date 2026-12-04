@@ -5,10 +5,13 @@ import { run } from "../lib/platform/process.ts";
 import {
   ACTIONS_JQ,
   actionsOf,
+  appEnvironmentOf,
+  ENVIRONMENT_JQ,
   BYPASS_JQ,
   bypassOf,
   parseRepositoryLines,
   parseRuleLines,
+  POLICIES_JQ,
   REPOSITORY_JQ,
   RULES_JQ,
 } from "./check.ts";
@@ -30,10 +33,32 @@ describe("the gh queries on the trial's answers", () => {
   test("RULES_JQ reads every rule the factory needs", async () => {
     expect(parseRuleLines(await jq(RULES_JQ, "trial-rules.json"))).toEqual({
       checks: new Set(["test", "review", "owner-gate"]),
+      pinned: new Map(),
       threadsResolved: true,
       mergeQueue: true,
       rulesetId: "27380410",
       rulesetIds: new Set(["27380410"]),
+    });
+  });
+
+  test("RULES_JQ reads the App a required check is pinned to, on this repository's own rules", async () => {
+    const rules = parseRuleLines(await jq(RULES_JQ, "signed-rules.json"));
+
+    expect(rules.checks).toEqual(new Set(["test", "owner-gate", "review", "owner-gate (signed)"]));
+    expect(rules.pinned).toEqual(new Map([["owner-gate (signed)", "5595908"]]));
+  });
+
+  test("ENVIRONMENT_JQ and POLICIES_JQ read an environment that deploys from one branch", async () => {
+    expect(
+      appEnvironmentOf(
+        { kind: "ok", stdout: await jq(ENVIRONMENT_JQ, "environment.json") },
+        { kind: "ok", stdout: await jq(POLICIES_JQ, "deployment-branch-policies.json") },
+        { kind: "ok", stdout: "AGENTS_APP_ID\nAGENTS_APP_KEY\n" },
+      ),
+    ).toEqual({
+      kind: "read",
+      policies: ["branch main"],
+      secrets: { kind: "listed", names: new Set(["AGENTS_APP_ID", "AGENTS_APP_KEY"]) },
     });
   });
 
