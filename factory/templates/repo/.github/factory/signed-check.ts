@@ -95,7 +95,7 @@ export function appJwt(appId: string, privateKey: string, nowSeconds: number): s
 }
 
 /** The body of GitHub's answer, or an error that carries its status and body. */
-async function call(fetch: Fetch, url: string, init: RequestInit): Promise<string> {
+export async function call(fetch: Fetch, url: string, init: RequestInit): Promise<string> {
   const response = await fetch(url, {
     ...init,
     headers: {
@@ -115,10 +115,10 @@ async function call(fetch: Fetch, url: string, init: RequestInit): Promise<strin
 }
 
 /** The headers of a request made as the factory's App. */
-type AppHeaders = Readonly<{ authorization: string }>;
+export type AppHeaders = Readonly<{ authorization: string }>;
 
 /** Runs `use` with an installation token of the App, scoped to the repository, then revokes it. */
-async function withAppToken<T>(
+export async function withAppToken<T>(
   fetch: Fetch,
   env: Env,
   repo: string,

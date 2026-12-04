@@ -158,7 +158,7 @@ export const MERGE =
 export const CLEAN_STATUS = "clean status";
 
 /** Runs a mutation on the pull request, and returns GitHub's refusal, `null` when it took it. */
-async function mutate(
+export async function mutate(
   fetch: Fetch,
   url: string,
   headers: Readonly<Record<string, string>>,

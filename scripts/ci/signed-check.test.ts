@@ -164,5 +164,6 @@ test("every job that reads the App's key runs in the environment only dev reache
     "auto-merge.yml:arm",
     "dispatch.yml:dispatch",
     "owner-gate.yml:owner-gate",
+    "review-relaunch.yml:relaunch",
   ]);
 });

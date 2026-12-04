@@ -1,0 +1,50 @@
+name: Review relaunch
+# A review that failed before its verdict (a token refused, the model's API down, review.yml broken on {{BRANCH}})
+# leaves its pull request red, its content not at fault, until something starts a new run. A re-run replays the
+# workflow as it was, broken version included. So once the review works again, as a run of it that ends green or a
+# change of review.yml on {{BRANCH}} shows, the factory's App turns each such pull request into a draft and marks it
+# ready again: that new event runs review.yml as {{BRANCH}} holds it now. .github/factory/review-relaunch.ts decides,
+# from {{BRANCH}}; a review that failed on the content is not run again, and a failure before a verdict counts no
+# round in review.yml.
+on:
+  workflow_run:
+    workflows: ["Code Review"]
+    types: [completed]
+  push:
+    branches: [{{BRANCH}}]
+    paths: [.github/workflows/review.yml]
+  workflow_dispatch:
+# One pass at a time: two passes that read the same red review would both flip it.
+concurrency:
+  group: review-relaunch
+  cancel-in-progress: false
+jobs:
+  relaunch:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    # The App's key, which only a run on {{BRANCH}} reaches: a workflow a pull request adds runs on its merge ref.
+    environment:
+      name: factory
+      deployment: false
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: {{BRANCH}}
+          sparse-checkout: |
+            .github/factory/review-relaunch.ts
+            .github/factory/signed-check.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@v2
+      - name: Run again each review that failed before a verdict
+        env:
+          APP_ID: ${{ secrets.AGENTS_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
+        run: bun .github/factory/review-relaunch.ts --repo "$REPO" --base {{BRANCH}}
