@@ -1,0 +1,95 @@
+/* The factory's states and required checks, and the one way its scripts call `gh`. */
+
+import { run } from "../lib/platform/process.ts";
+
+const lines = (text: string): string[] => text.split("\n").filter((line) => line !== "");
+
+export const LABELS: readonly { readonly name: string; readonly description: string }[] = [
+  { name: "ready", description: "The owner hands this issue to the factory" },
+  { name: "in-progress", description: "A factory session works on this issue" },
+  { name: "blocked", description: "Stopped by something outside the issue" },
+  {
+    name: "blocked-by-trunk",
+    description: "Blocked by the red default branch: restarts once it is green",
+  },
+  { name: "needs-human", description: "A bound was reached: the factory stopped" },
+  { name: "trunk-red", description: "The repair issue of a red default branch" },
+  { name: "tier:low", description: "The head commit lands once its checks are green" },
+  { name: "tier:human", description: "The head commit waits for the owner" },
+  { name: "human-approved", description: "The owner approves this pull request's head commit" },
+  {
+    name: "floor-lifted",
+    description: "The owner lets the kind of this reverted low pull request past the floor again",
+  },
+];
+
+export const REQUIRED_CHECKS: readonly string[] = ["test", "review", "owner-gate"];
+
+/** What the rules of every ruleset that targets the default branch require, merged. */
+export type BranchRules = {
+  readonly checks: ReadonlySet<string>;
+  readonly threadsResolved: boolean;
+  readonly mergeQueue: boolean;
+  /** The repository's own rulesets among them, which `github.ts apply` may complete. */
+  readonly repositoryRulesetIds: ReadonlySet<string>;
+  /** Every ruleset among them, the organization's included. */
+  readonly rulesetIds: ReadonlySet<string>;
+};
+
+/** One tagged line per fact the rules endpoint holds: `check <context>`, `threads`, `queue`, `ruleset <id>`, `applies <id>`. */
+export const RULES_JQ = [
+  '.[] | (if .type == "required_status_checks" then "check \\(.parameters.required_status_checks[].context)"',
+  'elif .type == "pull_request" and .parameters.required_review_thread_resolution == true then "threads"',
+  'elif .type == "merge_queue" then "queue" else empty end),',
+  '(if .ruleset_source_type == "Repository" then "ruleset \\(.ruleset_id)" else empty end),',
+  '"applies \\(.ruleset_id)"',
+].join(" ");
+
+export function parseRuleLines(text: string): BranchRules {
+  const checks = new Set<string>();
+  const rulesetIds = new Set<string>();
+  let threadsResolved = false;
+  let mergeQueue = false;
+  const repositoryRulesetIds = new Set<string>();
+
+  for (const line of lines(text)) {
+    const [tag = "", ...rest] = line.split(" ");
+    const value = rest.join(" ");
+
+    if (tag === "check") checks.add(value);
+    else if (tag === "threads") threadsResolved = true;
+    else if (tag === "queue") mergeQueue = true;
+    else if (tag === "ruleset") repositoryRulesetIds.add(value);
+    else if (tag === "applies") rulesetIds.add(value);
+    else throw new Error(`the rules query printed a line it should not: ${line}`);
+  }
+
+  return { checks, threadsResolved, mergeQueue, repositoryRulesetIds, rulesetIds };
+}
+
+export type GhAnswer =
+  | { readonly kind: "ok"; readonly stdout: string }
+  | { readonly kind: "failed"; readonly reason: string };
+
+/** What `gh` printed, or the first line of its error; `stdin` is fed to it when given. */
+export async function ghAnswer(args: readonly string[], stdin?: string): Promise<GhAnswer> {
+  const result = await run(["gh", ...args], stdin === undefined ? {} : { stdin });
+
+  if (result.kind === "missing") throw new Error("gh is not on the PATH");
+
+  if (result.kind === "timedOut" || result.code !== 0 || result.outputLost === true) {
+    const [first = "no output"] = lines(result.stderr.trim());
+
+    return { kind: "failed", reason: first };
+  }
+
+  return { kind: "ok", stdout: result.stdout };
+}
+
+export async function gh(args: readonly string[]): Promise<string> {
+  const answer = await ghAnswer(args);
+
+  if (answer.kind === "failed") throw new Error(`gh ${args.join(" ")} failed: ${answer.reason}`);
+
+  return answer.stdout;
+}

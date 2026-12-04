@@ -8,10 +8,9 @@ import {
   BYPASS_JQ,
   bypassOf,
   parseRepositoryLines,
-  parseRuleLines,
   REPOSITORY_JQ,
-  RULES_JQ,
 } from "./check.ts";
+import { parseRuleLines, RULES_JQ } from "./gh.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures");
 
@@ -32,7 +31,7 @@ describe("the gh queries on the trial's answers", () => {
       checks: new Set(["test", "review", "owner-gate"]),
       threadsResolved: true,
       mergeQueue: true,
-      rulesetId: "27380410",
+      repositoryRulesetIds: new Set(["27380410"]),
       rulesetIds: new Set(["27380410"]),
     });
   });

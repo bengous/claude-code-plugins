@@ -4,14 +4,24 @@
 
 import { parseArgs } from "node:util";
 
-import { run } from "../lib/platform/process.ts";
-import { messageOf, shellQuote } from "../lib/platform/pure.ts";
+import { messageOf } from "../lib/platform/pure.ts";
 import {
   parseCalibration,
   parseOwners,
   staleness,
 } from "../templates/repo/.github/factory/tier.ts";
 import { declarationProblems, ENVIRONMENT, REDACTED, SETUP_SCRIPT } from "./environment.ts";
+import {
+  type BranchRules,
+  gh,
+  type GhAnswer,
+  ghAnswer,
+  LABELS,
+  parseRuleLines,
+  REQUIRED_CHECKS,
+  RULES_JQ,
+} from "./gh.ts";
+import { ENVIRONMENT_NAME, type EnvironmentRead, environmentOf, GESTURE } from "./github.ts";
 import { isRepo } from "./render.ts";
 import { installedIn } from "./settings.ts";
 import { ENVIRONMENT_FILES, readTemplates, REPO_PREFIX, SETTINGS_FRAGMENT } from "./templates.ts";
@@ -23,37 +33,20 @@ const USAGE = `Usage: check.ts --repo <owner/name>
   gate, the review, CODEOWNERS, setup.sh, the verify skill and CLAUDE.md say, the hooks
   and the github-flow plugin of its .claude/settings.json, the CI workflow trunk-red.yml
   names, the default branch's rulesets and their bypass actors, the auto-merge and squash merge settings, whether GitHub Actions
-  runs the workflows' actions, and the secret names. Writes nothing; reads secret names
-  only, and reports an item not visible when the token cannot read it.
+  runs the workflows' actions, the secret names, and the environment factory with its
+  deployment branch and its secrets' names. Writes nothing; reads secret names only, and
+  reports an item not visible when the token cannot read it. The last line counts the
+  items by kind: automatic (github.ts apply), guided (github.ts guide) and owner's.
   Exit 0 when every item is ok, 1 when one is missing, 2 on an error.`;
 
-export const LABELS: readonly { readonly name: string; readonly description: string }[] = [
-  { name: "ready", description: "The owner hands this issue to the factory" },
-  { name: "in-progress", description: "A factory session works on this issue" },
-  { name: "blocked", description: "Stopped by something outside the issue" },
-  {
-    name: "blocked-by-trunk",
-    description: "Blocked by the red default branch: restarts once it is green",
-  },
-  { name: "needs-human", description: "A bound was reached: the factory stopped" },
-  { name: "trunk-red", description: "The repair issue of a red default branch" },
-  { name: "tier:low", description: "The head commit lands once its checks are green" },
-  { name: "tier:human", description: "The head commit waits for the owner" },
-  { name: "human-approved", description: "The owner approves this pull request's head commit" },
-  {
-    name: "floor-lifted",
-    description: "The owner lets the kind of this reverted low pull request past the floor again",
-  },
-];
+/** The repository's secrets, which the owner sets in his terminal, each with the gesture that sets it. */
+export const SECRETS: ReadonlyMap<string, string> = new Map([
+  ["CLAUDE_CODE_OAUTH_TOKEN", GESTURE.oauthToken],
+  ["ROUTINE_FIRE_TOKEN", GESTURE.routineTrigger],
+]);
 
-export const REQUIRED_CHECKS: readonly string[] = ["test", "review", "owner-gate"];
-
-export const SECRETS: readonly string[] = [
-  "CLAUDE_CODE_OAUTH_TOKEN",
-  "ROUTINE_FIRE_TOKEN",
-  "AGENTS_APP_ID",
-  "AGENTS_APP_KEY",
-];
+/** The secrets of the environment factory: the App's, which only a run on the default branch reads. */
+export const ENVIRONMENT_SECRETS: readonly string[] = ["AGENTS_APP_ID", "AGENTS_APP_KEY"];
 
 export const VERIFY_SKILL = ".claude/skills/verify/SKILL.md";
 
@@ -153,17 +146,6 @@ export const CONTENT_RULES: readonly ContentRule[] = [
   },
 ];
 
-/** What the rules of every ruleset that targets the default branch require, merged. */
-export type BranchRules = {
-  readonly checks: ReadonlySet<string>;
-  readonly threadsResolved: boolean;
-  readonly mergeQueue: boolean;
-  /** A repository ruleset among them, which a fix updates in place; `null` for none. */
-  readonly rulesetId: string | null;
-  /** Every ruleset among them, the organization's included. */
-  readonly rulesetIds: ReadonlySet<string>;
-};
-
 export interface Workflow {
   readonly events: ReadonlySet<string>;
   /** The branches its `push` trigger names; `null` when it names none, which is every branch. */
@@ -200,6 +182,9 @@ export type Facts = {
   readonly bypass: Bypass;
   readonly actions: Actions;
   readonly secrets: Secrets;
+  /** The environment factory, or why the token could not read it. */
+  readonly environment: EnvironmentRead;
+  readonly environmentSecrets: Secrets;
 };
 
 /** The repository's secret names, or why the token could not list them. */
@@ -217,16 +202,18 @@ export type Actions =
   | { readonly kind: "read"; readonly enabled: boolean; readonly allowed: string }
   | { readonly kind: "hidden"; readonly reason: string };
 
-export type Item = { readonly name: string; readonly ok: boolean; readonly fix: string };
+/**
+ * Who closes an item: `automatic`, `github.ts apply`; `guided`, a gesture of the owner that
+ * `github.ts guide` gives with its link; `owner`, what he writes or decides with the install.
+ */
+export type Kind = "automatic" | "guided" | "owner";
 
-/** One tagged line per fact the rules endpoint holds: `check <context>`, `threads`, `queue`, `ruleset <id>`, `applies <id>`. */
-export const RULES_JQ = [
-  '.[] | (if .type == "required_status_checks" then "check \\(.parameters.required_status_checks[].context)"',
-  'elif .type == "pull_request" and .parameters.required_review_thread_resolution == true then "threads"',
-  'elif .type == "merge_queue" then "queue" else empty end),',
-  '(if .ruleset_source_type == "Repository" then "ruleset \\(.ruleset_id)" else empty end),',
-  '"applies \\(.ruleset_id)"',
-].join(" ");
+export type Item = {
+  readonly name: string;
+  readonly ok: boolean;
+  readonly fix: string;
+  readonly kind: Kind;
+};
 
 export const REPOSITORY_JQ = [
   '.default_branch, (if has("allow_auto_merge") then .allow_auto_merge else "unknown" end), .private,',
@@ -243,28 +230,6 @@ export const ALLOWED_ACTIONS =
   "actions/checkout, oven-sh/setup-bun and anthropics/claude-code-action";
 
 const lines = (text: string): string[] => text.split("\n").filter((line) => line !== "");
-
-export function parseRuleLines(text: string): BranchRules {
-  const checks = new Set<string>();
-  const rulesetIds = new Set<string>();
-  let threadsResolved = false;
-  let mergeQueue = false;
-  let rulesetId: string | null = null;
-
-  for (const line of lines(text)) {
-    const [tag = "", ...rest] = line.split(" ");
-    const value = rest.join(" ");
-
-    if (tag === "check") checks.add(value);
-    else if (tag === "threads") threadsResolved = true;
-    else if (tag === "queue") mergeQueue = true;
-    else if (tag === "ruleset") rulesetId ??= value;
-    else if (tag === "applies") rulesetIds.add(value);
-    else throw new Error(`the rules query printed a line it should not: ${line}`);
-  }
-
-  return { checks, threadsResolved, mergeQueue, rulesetId, rulesetIds };
-}
 
 const flag = (value: string): boolean | null =>
   value === "true" ? true : value === "false" ? false : null;
@@ -291,10 +256,6 @@ export function parseRepositoryLines(
     allowSquashMerge: flag(squash),
   };
 }
-
-export type GhAnswer =
-  | { readonly kind: "ok"; readonly stdout: string }
-  | { readonly kind: "failed"; readonly reason: string };
 
 export function bypassOf(
   answers: readonly { readonly id: string; readonly answer: GhAnswer }[],
@@ -408,7 +369,48 @@ export function tierStalenessOf(cases: string | null, prompt: string | null): st
   return staleness(parseCalibration(cases), prompt);
 }
 
-function ciItems(facts: Facts): Item[] {
+type Judged = Omit<Item, "kind">;
+
+const kinded =
+  (kind: Kind) =>
+  (item: Judged): Item => ({ ...item, kind });
+
+/** The fix of every item `github.ts apply` sets. */
+const apply = (repo: string): string => `github.ts apply --repo ${repo}`;
+
+/** The fix of an item only the owner's gesture sets. */
+const guide = (repo: string, gesture: string): string =>
+  `the owner's gesture "${gesture}", which github.ts guide --repo ${repo} gives with its link`;
+
+function environmentItems({ repo, defaultBranch, environment }: Facts): Judged[] {
+  const name = `the environment ${ENVIRONMENT_NAME}`;
+  const fix = apply(repo);
+
+  if (environment.kind === "hidden") {
+    return [{ name: `${name} (not visible: ${environment.reason})`, ok: false, fix }];
+  }
+
+  const present = environment.kind === "present";
+  const others = present ? environment.branches.filter((branch) => branch !== defaultBranch) : [];
+
+  return [
+    { name: `${name} exists`, ok: present, fix },
+    {
+      name: `${name} deploys from ${defaultBranch} alone`,
+      ok:
+        present &&
+        environment.customBranches &&
+        environment.branches.includes(defaultBranch) &&
+        others.length === 0,
+      fix:
+        others.length === 0
+          ? fix
+          : `remove the deployment branch rules ${others.join(", ")} at https://github.com/${repo}/settings/environments: a run on another branch would read the App's key`,
+    },
+  ];
+}
+
+function ciItems(facts: Facts): Judged[] {
   const { ci, rules } = facts;
   const branch = facts.defaultBranch;
 
@@ -468,18 +470,16 @@ function ciItems(facts: Facts): Item[] {
   ];
 }
 
-function bypassItem({ repo, defaultBranch, bypass, rules }: Facts): Item {
+function bypassItem({ repo, defaultBranch, bypass }: Facts): Judged {
   const name = `${defaultBranch}'s rulesets have no bypass actor`;
-  const ids = bypass.kind === "read" ? bypass.rulesets : [...rules.rulesetIds];
-  const puts = ids.map((id) => `gh api -X PUT repos/${repo}/rulesets/${id} --input ruleset.json`);
-  const fix = `write "bypass_actors": [] in ruleset.json, then ${puts.join(" and ")}`;
+  const fix = `${apply(repo)}, which empties those of the ruleset that targets ${defaultBranch} alone; another ruleset's, at https://github.com/${repo}/settings/rules or in its organization's settings`;
 
   return bypass.kind === "hidden"
     ? { name: `${name} (not visible: ${bypass.reason})`, ok: false, fix }
     : { name, ok: bypass.rulesets.length === 0, fix };
 }
 
-function actionsItem({ repo, actions }: Facts): Item {
+function actionsItem({ repo, actions }: Facts): Judged {
   const fix = `gh api -X PUT repos/${repo}/actions/permissions -F enabled=true -f allowed_actions=all, or allow ${ALLOWED_ACTIONS}`;
 
   if (actions.kind === "hidden") {
@@ -507,11 +507,7 @@ function actionsItem({ repo, actions }: Facts): Item {
 export function evaluate(facts: Facts): Item[] {
   const { repo, rules } = facts;
   const branch = facts.defaultBranch;
-
-  const ruleset =
-    rules.rulesetId === null
-      ? `gh api -X POST repos/${repo}/rulesets --input ruleset.json`
-      : `gh api -X PUT repos/${repo}/rulesets/${rules.rulesetId} --input ruleset.json`;
+  const automatic = apply(repo);
 
   const fileFix = (path: string): string => {
     if (path === VERIFY_SKILL) return "record the verify recipe, step 4 of /factory:install";
@@ -525,12 +521,7 @@ export function evaluate(facts: Facts): Item[] {
       : "run install.ts repo";
   };
 
-  return [
-    ...LABELS.map(({ name, description }) => ({
-      name: `label ${name}`,
-      ok: facts.labels.has(name),
-      fix: `gh label create ${name} --repo ${repo} --description ${shellQuote(description)}`,
-    })),
+  const owner: Judged[] = [
     ...requiredFiles().map((path) => ({
       name: `${path} on ${branch}`,
       ok: facts.files.has(path),
@@ -554,27 +545,32 @@ export function evaluate(facts: Facts): Item[] {
       fix: `set its enabledPlugins and extraKnownMarketplaces entries to those of the factory's settings.json, true for the plugin: install.ts repo keeps a value the file already holds; then land it on ${branch}`,
     },
     ...ciItems(facts),
+  ];
+
+  const settings: Judged[] = [
+    ...LABELS.map(({ name }) => ({
+      name: `label ${name}`,
+      ok: facts.labels.has(name),
+      fix: automatic,
+    })),
     ...REQUIRED_CHECKS.map((check) => ({
       name: `${branch} requires the check ${check}`,
       ok: rules.checks.has(check),
-      fix: ruleset,
+      fix: automatic,
     })),
-    { name: `${branch} requires resolved review threads`, ok: rules.threadsResolved, fix: ruleset },
-    bypassItem(facts),
     {
-      name: rules.mergeQueue
-        ? `${branch} has a merge queue`
-        : `${branch} has no merge queue: a pull request merges once its checks pass; conflict.yml marks one that conflicts, and trunk-red.yml has a red ${branch} repaired`,
-      ok: true,
-      fix: ruleset,
+      name: `${branch} requires resolved review threads`,
+      ok: rules.threadsResolved,
+      fix: automatic,
     },
+    bypassItem(facts),
     {
       name:
         facts.allowAutoMerge === null
           ? "auto-merge allowed (not visible to this token)"
           : "auto-merge allowed",
       ok: facts.allowAutoMerge === true,
-      fix: `gh repo edit ${repo} --enable-auto-merge`,
+      fix: automatic,
     },
     {
       name:
@@ -582,17 +578,48 @@ export function evaluate(facts: Facts): Item[] {
           ? "squash merge allowed (not visible to this token)"
           : "squash merge allowed",
       ok: facts.allowSquashMerge === true,
-      fix: `gh repo edit ${repo} --enable-squash-merge`,
+      fix: automatic,
     },
+    ...environmentItems(facts),
+  ];
+
+  const secretItem = (
+    secrets: Secrets,
+    label: string,
+    secret: string,
+    gesture: string,
+  ): Judged => ({
+    name:
+      secrets.kind === "hidden"
+        ? `${label} ${secret} (not visible: ${secrets.reason})`
+        : `${label} ${secret}`,
+    ok: secrets.kind === "listed" && secrets.names.has(secret),
+    fix: guide(repo, gesture),
+  });
+
+  const guided: Judged[] = [
+    ...[...SECRETS].map(([secret, gesture]) =>
+      secretItem(facts.secrets, "secret", secret, gesture),
+    ),
+    ...ENVIRONMENT_SECRETS.map((secret) =>
+      secretItem(
+        facts.environmentSecrets,
+        `${ENVIRONMENT_NAME} environment secret`,
+        secret,
+        GESTURE.appSecrets,
+      ),
+    ),
+  ];
+
+  const notes: Judged[] = [
     actionsItem(facts),
-    ...SECRETS.map((secret) => ({
-      name:
-        facts.secrets.kind === "hidden"
-          ? `secret ${secret} (not visible: ${facts.secrets.reason})`
-          : `secret ${secret}`,
-      ok: facts.secrets.kind === "listed" && facts.secrets.names.has(secret),
-      fix: `gh secret set ${secret} --repo ${repo}`,
-    })),
+    {
+      name: rules.mergeQueue
+        ? `${branch} has a merge queue`
+        : `${branch} has no merge queue: a pull request merges once its checks pass; conflict.yml marks one that conflicts, and trunk-red.yml has a red ${branch} repaired`,
+      ok: true,
+      fix: "",
+    },
     ...(facts.isPrivate
       ? [
           {
@@ -611,34 +638,45 @@ export function evaluate(facts: Facts): Item[] {
       fix: "",
     },
   ];
+
+  return [
+    ...settings.map(kinded("automatic")),
+    ...guided.map(kinded("guided")),
+    ...owner.map(kinded("owner")),
+    ...notes.map(kinded("owner")),
+  ];
+}
+
+const KIND_WORDS: readonly (readonly [Kind, string])[] = [
+  ["automatic", "automatic"],
+  ["guided", "guided"],
+  ["owner", "owner's"],
+];
+
+/** The count of each kind: how many of its items are ok, out of all. */
+export function tally(items: readonly Item[]): string {
+  const counts = KIND_WORDS.map(([kind, word]) => {
+    const of = items.filter((item) => item.kind === kind);
+
+    return `${word} ${of.filter((item) => item.ok).length}/${of.length} ok`;
+  });
+
+  return `gestures: ${counts.join(", ")}`;
 }
 
 export function format(items: readonly Item[]): string {
-  return items
-    .map((item) => (item.ok ? `ok       ${item.name}` : `missing  ${item.name}: ${item.fix}`))
-    .join("\n");
+  return [
+    ...items.map((item) =>
+      item.ok ? `ok       ${item.name}` : `missing  ${item.name}: ${item.fix}`,
+    ),
+    tally(items),
+  ].join("\n");
 }
 
-async function ghAnswer(args: readonly string[]): Promise<GhAnswer> {
-  const result = await run(["gh", ...args]);
-
-  if (result.kind === "missing") throw new Error("gh is not on the PATH");
-
-  if (result.kind === "timedOut" || result.code !== 0 || result.outputLost === true) {
-    const [first = "no output"] = lines(result.stderr.trim());
-
-    return { kind: "failed", reason: first };
-  }
-
-  return { kind: "ok", stdout: result.stdout };
-}
-
-async function gh(args: readonly string[]): Promise<string> {
-  const answer = await ghAnswer(args);
-
-  if (answer.kind === "failed") throw new Error(`gh ${args.join(" ")} failed: ${answer.reason}`);
-
-  return answer.stdout;
+function secretsOf(answer: GhAnswer): Secrets {
+  return answer.kind === "ok"
+    ? { kind: "listed", names: new Set(lines(answer.stdout)) }
+    : { kind: "hidden", reason: answer.reason };
 }
 
 /** `null` when the branch has no such file. */
@@ -701,6 +739,30 @@ async function readFacts(repo: string): Promise<Facts> {
     Promise.all(required.map((path) => fileOf(repo, branch, path))),
   ]);
 
+  const environment = await environmentOf(repo);
+
+  const environmentSecrets: GhAnswer =
+    environment.kind === "present"
+      ? await ghAnswer([
+          "secret",
+          "list",
+          "--env",
+          ENVIRONMENT_NAME,
+          "--repo",
+          repo,
+          "--json",
+          "name",
+          "--jq",
+          ".[].name",
+        ])
+      : {
+          kind: "failed",
+          reason:
+            environment.kind === "hidden"
+              ? environment.reason
+              : `the environment ${ENVIRONMENT_NAME} does not exist`,
+        };
+
   const rules = parseRuleLines(ruleLines);
 
   const bypass = await Promise.all(
@@ -735,10 +797,9 @@ async function readFacts(repo: string): Promise<Facts> {
     rules,
     bypass: bypassOf(bypass),
     actions: actionsOf(actions),
-    secrets:
-      secrets.kind === "ok"
-        ? { kind: "listed", names: new Set(lines(secrets.stdout)) }
-        : { kind: "hidden", reason: secrets.reason },
+    secrets: secretsOf(secrets),
+    environment,
+    environmentSecrets: secretsOf(environmentSecrets),
   };
 }
 
