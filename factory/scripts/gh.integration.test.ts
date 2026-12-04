@@ -80,6 +80,22 @@ describe("ghAnswer on a connection that drops", () => {
     expect(calls()).toBe(1);
   });
 
+  test("gives up after three tries and answers the last failure", async () => {
+    failFirst(3, RESET);
+
+    expect(await ghAnswer(["api", "repos/o/r/labels"])).toEqual({ kind: "failed", reason: RESET });
+    expect(calls()).toBe(3);
+  });
+
+  test("does not try again a call whose body makes `gh api` send a POST", async () => {
+    failFirst(1, RESET);
+
+    const answer = await ghAnswer(["api", "repos/o/r/labels", "--input", "-"], "{}");
+
+    expect(answer).toEqual({ kind: "failed", reason: RESET });
+    expect(calls()).toBe(1);
+  });
+
   test("does not try again a command other than `api` that may write", async () => {
     failFirst(1, RESET);
 
