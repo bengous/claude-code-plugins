@@ -88,8 +88,32 @@ export type GhAnswer =
   | { readonly kind: "ok"; readonly stdout: string }
   | { readonly kind: "failed"; readonly reason: string };
 
-/** What `gh` printed, or the first line of its error; `stdin` is fed to it when given. */
-export async function ghAnswer(args: readonly string[], stdin?: string): Promise<GhAnswer> {
+/** The waits before each new try of a call whose connection to GitHub dropped: three tries in all. */
+export const RETRY_WAITS_MS: readonly number[] = [1000, 3000];
+
+/** What `gh` prints when the network, not GitHub, failed the call, or GitHub's front answered busy. */
+const DROPPED =
+  /connection reset|connection refused|broken pipe|i\/o timeout|TLS handshake timeout|timeout awaiting|unexpected EOF|no such host|HTTP 50[234]/iu;
+
+const BODY_FLAGS = new Set(["-f", "--raw-field", "-F", "--field", "--input"]);
+
+/**
+ * Whether a second try of the call cannot do twice what the first did: a `gh api` call other than
+ * a POST, which `gh` sends when told to or when the call has a body, and a `list` or `view` of
+ * another command. A POST or a command such as `gh pr create` may have created its thing before
+ * the answer was lost.
+ */
+function repeatable(args: readonly string[]): boolean {
+  if (args[0] !== "api") return args[1] === "list" || args[1] === "view";
+
+  const flag = args.findIndex((arg) => arg === "-X" || arg === "--method");
+
+  if (flag !== -1) return args[flag + 1]?.toUpperCase() !== "POST";
+
+  return !args.some((arg) => BODY_FLAGS.has(arg));
+}
+
+async function ghOnce(args: readonly string[], stdin?: string): Promise<GhAnswer> {
   const result = await run(["gh", ...args], stdin === undefined ? {} : { stdin });
 
   if (result.kind === "missing") throw new Error("gh is not on the PATH");
@@ -101,6 +125,25 @@ export async function ghAnswer(args: readonly string[], stdin?: string): Promise
   }
 
   return { kind: "ok", stdout: result.stdout };
+}
+
+/**
+ * What `gh` printed, or the first line of its error; `stdin` is fed to it when given. A call the
+ * network dropped is tried again after each of `RETRY_WAITS_MS` when it is `repeatable`.
+ */
+export async function ghAnswer(args: readonly string[], stdin?: string): Promise<GhAnswer> {
+  let answer = await ghOnce(args, stdin);
+
+  if (!repeatable(args)) return answer;
+
+  for (const wait of RETRY_WAITS_MS) {
+    if (answer.kind === "ok" || !DROPPED.test(answer.reason)) return answer;
+
+    await Bun.sleep(wait);
+    answer = await ghOnce(args, stdin);
+  }
+
+  return answer;
 }
 
 export async function gh(args: readonly string[]): Promise<string> {
