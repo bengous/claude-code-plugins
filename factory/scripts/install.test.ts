@@ -326,6 +326,7 @@ describe("what the install writes", () => {
         rules: parseRuleLines(""),
         ruleset: null,
         environment: { kind: "absent" },
+        appId: null,
       }),
     );
 

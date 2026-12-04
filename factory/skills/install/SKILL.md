@@ -166,12 +166,19 @@ It prints each gesture only the owner can make, in his order: a link that opens 
 - the Claude GitHub App on the repository, which step 2 already asked for; from Claude Code, `/install-github-app` installs it too, and stops at *Skip for now* once it is in;
 - the factory's GitHub App: the link opens GitHub's registration form filled through its URL parameters, its permissions *Contents*, *Pull requests*, *Issues* and *Checks* on *Read and write* and no webhook; he confirms the name, creates it and installs it on `<REPO>` alone. An owner who already has such an App reuses it;
 - the App's id and key, which he sets with `gh secret set --env factory` in his terminal, the `.pem` file fed to it and then deleted: the environment `factory` lets only a run on `<BRANCH>` read them, which a repository secret does not. `AGENTS_APP_KEY` is never a repository secret: any workflow a pull request adds reads those, and would sign as the App; `check.ts` reports one;
-- the check `owner-gate (signed)`, required in the ruleset of `<BRANCH>` from the factory's App alone: GitHub Actions writes `test`, `review` and `owner-gate`, and so does any workflow a pull request adds, under the same names, so only the App's signed check holds the gate's verdict out of its reach. Required before `owner-gate.yml` signs, it holds every pull request: he adds it once the files of step 3 landed and the App's secrets are in the environment `factory`;
 - `CLAUDE_CODE_OAUTH_TOKEN`, from `claude setup-token`;
 - the cloud environment and the routine's API trigger with `ROUTINE_FIRE_TOKEN`, which step 2 already gave;
 - on a public repository, the GitHub Actions policy that allows `pull_request_target`: since 2026-12-02 GitHub blocks that event there unless a policy allows it, and `review.yml`, `owner-gate.yml` and `conflict.yml` run on it. They read the pull request as text and never run its code, so allowing the event is safe for them. In Settings > Actions > Policy insights, a new `pull_request_target` run no longer shows "Would block"; older runs keep that badge. A private repository needs none.
 
 A secret's value never passes through you: the owner types or pastes it into `gh secret set` in his own terminal.
+
+Once the App's id and key are in the environment `factory` and the files of step 3 have landed, run `apply` again with the App's ID, which its page shows and is no secret:
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/scripts/github.ts" apply --repo <REPO> --app-id <APP_ID>
+```
+
+It adds to the ruleset of `<BRANCH>` the check `owner-gate (signed)`, required from that App alone. GitHub Actions writes `test`, `review` and `owner-gate`, and so does any workflow a pull request adds, under the same names; only the App's signed check holds the gate's verdict out of its reach. Required before `owner-gate.yml` can sign, it would hold every pull request, so `apply` adds it only once the environment lists both secrets, and prints `not yet` with the reason otherwise. A cloud session's token cannot read the environment: run it from the owner's terminal.
 
 ### Final check
 

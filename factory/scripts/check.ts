@@ -24,6 +24,7 @@ import {
   SIGNED_CHECK,
 } from "./gh.ts";
 import {
+  APP_SECRETS,
   type AppEnvironment,
   ENVIRONMENT_NAME,
   environmentOf,
@@ -54,9 +55,6 @@ export const SECRETS: ReadonlyMap<string, string> = new Map([
   ["CLAUDE_CODE_OAUTH_TOKEN", GESTURE.oauthToken],
   ["ROUTINE_FIRE_TOKEN", GESTURE.routineTrigger],
 ]);
-
-/** The secrets of the environment factory: the App's, which only a run on the default branch reads. */
-export const APP_SECRETS: readonly string[] = ["AGENTS_APP_ID", "AGENTS_APP_KEY"];
 
 /** The App's private key: as a repository secret, any workflow a pull request adds reads it. */
 export const APP_KEY = "AGENTS_APP_KEY";
@@ -557,6 +555,8 @@ export function evaluate(facts: Facts): Item[] {
     ...ciItems(facts),
   ];
 
+  const pinnedTo = rules.pinned.get(SIGNED_CHECK);
+
   const settings: Judged[] = [
     ...LABELS.map(({ name }) => ({
       name: `label ${name}`,
@@ -572,6 +572,11 @@ export function evaluate(facts: Facts): Item[] {
       name: `${branch} requires resolved review threads`,
       ok: rules.threadsResolved,
       fix: automatic,
+    },
+    {
+      name: `${branch} requires the check ${SIGNED_CHECK} from the factory's App`,
+      ok: pinnedTo !== undefined && pinnedTo !== GITHUB_ACTIONS_APP,
+      fix: `${automatic} --app-id <the App ID of the factory's App>, once the App's id and key are in the environment ${ENVIRONMENT_NAME}: a check any workflow writes, under the name owner-gate, a pull request's workflow can forge`,
     },
     bypassItem(facts),
     {
@@ -610,8 +615,6 @@ export function evaluate(facts: Facts): Item[] {
         ? facts.environment
         : { kind: "listed", names: new Set() };
 
-  const pinnedTo = rules.pinned.get(SIGNED_CHECK);
-
   const guided: Judged[] = [
     ...[...SECRETS].map(([secret, gesture]) => secretItem(facts.secrets, secret, "", gesture)),
     ...APP_SECRETS.map((secret) =>
@@ -624,11 +627,6 @@ export function evaluate(facts: Facts): Item[] {
           : `${APP_KEY} is no repository secret`,
       ok: facts.secrets.kind === "listed" && !facts.secrets.names.has(APP_KEY),
       fix: `gh secret delete ${APP_KEY} --repo ${repo}, once it is set in the environment ${ENVIRONMENT_NAME}: a workflow a pull request adds reads every repository secret, and would sign as the App`,
-    },
-    {
-      name: `${branch} requires the check ${SIGNED_CHECK} from the factory's App`,
-      ok: pinnedTo !== undefined && pinnedTo !== GITHUB_ACTIONS_APP,
-      fix: `${guide(repo, GESTURE.signedCheck)}: a check any workflow writes, under the name owner-gate, a pull request's workflow can forge`,
     },
   ];
 

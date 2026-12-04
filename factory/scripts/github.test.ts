@@ -16,6 +16,7 @@ import {
   RULESET,
   type Ruleset,
   type State,
+  type Step,
   targetsDefaultBranchAlone,
 } from "./github.ts";
 
@@ -26,6 +27,9 @@ const RULES_HELD = parseRuleLines(
 );
 
 const NO_RULES = parseRuleLines("");
+
+/** The ruleset a step sends, read back as GitHub would read it. */
+const sent = (step: Step | undefined): Ruleset => parseRuleset(JSON.stringify(step?.body ?? null));
 
 const SET_UP: State = {
   repo: "o/r",
@@ -40,6 +44,7 @@ const SET_UP: State = {
     policies: ["branch main"],
     secrets: { kind: "hidden", reason: "not read" },
   },
+  appId: null,
 };
 
 const BARE: State = {
@@ -51,6 +56,7 @@ const BARE: State = {
   rules: NO_RULES,
   ruleset: null,
   environment: { kind: "absent" },
+  appId: null,
 };
 
 describe("plan", () => {
@@ -108,6 +114,110 @@ describe("plan", () => {
     expect(steps.map(({ method, path }) => `${method} ${path}`)).toEqual([
       "POST repos/o/r/environments/factory/deployment-branch-policies",
     ]);
+  });
+
+  test("a ruleset that requires the checks but not resolved threads is completed in place", () => {
+    const body = parseRuleset(TRIAL_RULESET);
+
+    const withoutThreads: Ruleset = {
+      ...body,
+      rules: body.rules.map((rule) =>
+        rule.type === "pull_request"
+          ? {
+              ...rule,
+              parameters: { ...rule.parameters, required_review_thread_resolution: false },
+            }
+          : rule,
+      ),
+    };
+
+    const steps = plan({
+      ...SET_UP,
+      rules: parseRuleLines("check test\ncheck review\ncheck owner-gate\nruleset 7\napplies 7\n"),
+      ruleset: { id: "7", body: withoutThreads },
+    });
+
+    expect(steps.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "PUT repos/o/r/rulesets/7",
+    ]);
+
+    const pullRequest = sent(steps[0]).rules.find(({ type }) => type === "pull_request");
+
+    expect(pullRequest?.parameters?.["required_review_thread_resolution"]).toBe(true);
+  });
+
+  test("a ruleset that holds every rule but has a bypass actor gets it emptied", () => {
+    const body = parseRuleset(TRIAL_RULESET);
+
+    const steps = plan({
+      ...SET_UP,
+      ruleset: {
+        id: "7",
+        body: {
+          ...body,
+          bypass_actors: [{ actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" }],
+        },
+      },
+    });
+
+    expect(steps.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "PUT repos/o/r/rulesets/7",
+    ]);
+    expect(sent(steps[0]).bypass_actors).toEqual([]);
+  });
+
+  test("--app-id pins owner-gate (signed) to the App, once the environment holds its secrets", () => {
+    const state: State = {
+      ...SET_UP,
+      appId: "5595908",
+      environment: {
+        kind: "read",
+        policies: ["branch main"],
+        secrets: { kind: "listed", names: new Set(["AGENTS_APP_ID", "AGENTS_APP_KEY"]) },
+      },
+    };
+
+    const steps = plan(state);
+
+    expect(steps.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "PUT repos/o/r/rulesets/7",
+    ]);
+
+    const checks = sent(steps[0]).rules.find(({ type }) => type === "required_status_checks")
+      ?.parameters?.["required_status_checks"];
+
+    expect(checks).toEqual([
+      { context: "test" },
+      { context: "review" },
+      { context: "owner-gate" },
+      { context: "owner-gate (signed)", integration_id: 5595908 },
+    ]);
+
+    expect(
+      plan({
+        ...state,
+        rules: parseRuleLines(
+          "check test\ncheck review\ncheck owner-gate\npinned 5595908 owner-gate (signed)\nthreads\nruleset 7\napplies 7\n",
+        ),
+      }),
+    ).toEqual([]);
+  });
+
+  test("--app-id adds no signed check while the environment lacks the App's secrets, and the plan says so", () => {
+    const state: State = {
+      ...SET_UP,
+      appId: "5595908",
+      environment: {
+        kind: "read",
+        policies: ["branch main"],
+        secrets: { kind: "listed", names: new Set(["AGENTS_APP_ID"]) },
+      },
+    };
+
+    expect(plan(state)).toEqual([]);
+    expect(formatPlan([], state).split("\n").at(-1)).toBe(
+      "not yet      the check owner-gate (signed) from the App 5595908: the environment factory does not hold AGENTS_APP_ID and AGENTS_APP_KEY; run apply with --app-id again once they are in",
+    );
   });
 
   test("an environment the token may not read takes no step, and the plan says so", () => {
@@ -285,7 +395,15 @@ describe("the guided gestures", () => {
 
 describe("argumentsOf", () => {
   test.each(["plan", "apply", "guide"] as const)("%s", (action) => {
-    expect(argumentsOf([action, "--repo", "o/r"])).toEqual({ action, repo: "o/r" });
+    expect(argumentsOf([action, "--repo", "o/r"])).toEqual({ action, repo: "o/r", appId: null });
+  });
+
+  test("--app-id names the factory's App", () => {
+    expect(argumentsOf(["apply", "--repo", "o/r", "--app-id", "5595908"])).toEqual({
+      action: "apply",
+      repo: "o/r",
+      appId: "5595908",
+    });
   });
 
   test.each([
@@ -294,6 +412,7 @@ describe("argumentsOf", () => {
     [["plan"], "--repo is missing"],
     [["plan", "--repo", "o"], '--repo is not owner/name: "o"'],
     [["plan", "x", "--repo", "o/r"], "unexpected argument: x"],
+    [["plan", "--repo", "o/r", "--app-id", "my-app"], '--app-id is not an App ID: "my-app"'],
   ])("%p is refused", (argv, error) => {
     expect(argumentsOf(argv)).toEqual({ error });
   });

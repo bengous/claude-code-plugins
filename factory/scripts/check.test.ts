@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import { digestOf } from "../templates/repo/.github/factory/tier.ts";
 import {
   actionsOf,
-  APP_SECRETS,
   bypassOf,
   type Ci,
   ciNameOf,
@@ -22,7 +21,7 @@ import {
 } from "./check.ts";
 import { ENVIRONMENT, SETUP_SCRIPT } from "./environment.ts";
 import { type GhAnswer, LABELS, parseRuleLines } from "./gh.ts";
-import { type AppEnvironment, appEnvironmentOf } from "./github.ts";
+import { APP_SECRETS, type AppEnvironment, appEnvironmentOf } from "./github.ts";
 import { CLAUDE_MD_SECTIONS, readTemplates, REPO_PREFIX } from "./templates.ts";
 
 const CI_WORKFLOW = `name: CI
@@ -236,7 +235,7 @@ describe("evaluate", () => {
       "missing  auto-merge allowed: github.ts apply --repo o/r",
       'missing  secret CLAUDE_CODE_OAUTH_TOKEN: the owner\'s gesture "the secret CLAUDE_CODE_OAUTH_TOKEN", which github.ts guide --repo o/r gives with its link',
       "missing  secret ROUTINE_FIRE_TOKEN: the owner's gesture \"the routine's API trigger and ROUTINE_FIRE_TOKEN\", which github.ts guide --repo o/r gives with its link",
-      "missing  main requires the check owner-gate (signed) from the factory's App: the owner's gesture \"the check owner-gate (signed) required from the factory's App\", which github.ts guide --repo o/r gives with its link",
+      "missing  main requires the check owner-gate (signed) from the factory's App: github.ts apply --repo o/r --app-id <the App ID of the factory's App>, once the App's id and key are in the environment factory",
     ]) {
       expect(text).toContain(line);
     }
@@ -257,7 +256,7 @@ describe("evaluate", () => {
     expect(new Set(items.map(({ fix, kind }) => `${kind}: ${fix}`))).toEqual(
       new Set([
         "automatic: github.ts apply --repo o/r",
-        "guided: the owner's gesture \"the check owner-gate (signed) required from the factory's App\", which github.ts guide --repo o/r gives with its link: a check any workflow writes, under the name owner-gate, a pull request's workflow can forge",
+        "automatic: github.ts apply --repo o/r --app-id <the App ID of the factory's App>, once the App's id and key are in the environment factory: a check any workflow writes, under the name owner-gate, a pull request's workflow can forge",
       ]),
     );
   });
@@ -731,7 +730,7 @@ describe("the environment factory", () => {
 describe("the report's count", () => {
   test("a repository set up counts every kind ok", () => {
     expect(tally(evaluate(COMPLETE))).toBe(
-      "gestures: automatic 18/18 ok, guided 6/6 ok, owner's 41/41 ok",
+      "gestures: automatic 19/19 ok, guided 5/5 ok, owner's 41/41 ok",
     );
   });
 
@@ -741,7 +740,7 @@ describe("the report's count", () => {
     );
 
     expect(report.split("\n").at(-1)).toBe(
-      "gestures: automatic 8/18 ok, guided 4/6 ok, owner's 41/41 ok",
+      "gestures: automatic 9/19 ok, guided 3/5 ok, owner's 41/41 ok",
     );
   });
 });

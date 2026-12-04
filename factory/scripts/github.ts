@@ -18,14 +18,17 @@ import {
 } from "./gh.ts";
 import { isRepo } from "./render.ts";
 
-const USAGE = `Usage: github.ts plan --repo <owner/name>
-       github.ts apply --repo <owner/name>
+const USAGE = `Usage: github.ts plan --repo <owner/name> [--app-id <id>]
+       github.ts apply --repo <owner/name> [--app-id <id>]
        github.ts guide --repo <owner/name>
 
   plan   reads, through gh, what the factory sets on GitHub by itself and prints each step it
          would take: the labels, auto-merge and squash merge, the default branch's ruleset,
          and the protected environment factory with its deployment branch, the default one
          alone. A step already in place prints identical. Writes nothing.
+         --app-id, the App ID of the factory's App, adds to the ruleset the check
+         owner-gate (signed) from that App alone, once the environment factory holds
+         AGENTS_APP_ID and AGENTS_APP_KEY: required before, it would hold every pull request.
   apply  takes the steps plan prints, in the same order, and prints each one done. On a
          repository already set up it prints identical for each and writes nothing.
   guide  prints each gesture only the owner can make, in his browser or his terminal: a link
@@ -36,6 +39,9 @@ const USAGE = `Usage: github.ts plan --repo <owner/name>
 
 /** The environment whose secrets only a run on the default branch reads: the factory's App key lives there. */
 export const ENVIRONMENT_NAME = "factory";
+
+/** The secrets of the environment factory: the App's, which only a run on the default branch reads. */
+export const APP_SECRETS: readonly string[] = ["AGENTS_APP_ID", "AGENTS_APP_KEY"];
 
 /** The ruleset `apply` creates on a repository with none on its default branch. */
 export const RULESET: Ruleset = {
@@ -114,6 +120,8 @@ export type State = {
   /** The repository's ruleset that targets the default branch alone, which `apply` completes; `null` for none. */
   readonly ruleset: { readonly id: string; readonly body: Ruleset } | null;
   readonly environment: AppEnvironment;
+  /** The factory App's ID, which `--app-id` gives; `null` when not given. */
+  readonly appId: string | null;
 };
 
 /** One `gh api` call and the JSON it sends, if any. */
@@ -140,28 +148,40 @@ function contextsOf(rule: Rule | undefined): string[] {
 
 /**
  * The repository's ruleset with what the factory needs added, every rule it holds kept: the
- * required checks, resolved review threads, squash among the merge methods, no bypass actor.
- * `null` when it already holds all of it.
+ * required checks, `owner-gate (signed)` pinned to `signer` when one is given, resolved review
+ * threads, squash among the merge methods, no bypass actor. `null` when it already holds all of it.
  */
-export function mergedRuleset(current: Ruleset): Ruleset | null {
+export function mergedRuleset(current: Ruleset, signer: string | null = null): Ruleset | null {
   const byType = new Map(current.rules.map((rule) => [rule.type, rule]));
 
-  const rules: Rule[] = current.rules.map((rule) => {
+  const complete = (rule: Rule): Rule => {
     if (rule.type === "required_status_checks") {
+      const checks = rule.parameters?.["required_status_checks"];
+      const listed = Array.isArray(checks) ? checks : [];
       const have = contextsOf(rule);
       const missing = REQUIRED_CHECKS.filter((check) => !have.includes(check));
 
-      if (missing.length === 0) return rule;
+      const signed =
+        signer !== null &&
+        !listed.some(
+          (check) =>
+            isRecord(check) &&
+            check["context"] === SIGNED_CHECK &&
+            String(check["integration_id"]) === signer,
+        );
 
-      const checks = rule.parameters?.["required_status_checks"];
+      if (missing.length === 0 && !signed) return rule;
 
       return {
         ...rule,
         parameters: {
           ...rule.parameters,
           required_status_checks: [
-            ...(Array.isArray(checks) ? checks : []),
+            ...(signed
+              ? listed.filter((check) => !isRecord(check) || check["context"] !== SIGNED_CHECK)
+              : listed),
             ...missing.map((context) => ({ context })),
+            ...(signed ? [{ context: SIGNED_CHECK, integration_id: Number(signer) }] : []),
           ],
         },
       };
@@ -185,11 +205,12 @@ export function mergedRuleset(current: Ruleset): Ruleset | null {
     }
 
     return rule;
-  });
+  };
 
-  for (const wanted of RULESET.rules) {
-    if (!byType.has(wanted.type)) rules.push(wanted);
-  }
+  const rules: Rule[] = [
+    ...current.rules.map((rule) => complete(rule)),
+    ...RULESET.rules.filter((wanted) => !byType.has(wanted.type)).map((rule) => complete(rule)),
+  ];
 
   const merged: Ruleset = {
     name: current.name,
@@ -201,6 +222,20 @@ export function mergedRuleset(current: Ruleset): Ruleset | null {
   };
 
   return JSON.stringify(merged) === JSON.stringify(current) ? null : merged;
+}
+
+/**
+ * The App ID the ruleset may pin the signed check to: the one `--app-id` gave, once the
+ * environment factory holds the App's secrets, so the check it requires can report.
+ */
+export function signerOf({ appId, environment }: State): string | null {
+  if (appId === null || environment.kind !== "read") return null;
+
+  const { secrets } = environment;
+
+  return secrets.kind === "listed" && APP_SECRETS.every((secret) => secrets.names.has(secret))
+    ? appId
+    : null;
 }
 
 /** Every write the factory's GitHub side lacks, in the order `apply` takes them. */
@@ -229,16 +264,21 @@ export function plan(state: State): Step[] {
           },
         ];
 
+  const signer = signerOf(state);
+
   const lacking =
     REQUIRED_CHECKS.some((check) => !state.rules.checks.has(check)) ||
     !state.rules.threadsResolved ||
-    (state.ruleset?.body.bypass_actors.length ?? 0) > 0;
+    (state.ruleset?.body.bypass_actors.length ?? 0) > 0 ||
+    (signer !== null && state.rules.pinned.get(SIGNED_CHECK) !== signer);
 
   const merged = lacking
     ? state.ruleset === null
-      ? RULESET
-      : mergedRuleset(state.ruleset.body)
+      ? (mergedRuleset(RULESET, signer) ?? RULESET)
+      : mergedRuleset(state.ruleset.body, signer)
     : null;
+
+  const signedName = signer === null ? "" : `, ${SIGNED_CHECK} from the App ${signer}`;
 
   const ruleset: Step[] =
     merged === null
@@ -246,7 +286,7 @@ export function plan(state: State): Step[] {
       : state.ruleset === null
         ? [
             {
-              name: `create the ruleset ${RULESET.name} on ${defaultBranch}: the checks ${REQUIRED_CHECKS.join(", ")}, resolved threads, squash alone, no bypass actor`,
+              name: `create the ruleset ${RULESET.name} on ${defaultBranch}: the checks ${REQUIRED_CHECKS.join(", ")}${signedName}, resolved threads, squash alone, no bypass actor`,
               method: "POST",
               path: `repos/${repo}/rulesets`,
               body: merged,
@@ -254,7 +294,7 @@ export function plan(state: State): Step[] {
           ]
         : [
             {
-              name: `add to the ruleset ${state.ruleset.id} what it lacks of the checks ${REQUIRED_CHECKS.join(", ")}, resolved threads and squash, and empty its bypass actors; its other rules stay`,
+              name: `add to the ruleset ${state.ruleset.id} what it lacks of the checks ${REQUIRED_CHECKS.join(", ")}${signedName}, resolved threads and squash, and empty its bypass actors; its other rules stay`,
               method: "PUT",
               path: `repos/${repo}/rulesets/${state.ruleset.id}`,
               body: merged,
@@ -322,6 +362,13 @@ export function formatPlan(steps: readonly Step[], state: State): string {
         ]
       : [];
 
+  const unsigned =
+    state.appId !== null && state.environment.kind !== "hidden" && signerOf(state) === null
+      ? [
+          `not yet      the check ${SIGNED_CHECK} from the App ${state.appId}: the environment ${ENVIRONMENT_NAME} does not hold ${APP_SECRETS.join(" and ")}; run apply with --app-id again once they are in`,
+        ]
+      : [];
+
   const lines = steps.map((step) => `would      ${step.name}`);
 
   return [
@@ -329,6 +376,7 @@ export function formatPlan(steps: readonly Step[], state: State): string {
       ? ["identical  every automatic step this token can read is in place"]
       : lines),
     ...hidden,
+    ...unsigned,
   ].join("\n");
 }
 
@@ -346,7 +394,6 @@ export const GESTURE = {
   claudeApp: "the Claude GitHub App on the repository",
   factoryApp: "the factory's GitHub App",
   appSecrets: `the App's id and key in the environment ${ENVIRONMENT_NAME}`,
-  signedCheck: `the check ${SIGNED_CHECK} required from the factory's App`,
   oauthToken: "the secret CLAUDE_CODE_OAUTH_TOKEN",
   cloudEnvironment: "the cloud environment on claude.ai",
   routineTrigger: "the routine's API trigger and ROUTINE_FIRE_TOKEN",
@@ -405,13 +452,6 @@ export function gestures(
       value: `on the App's page, Generate a private key, which downloads a .pem file. In your terminal: gh secret set AGENTS_APP_ID --env ${ENVIRONMENT_NAME} --repo ${repo}, then type the App ID its page shows; gh secret set AGENTS_APP_KEY --env ${ENVIRONMENT_NAME} --repo ${repo} < <file>.pem; then delete the file, and gh secret delete AGENTS_APP_KEY --repo ${repo} if an older install set it there`,
       why: `a repository secret is read by any workflow a pushed branch adds, before any gate; the environment ${ENVIRONMENT_NAME} lets only runs on the default branch read it`,
       unlocks: "the App's token in the factory's workflows, out of reach of a pull request",
-    },
-    {
-      name: GESTURE.signedCheck,
-      link: `https://github.com/${repo}/settings/rules`,
-      value: `once the install's files are on the default branch and the App's id and key in the environment ${ENVIRONMENT_NAME}: the ruleset on the default branch, Require status checks to pass, Add checks, ${SIGNED_CHECK}, its source the factory's App, Save`,
-      why: `GitHub Actions writes the check owner-gate, and so does any workflow a pull request adds, under the same name; only the App's signed check holds the gate's verdict out of its reach. Required before owner-gate.yml signs, it holds every pull request`,
-      unlocks: "an owner gate a pull request cannot forge",
     },
     {
       name: GESTURE.oauthToken,
@@ -562,7 +602,7 @@ export async function environmentOf(repo: string, withSecrets: boolean): Promise
   return appEnvironmentOf(policy, branches, secrets);
 }
 
-async function readState(repo: string): Promise<State> {
+async function readState(repo: string, appId: string | null): Promise<State> {
   const [branch = "", auto = "", squash = ""] = (
     await gh([
       "api",
@@ -596,7 +636,8 @@ async function readState(repo: string): Promise<State> {
     allowSquashMerge: squash === "true",
     rules,
     ruleset: rulesets.find(({ body }) => targetsDefaultBranchAlone(body, branch)) ?? null,
-    environment: await environmentOf(repo, false),
+    environment: await environmentOf(repo, appId !== null),
+    appId,
   };
 }
 
@@ -619,12 +660,16 @@ async function applyStep(step: Step): Promise<string | null> {
 
 const OPTIONS = {
   repo: { type: "string" },
+  "app-id": { type: "string" },
   help: { type: "boolean", short: "h", default: false },
 } as const;
 
 export function argumentsOf(
   argv: readonly string[],
-): { action: "plan" | "apply" | "guide"; repo: string } | { error: string } | null {
+):
+  | { action: "plan" | "apply" | "guide"; repo: string; appId: string | null }
+  | { error: string }
+  | null {
   let parsed;
 
   try {
@@ -647,9 +692,15 @@ export function argumentsOf(
 
   if (repo === undefined) return { error: "--repo is missing" };
 
-  return isRepo(repo)
-    ? { action, repo }
-    : { error: `--repo is not owner/name: ${JSON.stringify(repo)}` };
+  if (!isRepo(repo)) return { error: `--repo is not owner/name: ${JSON.stringify(repo)}` };
+
+  const appId = parsed.values["app-id"] ?? null;
+
+  if (appId !== null && !/^[1-9][0-9]*$/u.test(appId)) {
+    return { error: `--app-id is not an App ID: ${JSON.stringify(appId)}` };
+  }
+
+  return { action, repo, appId };
 }
 
 async function main(argv: readonly string[]): Promise<number> {
@@ -674,7 +725,7 @@ async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
 
-  const state = await readState(parsed.repo);
+  const state = await readState(parsed.repo, parsed.appId);
   const steps = plan(state);
 
   if (parsed.action === "plan" || steps.length === 0) {
