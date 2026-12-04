@@ -52,16 +52,23 @@ let dir = "";
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "review-live-"));
-  // A gh that answers `gh api repos/<repo>/pulls/<n> --jq <filter>` from the pull request in PR_JSON, as GitHub
-  // gives it now, and every other call with nothing: no review, no comment.
+  // A gh that answers `gh api` through the call's own `--jq` filter: the pull request from PR_JSON, as GitHub gives
+  // it now, its labels, events and comments from the files the test wrote, and every other call with nothing.
   writeFileSync(
     join(dir, "gh"),
     [
       "#!/usr/bin/env bash",
-      'if [ "$1" = api ] && [ "$2" = "repos/$REPO/pulls/$PR" ] && [ "$3" = --jq ]; then',
-      '  exec jq -r "$4" "$PR_JSON"',
-      "fi",
-      "exit 0",
+      'path=""; filter=.',
+      'while [ $# -gt 0 ]; do case "$1" in --jq) filter=$2; shift ;; repos/*) path=$1 ;; esac; shift; done',
+      'case "$path" in',
+      '  "repos/$REPO/pulls/$PR") file=$PR_JSON ;;',
+      '  "repos/$REPO/issues/$PR/labels") file=$DIR/labels.json ;;',
+      '  "repos/$REPO/issues/$PR/events"*) file=$DIR/events.json ;;',
+      '  "repos/$REPO/issues/$PR/comments"*) file=$DIR/comments.json ;;',
+      "  *) exit 0 ;;",
+      "esac",
+      '[ -f "$file" ] || exit 0',
+      'exec jq -r "$filter" "$file"',
       "",
     ].join("\n"),
   );
@@ -89,6 +96,7 @@ function outputsOf(
     env: {
       PATH: `${dir}:${process.env["PATH"] ?? ""}`,
       PR_JSON: pr,
+      DIR: dir,
       GITHUB_OUTPUT: output,
       REPO: "acme/app",
       PR: "7",
@@ -152,5 +160,133 @@ test("this repository's review runs no round on a pull request the factory stopp
   expect(outputsOf(script, { draft: false, labels: ["needs-human"] })).toEqual({
     draft: "false",
     go: "false",
+  });
+});
+
+/** A label event, as `GET /repos/{repo}/issues/{n}/events` gives it. */
+interface LabelEvent {
+  readonly event: "labeled" | "unlabeled";
+  readonly label: { readonly name: string };
+  readonly actor: { readonly login: string };
+  readonly created_at: string;
+}
+
+/** A comment, as `GET /repos/{repo}/issues/{n}/comments` gives it. */
+interface Comment {
+  readonly user: { readonly login: string };
+  readonly performed_via_github_app: { readonly slug: string } | null;
+  readonly created_at: string;
+}
+
+function labelEvent(event: LabelEvent["event"], at: string): LabelEvent {
+  return { event, label: { name: "needs-human" }, actor: { login: "owner" }, created_at: at };
+}
+
+/** A comment of the owner's, posted by hand or through an app. */
+function comment(at: string, app: string | null = null): Comment {
+  return {
+    user: { login: "owner" },
+    performed_via_github_app: app === null ? null : { slug: app },
+    created_at: at,
+  };
+}
+
+/** The factory stopped the pull request at 10:00, and the label came off at 11:00. */
+const STOP = [
+  labelEvent("labeled", "2026-01-02T10:00:00Z"),
+  labelEvent("unlabeled", "2026-01-02T11:00:00Z"),
+];
+
+/** Writes the pull request's labels, events and comments where the fake `gh` reads them. */
+function history(
+  events: readonly LabelEvent[],
+  comments: readonly Comment[],
+  labels: readonly string[] = [],
+): void {
+  writeFileSync(join(dir, "events.json"), JSON.stringify(events));
+  writeFileSync(join(dir, "comments.json"), JSON.stringify(comments));
+  writeFileSync(join(dir, "labels.json"), JSON.stringify(labels.map((name) => ({ name }))));
+}
+
+/** The script of this repository's turn job. */
+async function turn(): Promise<string> {
+  const workflow = await workflowOf(".github/workflows/review.yml");
+
+  return workflow.jobs["turn"]?.steps?.find((s) => s.id === "turn")?.run ?? "";
+}
+
+/** The exit code of the verdict job's hold of a review workflow, run with the fake `gh`. */
+async function holdExit(file: string): Promise<number> {
+  const workflow = await workflowOf(file);
+
+  const script =
+    workflow.jobs["review"]?.steps?.find(
+      (s) => s.name === "Hold a pull request the factory stopped",
+    )?.run ?? "";
+
+  expect(script).not.toBe("");
+
+  const run = Bun.spawnSync(["bash", "-c", script], {
+    env: {
+      PATH: `${dir}:${process.env["PATH"] ?? ""}`,
+      DIR: dir,
+      REPO: "acme/app",
+      PR: "7",
+      OWNER: "owner",
+    },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+
+  return run.exitCode;
+}
+
+describe("a stopped pull request goes on only once the owner has commented since the stop", () => {
+  test("the turn job runs no round when the label came off with no comment of the owner's since the stop", async () => {
+    history(STOP, [comment("2026-01-02T09:00:00Z")]);
+
+    expect(outputsOf(await turn(), { draft: false, labels: [] })["go"]).toBe("false");
+  });
+
+  test("the turn job runs no round on a comment posted through an app", async () => {
+    history(STOP, [comment("2026-01-02T10:30:00Z", "claude")]);
+
+    expect(outputsOf(await turn(), { draft: false, labels: [] })["go"]).toBe("false");
+  });
+
+  test("the turn job runs the round once the owner commented since the stop", async () => {
+    history(STOP, [comment("2026-01-02T10:30:00Z")]);
+
+    expect(outputsOf(await turn(), { draft: false, labels: [] })["go"]).toBe("true");
+  });
+
+  describe.each(WORKFLOWS.map(({ file }) => file))("%s", (file) => {
+    test("the hold fails while the label is on, whatever the owner said", async () => {
+      history(
+        [labelEvent("labeled", "2026-01-02T10:00:00Z")],
+        [comment("2026-01-02T10:30:00Z")],
+        ["needs-human"],
+      );
+
+      expect(await holdExit(file)).toBe(1);
+    });
+
+    test("the hold fails when the label came off with no comment of the owner's since the stop", async () => {
+      history(STOP, [comment("2026-01-02T09:00:00Z"), comment("2026-01-02T10:30:00Z", "claude")]);
+
+      expect(await holdExit(file)).toBe(1);
+    });
+
+    test("the hold passes once the label is off and the owner commented since the stop", async () => {
+      history(STOP, [comment("2026-01-02T10:30:00Z")]);
+
+      expect(await holdExit(file)).toBe(0);
+    });
+
+    test("the hold passes a pull request the factory never stopped", async () => {
+      history([], []);
+
+      expect(await holdExit(file)).toBe(0);
+    });
   });
 });

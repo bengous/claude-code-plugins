@@ -31,7 +31,7 @@ flowchart TB
 
 | Lane | Identity | May write | May not |
 |---|---|---|---|
-| Owner | his login, no app | the labels `ready`, `human-approved`, `floor-lifted`, `needs-human` off; a comment that restarts a stopped pull request or decides his brief; `CODEOWNERS` paths through his review | nothing is closed to him; the ruleset has no bypass actor, so he merges through the same checks |
+| Owner | his login, no app | the labels `ready`, `human-approved`, `floor-lifted`; a comment that restarts a stopped pull request, with `needs-human` off, or decides his brief; `CODEOWNERS` paths through his review | nothing is closed to him; the ruleset has no bypass actor, so he merges through the same checks |
 | Worker | the owner's login through the Claude GitHub App | its branch, its pull request, replies, the labels `in-progress`, `blocked`, `blocked-by-trunk` | any owner move: a label or comment that carries `performed_via_github_app` counts as no move of his |
 | Routine | claude.ai | starts the Worker in the repository's cloud environment | the environment itself, which only the owner edits on claude.ai |
 | Workflows | `github-actions[bot]`, the job's `GITHUB_TOKEN`, each file as the default branch holds it | checks `test`, `review`, `owner-gate`, the `conflict` status, labels, the brief, the mention | start another workflow: a merge or push made with that token starts no run |
