@@ -27,7 +27,7 @@
 import { $ } from "bun";
 
 import { appEnv, call, type Env, type Fetch, withAppToken } from "./arm-auto-merge.ts";
-import { ACCEPT, type ApiIssue, type Item, itemsOf, LABEL, unreadyOf } from "./owner-brief.ts";
+import { ACCEPT, type ApiIssue, type Item, itemsOf, unreadyOf } from "./owner-brief.ts";
 import {
   ACTIONS_APP,
   APPROVAL,
@@ -35,6 +35,7 @@ import {
   type ApiCheckRunPage,
   type ApiPull,
   BOT,
+  BRIEF_LABEL,
   type Gh,
   newestOf,
   pagesOf,
@@ -92,7 +93,7 @@ export function isBrief(issue: ApiIssue): boolean {
   return (
     issue.pull_request === undefined &&
     issue.user?.login === BOT &&
-    issue.labels.some((label) => label.name === LABEL)
+    issue.labels.some((label) => label.name === BRIEF_LABEL)
   );
 }
 

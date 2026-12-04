@@ -29,14 +29,16 @@ import { $ } from "bun";
 import {
   type ApiCheckRun,
   type ApiCheckRunPage,
-  BOT,
+  BRIEF_LABEL,
   type Gh,
+  hourBeganOf,
+  localOf,
   newestOf,
   pagesOf,
+  parseHours,
+  previousBriefOf,
   waitsOnLabel,
 } from "./owner-mention.ts";
-
-export const LABEL = "brief";
 
 /**
  * The first words of an owner's comment on a brief that accept it (`owner-decision.ts`): the brief prints them, so he
@@ -195,7 +197,7 @@ export function mergedSince(pulls: readonly ApiClosedPull[], since: Date): Merge
 }
 
 /** The labels that already move an issue: it no longer waits on the owner's `ready`. */
-const MOVING = ["ready", "in-progress", LABEL];
+const MOVING = ["ready", "in-progress", BRIEF_LABEL];
 
 /** The open issues of the owner that wait on his `ready`, pull requests aside. */
 export function unreadyOf(issues: readonly ApiIssue[]): Unready[] {
@@ -208,39 +210,6 @@ export function unreadyOf(issues: readonly ApiIssue[]): Unready[] {
   );
 }
 
-/** The date of a moment in a time zone, as `YYYY-MM-DD`, and its hour, minute and second there. */
-interface Local {
-  readonly date: string;
-  readonly hour: number;
-  readonly minute: number;
-  readonly second: number;
-}
-
-/** `now` in the time zone. */
-function localOf(now: Date, tz: string): Local {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone: tz,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-    })
-      .formatToParts(now)
-      .map((part) => [part.type, part.value]),
-  );
-
-  return {
-    date: `${parts["year"]}-${parts["month"]}-${parts["day"]}`,
-    hour: Number(parts["hour"]),
-    minute: Number(parts["minute"]),
-    second: Number(parts["second"]),
-  };
-}
-
 /** Whether a brief is due: the owner's hour is one of `hours`, and the previous brief came before it began. */
 export function due(
   now: Date,
@@ -248,15 +217,9 @@ export function due(
   tz: string,
   previous: Date | null,
 ): boolean {
-  const local = localOf(now, tz);
+  if (!hours.includes(localOf(now, tz).hour)) return false;
 
-  if (!hours.includes(local.hour)) return false;
-
-  const hourBegan = new Date(
-    now.getTime() - ((local.minute * 60 + local.second) * 1000 + now.getMilliseconds()),
-  );
-
-  return previous === null || previous < hourBegan;
+  return previous === null || previous < hourBeganOf(now, tz);
 }
 
 /** The brief's title, from the owner's date and hour. */
@@ -381,16 +344,6 @@ async function json<T>(gh: Gh, path: string): Promise<T> {
   return JSON.parse(await gh(["api", path])) as T;
 }
 
-/** The newest brief this workflow posted, open or closed: an issue labelled `brief` by anyone else is none. */
-async function previousOf(gh: Gh, repo: string): Promise<ApiIssue | null> {
-  const issues = await json<ApiIssue[]>(
-    gh,
-    `repos/${repo}/issues?state=all&labels=${LABEL}&sort=created&direction=desc&per_page=100`,
-  );
-
-  return issues.find((issue) => issue.user?.login === BOT) ?? null;
-}
-
 /** The closed pull requests against the base updated after `since`, newest first, page by page. */
 async function closedSince(
   gh: Gh,
@@ -475,7 +428,7 @@ const FIRST_SINCE_MS = 24 * 60 * 60 * 1000;
 
 /** Posts the brief when it is due and lists something, closes the previous one, and says what it did. */
 export async function brief(gh: Gh, args: Args, now: Date): Promise<string> {
-  const previous = await previousOf(gh, args.repo);
+  const previous = await previousBriefOf(gh, args.repo);
   const previousAt = previous === null ? null : new Date(previous.created_at);
 
   if (!due(now, args.hours, args.tz, previousAt)) {
@@ -499,7 +452,7 @@ export async function brief(gh: Gh, args: Args, now: Date): Promise<string> {
       "-f",
       `body=${render(listed, args.owner, since)}`,
       "-f",
-      `labels[]=${LABEL}`,
+      `labels[]=${BRIEF_LABEL}`,
     ]),
   ) as { number: number };
 
@@ -526,14 +479,6 @@ export interface Args {
   readonly tz: string;
 }
 
-function validZone(tz: string): boolean {
-  try {
-    return new Intl.DateTimeFormat("en-CA", { timeZone: tz }).resolvedOptions().timeZone !== "";
-  } catch {
-    return false;
-  }
-}
-
 export function parseArgs(args: readonly string[]): Args | null {
   const [f1, repo, f2, owner, f3, base, f4, hours, f5, tz, ...extra] = args;
 
@@ -550,15 +495,9 @@ export function parseArgs(args: readonly string[]): Args | null {
 
   if (repo === undefined || owner === undefined || base === undefined) return null;
 
-  if (hours === undefined || tz === undefined || !validZone(tz)) return null;
+  const parsed = parseHours(hours, tz);
 
-  if (!/^\d{1,2}(,\d{1,2})*$/u.test(hours)) return null;
-
-  const list = hours.split(",").map(Number);
-
-  if (list.some((hour) => hour > 23)) return null;
-
-  return { repo, owner, base, hours: list, tz };
+  return parsed === null ? null : { repo, owner, base, ...parsed };
 }
 
 function ghCli(args: readonly string[]): Promise<string> {
