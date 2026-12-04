@@ -33,22 +33,26 @@ function job(name: string, conclusion: string, id: number): ApiCheckRun {
   };
 }
 
-/** The template's review run: `live`, then `review (read)` ended with `read`, then `review` red. */
-function suite(read: string): ApiCheckRun[] {
-  return [job("live", "success", 1), job("review (read)", read, 2), job("review", "failure", 3)];
-}
+const REVIEW = job("review", "failure", 3);
+
+/** The annotations of the red review: an outage, or the template's line for a finding. */
+const OUTAGE = [{ message: "Process completed with exit code 1." }];
+
+const FINDING = [
+  { message: "The review found 1 issue(s). Push a fix: the next review judges it." },
+];
 
 const DONE = [{ path: ".github/workflows/review.yml", status: "completed" }];
 
 describe("decide", () => {
-  test("a read job that failed runs the review again; one that read and found something does not", () => {
-    expect(decide([suite("failure")[2]!], suite("failure"), DONE)).toEqual({ kind: "relaunch" });
-    expect(decide([suite("success")[2]!], suite("success"), DONE).kind).toBe("skip");
+  test("a red review with no verdict runs again; one whose verdict job found something does not", () => {
+    expect(decide([REVIEW], OUTAGE, DONE)).toEqual({ kind: "relaunch" });
+    expect(decide([REVIEW], FINDING, DONE).kind).toBe("skip");
   });
 });
 
-/** A GitHub with one ready pull request whose review run is `jobs`; it records each call. */
-function github(jobs: readonly ApiCheckRun[]) {
+/** A GitHub with one ready pull request whose red review carries `notes`; it records each call. */
+function github(notes: readonly { readonly message: string }[]) {
   const calls: string[] = [];
 
   const routes = new Map<string, () => Response>([
@@ -67,12 +71,9 @@ function github(jobs: readonly ApiCheckRun[]) {
     ],
     [
       `GET ${API}/commits/abc/check-runs?check_name=review&filter=all&per_page=100`,
-      () => Response.json({ check_runs: jobs.filter((run) => run.name === "review") }),
+      () => Response.json({ check_runs: [REVIEW] }),
     ],
-    [
-      `GET ${API}/check-suites/5/check-runs?filter=all&per_page=100`,
-      () => Response.json({ check_runs: jobs }),
-    ],
+    [`GET ${API}/check-runs/3/annotations?per_page=100`, () => Response.json(notes)],
     [
       `GET ${API}/actions/runs?head_sha=abc&per_page=100`,
       () => Response.json({ workflow_runs: DONE }),
@@ -106,7 +107,7 @@ function github(jobs: readonly ApiCheckRun[]) {
 
 describe("relaunch", () => {
   test("the App turns the pull request into a draft and marks it ready, which starts a new review run", async () => {
-    const { fetch, calls } = github(suite("failure"));
+    const { fetch, calls } = github(OUTAGE);
 
     expect(await relaunch(fetch, ENV, "o/r", "main")).toEqual([
       "#7: its review failed before a verdict, run again by the App",
@@ -120,7 +121,7 @@ describe("relaunch", () => {
   });
 
   test("a review that found something is left as it is, with no token minted", async () => {
-    const { fetch, calls } = github(suite("success"));
+    const { fetch, calls } = github(FINDING);
 
     expect(await relaunch(fetch, ENV, "o/r", "main")).toEqual([
       "#7: left as it is, its review failed on the content: the verdict stands",

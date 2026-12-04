@@ -1,20 +1,22 @@
 #!/usr/bin/env bun
 
 /**
- * Runs the review again on each pull request whose last review failed before it reached a verdict: a job before
- * `review` failed (a token refused, the model's API down, `review.yml` broken on the default branch), so no round
- * judged its content. Such a pull request stays red, its content not at fault, until something starts a new run. A
+ * Runs the review again on each pull request whose last review failed before it reached a verdict: a job of
+ * `review.yml` failed, on a token refused, the model's API down or a step broken on the default branch, before its verdict job
+ * wrote a finding, so no round judged the content. Such a pull request stays red until something starts a new run. A
  * re-run of the failed run replays the workflow as it was then, broken version included; a new event runs
- * `review.yml` as the default branch holds it now. So the factory's App turns the pull request into a draft and marks
- * it ready again, which the workflow's own `GITHUB_TOKEN` cannot: GitHub starts no run on what that token does.
- * `review-relaunch.yml` runs it from the default branch once a review run succeeds or `review.yml` changes there, the
- * two signs that the review works again:
+ * `review.yml` as the default branch holds it now. So the factory's App turns the pull request into a draft and marks it ready
+ * again, which the workflow's own `GITHUB_TOKEN` cannot: GitHub starts no run on what that token does.
+ * `review-relaunch.yml` runs it from the default branch once a review run succeeds or `review.yml` changes on the default branch, the two
+ * signs that the review works again:
  *
  *   bun .github/factory/review-relaunch.ts --repo <owner/name> --base <branch>
  *
- * A review that failed on the content, its read job green, is not run again: that verdict stands. Nor is a draft, a
- * pull request labelled `needs-human`, one from a fork, or one whose review is running. A failure before a verdict
- * counts no failed round: `review.yml` counts a red `review` only where `review (read)` of the same run is green.
+ * The verdict is read from the `::error::` line the verdict job writes, not from which job is red. A review that
+ * wrote a finding, a third failed round or a stop is not run again: that verdict stands. Nor is one that held the
+ * pull request and ran no round, a draft, a pull request labelled `needs-human`, one from a fork, or one whose review
+ * is running. A failure before a verdict counts no failed round: `review.yml` counts a red `review` only where its
+ * verdict job wrote one of those lines.
  */
 
 import { type AppHeaders, call, type Fetch, withAppToken } from "./signed-check.ts";
@@ -129,18 +131,21 @@ export function latestReview(runs: readonly ApiCheckRun[]): ApiCheckRun | null {
     }, null);
 }
 
-/**
- * Whether a run of `review.yml`, given the check runs of its jobs, failed before a verdict: a job before `review`
- * failed. Those jobs fail on nothing the pull request holds; a finding fails `review` alone.
- */
-export function failedBeforeVerdict(suite: readonly ApiCheckRun[]): boolean {
-  return suite.some(
-    (run) =>
-      run.name !== REVIEW_CHECK &&
-      run.app?.slug === "github-actions" &&
-      run.conclusion === "failure",
-  );
+/** An annotation of a check run, as `GET /repos/{repo}/check-runs/{id}/annotations` returns it, the field read here. */
+export interface ApiAnnotation {
+  readonly message: string;
 }
+
+/**
+ * The `::error::` lines `review.yml`'s verdict job writes once its round reached a verdict: a finding, the third
+ * failed round, the stop, or `needs-human`. A red `review` that carries none failed before its verdict, whichever
+ * job or step failed: the read job, or the verdict job on an API error or a filter broken on the default branch.
+ */
+export const VERDICT = /^(?:The review found|Third failed round|Stopped:|needs-human:)/u;
+
+/** The `::error::` lines of the holds that run no round: a draft, another base, a fork, a pull request handed back. */
+export const HOLD =
+  /^(?:A draft is not reviewed|This pull request's base is not|A pull request from a fork|Back to draft, no round ran)/u;
 
 export type Decision =
   | { readonly kind: "relaunch" }
@@ -161,10 +166,10 @@ export function precheck(pull: ApiOpenPull, repo: string): Decision | null {
   return null;
 }
 
-/** Whether the review of a head is run again, from its review check runs, the jobs of the newest one's run and the head's workflow runs. */
+/** Whether the review of a head is run again, from its review check runs, the annotations of the newest one and the head's workflow runs. */
 export function decide(
   reviews: readonly ApiCheckRun[],
-  suite: readonly ApiCheckRun[],
+  annotations: readonly ApiAnnotation[],
   runs: readonly ApiWorkflowRun[],
 ): Decision {
   if (runs.some((run) => run.path === REVIEW_WORKFLOW && run.status !== "completed")) {
@@ -179,8 +184,12 @@ export function decide(
     return { kind: "skip", why: `its review ended ${latest.conclusion ?? latest.status}` };
   }
 
-  if (!failedBeforeVerdict(suite)) {
+  if (annotations.some((annotation) => VERDICT.test(annotation.message))) {
     return { kind: "skip", why: "its review failed on the content: the verdict stands" };
+  }
+
+  if (annotations.some((annotation) => HOLD.test(annotation.message))) {
+    return { kind: "skip", why: "its review held it, and ran no round" };
   }
 
   return { kind: "relaunch" };
@@ -228,11 +237,13 @@ export async function relaunch(
 
       const latest = latestReview(reviews);
 
-      const suite =
+      const annotations =
         latest === null
           ? []
-          : await checks(
-              `${api}/check-suites/${latest.check_suite.id}/check-runs?filter=all&per_page=100`,
+          : await listOf<ApiAnnotation>(
+              fetch,
+              `${api}/check-runs/${latest.id}/annotations?per_page=100`,
+              actions,
             );
 
       const runs = await call(fetch, `${api}/actions/runs?head_sha=${pull.head.sha}&per_page=100`, {
@@ -243,7 +254,7 @@ export async function relaunch(
           (JSON.parse(text) as { readonly workflow_runs: readonly ApiWorkflowRun[] }).workflow_runs,
       );
 
-      decision = decide(reviews, suite, runs);
+      decision = decide(reviews, annotations, runs);
     }
 
     if (decision.kind === "relaunch") chosen.push(pull);

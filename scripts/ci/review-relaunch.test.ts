@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import { APP_ROUTES, ENV, github, type Routes } from "./fake-github.ts";
 import {
+  type ApiAnnotation,
   type ApiCheckRun,
   type ApiOpenPull,
   type ApiWorkflowRun,
   decide,
-  failedBeforeVerdict,
   latestReview,
   parseArgs,
   precheck,
@@ -40,18 +40,19 @@ function job(name: string, suite: number, conclusion: string | null, id = suite 
   };
 }
 
-/** The jobs of a review run whose read job failed: the token refused, the API down. */
-const OUTAGE = [
-  job("turn", 5, "success", 51),
-  job("review (read)", 5, "failure", 52),
-  job("review", 5, "failure", 53),
-];
+/** The red review of run 5, as GitHub judges the head by it. */
+const REVIEW = job("review", 5, "failure", 53);
 
-/** The jobs of a review run that read the pull request and found something. */
-const FINDING = [
-  job("turn", 5, "success", 51),
-  job("review (read)", 5, "success", 52),
-  job("review", 5, "failure", 53),
+/** The annotations of a verdict job that failed before its verdict: a job or a step red on an outage. */
+const OUTAGE: ApiAnnotation[] = [{ message: "Process completed with exit code 1." }];
+
+/** The annotations of a verdict job that wrote a finding. */
+const FINDING: ApiAnnotation[] = [
+  {
+    message:
+      "The review found 2 issue(s). Fix them, answer every thread, then mark it ready: the next review judges it.",
+  },
+  { message: "Process completed with exit code 1." },
 ];
 
 const DONE: ApiWorkflowRun[] = [{ path: ".github/workflows/review.yml", status: "completed" }];
@@ -70,26 +71,33 @@ describe("latestReview", () => {
   });
 });
 
-describe("failedBeforeVerdict", () => {
-  test("a failed read job, or turn job, is a failure before a verdict", () => {
-    expect(failedBeforeVerdict(OUTAGE)).toBe(true);
-    expect(
-      failedBeforeVerdict([job("turn", 5, "failure"), job("review (read)", 5, "skipped")]),
-    ).toBe(true);
+describe("decide", () => {
+  test.each([
+    ["Third failed round: rethink the approach once and say so on the pull request."],
+    ["Stopped: review or test failed on 4 commits, after the new approach."],
+    ["needs-human: the factory stopped this pull request."],
+  ])("a verdict job that wrote %j keeps its verdict", (message) => {
+    expect(decide([REVIEW], [{ message }], DONE).kind).toBe("skip");
   });
 
-  test("a review that read the pull request and failed is a verdict", () => {
-    expect(failedBeforeVerdict(FINDING)).toBe(false);
+  test.each([
+    ["A draft is not reviewed. Mark it ready: the review then reads it."],
+    ["Back to draft, no round ran: Marked ready while a review thread waits for an answer"],
+  ])("a review that held the pull request with %j is not run again", (message) => {
+    expect(decide([REVIEW], [{ message }], DONE)).toEqual({
+      kind: "skip",
+      why: "its review held it, and ran no round",
+    });
   });
 });
 
 describe("decide", () => {
-  test("a review that failed before a verdict runs again", () => {
-    expect(decide([OUTAGE[2]!], OUTAGE, DONE)).toEqual({ kind: "relaunch" });
+  test("a red review whose verdict job wrote no verdict, failed before it, runs again", () => {
+    expect(decide([REVIEW], OUTAGE, DONE)).toEqual({ kind: "relaunch" });
   });
 
   test("a review that failed on the content is not run again", () => {
-    expect(decide([FINDING[2]!], FINDING, DONE)).toEqual({
+    expect(decide([REVIEW], FINDING, DONE)).toEqual({
       kind: "skip",
       why: "its review failed on the content: the verdict stands",
     });
@@ -98,7 +106,7 @@ describe("decide", () => {
   test("a later green review on the same head leaves it as it is", () => {
     const green = job("review", 6, "success");
 
-    expect(decide([OUTAGE[2]!, green], OUTAGE, DONE)).toEqual({
+    expect(decide([REVIEW, green], OUTAGE, DONE)).toEqual({
       kind: "skip",
       why: "its review ended success",
     });
@@ -106,7 +114,7 @@ describe("decide", () => {
 
   test("a review running on the head leaves it to that run", () => {
     expect(
-      decide([OUTAGE[2]!], OUTAGE, [{ path: ".github/workflows/review.yml", status: "queued" }]),
+      decide([REVIEW], OUTAGE, [{ path: ".github/workflows/review.yml", status: "queued" }]),
     ).toEqual({
       kind: "skip",
       why: "a review is running",
@@ -140,18 +148,16 @@ describe("precheck", () => {
   });
 });
 
-/** GitHub with one open pull request whose review run has `suite` as jobs. */
-function routes(suite: readonly ApiCheckRun[], answers: readonly (string | null)[] = []): Routes {
+/** GitHub with one open pull request whose red review carries `notes` as annotations. */
+function routes(notes: readonly ApiAnnotation[], answers: readonly (string | null)[] = []): Routes {
   let mutation = 0;
-  const review = suite.find((run) => run.name === "review");
 
   return {
     ...APP_ROUTES,
     [`GET ${API}/pulls?state=open&base=dev&per_page=100`]: () => Response.json([pull()]),
     [`GET ${API}/commits/abc/check-runs?check_name=review&filter=all&per_page=100`]: () =>
-      Response.json({ check_runs: review === undefined ? [] : [review] }),
-    [`GET ${API}/check-suites/5/check-runs?filter=all&per_page=100`]: () =>
-      Response.json({ check_runs: suite }),
+      Response.json({ check_runs: [REVIEW] }),
+    [`GET ${API}/check-runs/53/annotations?per_page=100`]: () => Response.json(notes),
     [`GET ${API}/actions/runs?head_sha=abc&per_page=100`]: () =>
       Response.json({ workflow_runs: DONE }),
     "POST https://api.test/graphql": () => {

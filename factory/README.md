@@ -115,11 +115,12 @@ templates/
 │   │   │   ├── setup.sh           what the environment installs before Claude Code starts
 │   │   │   ├── tier.ts            the floor, the Renovate update rule, the call to the classifier, the replay of the cases
 │   │   │   ├── signed-check.ts    signs the owner gate's verdict as the factory's App: `owner-gate (signed)`
+│   │   │   ├── review-relaunch.ts runs again, as the factory's App, a review that failed before its verdict
 │   │   │   ├── tier.json          the line cap, the paths that always wait for the owner, the tests that do not
 │   │   │   ├── tier-prompt.md     the classifier's question
 │   │   │   ├── tier-cases.json    the cases, and the model and prompt they validated
 │   │   │   └── worker.md          the Worker's instructions, which the routine reads on the default branch
-│   │   └── workflows/             dispatch, review, owner-gate, conflict, trunk-red, unclaim
+│   │   └── workflows/             dispatch, review, review-relaunch, owner-gate, conflict, trunk-red, unclaim
 │   └── .claude/
 │       ├── commands/pr-review.md
 │       └── hooks/
@@ -160,6 +161,7 @@ In the target repository:
 |--------|--------------|
 | `.github/factory/tier.ts gate --repo --pr --head [--owner] [--ask] [--renovate]` | The tier of a pull request's head commit, run by `owner-gate.yml` from the base branch. Reads the change through GitHub's API, never from a checkout, and the base branch's tree through git, for the files a sensitive file imports. Any failure answers `human`. `--owner` names the login whose `floor-lifted` label lifts a reverted `tier:low` pull request off the floor: without it, none does. `--renovate`, which the workflow passes for a dependency update it vouches for, makes a change past the floor `low` with no classifier. |
 | `.github/factory/tier.ts replay --repo [--record]` | Judges each case of `tier-cases.json` three times and reports agreement and every false `low`. `--record` writes the model and the prompt a clean run validated. |
+| `.github/factory/review-relaunch.ts --repo <owner/name> --base <branch>` | Run by `review-relaunch.yml` from the default branch once a review run ends green or `review.yml` changes there. Each ready pull request against `--base` whose newest `review` is red without the `::error::` line of a verdict (a finding, the third round, a stop, `needs-human`) or of a hold failed before its verdict: the factory's App turns it into a draft and marks it ready again, which starts a run of `review.yml` as the default branch holds it. Such a failure counts no round. |
 
 Each subject of `install.ts` takes exactly the parameter flags its templates name and refuses any other, and an empty path.
 
@@ -167,7 +169,7 @@ Each subject of `install.ts` takes exactly the parameter flags its templates nam
 
 - `bun`
 - `gh`, signed in as the owner
-- The Claude GitHub App on the repository, a claude.ai routine with an API trigger, and the secrets `CLAUDE_CODE_OAUTH_TOKEN` and `ROUTINE_FIRE_TOKEN`, and the factory's GitHub App, with *Checks* on *Read and write*, and its secrets `AGENTS_APP_ID` and `AGENTS_APP_KEY` in the environment `factory`, whose deployment branch is the default branch alone: `github.ts guide` gives each gesture
+- The Claude GitHub App on the repository, a claude.ai routine with an API trigger, and the secrets `CLAUDE_CODE_OAUTH_TOKEN` and `ROUTINE_FIRE_TOKEN`, and the factory's GitHub App, with *Checks* and *Pull requests* on *Read and write*, the second to turn a pull request into a draft and back, and its secrets `AGENTS_APP_ID` and `AGENTS_APP_KEY` in the environment `factory`, whose deployment branch is the default branch alone: `github.ts guide` gives each gesture
 - No merge queue: the App's key is out of reach of a merge group's branch, so `owner-gate (signed)` never reports there
 - A CI workflow with a job that reports the check `test` (its id `test` with no `name:`, or its `name:` `test`; no matrix), with no `paths` filter, that runs on `pull_request`, on `push` to the default branch, and on `merge_group` where the repository has a merge queue
 - On a public repository, a GitHub Actions policy that allows the `pull_request_target` event, which `owner-gate.yml` and `conflict.yml` run on: GitHub blocks it there by default since 2026-12-02. The install skill gives the steps; a private repository needs none

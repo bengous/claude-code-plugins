@@ -245,16 +245,26 @@ jobs:
             # fails with `review (read)` skipped: no round judged that head, and a branch pushed three times as
             # a draft would be stopped the moment it is marked ready. A workflow run is one check suite, which
             # keeps every attempt of a job: the last attempt speaks, so a red job re-run green is no round.
-            red=$(gh api --paginate --slurp "repos/$REPO/commits/$sha/check-runs?filter=all&per_page=100" \
-              | jq --arg since "$since" 'def own: .completed_at as $at | ([env.TRUNK // "[]" | fromjson | .[] | select(.ended <= $at)] | max_by(.created_at)) as $dev
+            pages=$(gh api --paginate --slurp "repos/$REPO/commits/$sha/check-runs?filter=all&per_page=100")
+            # A red review counts when its verdict job wrote a verdict, the ::error:: line of a finding, of the third
+            # round, of a stop or of needs-human. A review that failed before it, on a token refused, the model's API
+            # down or a step broken on the trunk, judged nothing: review-relaunch.yml runs it again, and no round counts.
+            verdicts='[]'
+            for id in $(jq -r '[.[].check_runs[] | select(.name == "review" and .conclusion == "failure") | .id] | unique | .[]' <<<"$pages"); do
+              said=$(gh api --paginate "repos/$REPO/check-runs/$id/annotations?per_page=100" --jq '.[].message')
+              if grep -qE '^(The review found|Third failed round|Stopped:|needs-human:)' <<<"$said"; then
+                verdicts=$(jq -c --argjson id "$id" '. + [$id]' <<<"$verdicts")
+              fi
+            done
+            red=$(jq --arg since "$since" --argjson verdicts "$verdicts" 'def own: .completed_at as $at | ([env.TRUNK // "[]" | fromjson | .[] | select(.ended <= $at)] | max_by(.created_at)) as $dev
                   | $dev == null or ($dev.conclusion != "failure" and $dev.conclusion != "timed_out");
                 [.[].check_runs[] | select(.completed_at != null)] as $runs
                 | def ended($name):
                     [$runs[] | select(.name == $name)] | group_by(.check_suite.id) | map(max_by(.completed_at));
                   [ended("review (read)")[] | select(.conclusion == "success") | .check_suite.id] as $read
-                | [(ended("test")[] | select(own)), (ended("review")[] | select(.check_suite.id as $suite | any($read[]; . == $suite)))]
+                | [(ended("test")[] | select(own)), (ended("review")[] | select(.check_suite.id as $suite | any($read[]; . == $suite)) | select(.id as $id | any($verdicts[]; . == $id)))]
                 | map(select(.conclusion == "failure" and .completed_at > $since))
-                | length')
+                | length' <<<"$pages")
             if [ "$red" -gt 0 ]; then rounds=$((rounds + 1)); fi
           done <<<"$commits"
           this=0

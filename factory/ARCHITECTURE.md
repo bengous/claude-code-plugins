@@ -25,7 +25,7 @@ flowchart TB
   CA -- pull request --> B
   GA -- dispatch: fires the routine --> R
   GA -- test, review, owner-gate, conflict status, labels --> B
-  FA -- arms auto-merge, owner-gate signed, brief-approved --> B
+  FA -- arms auto-merge, owner-gate signed, brief-approved, draft and ready again --> B
   B -- squash merge once every required check is green --> B
 ```
 
@@ -35,7 +35,7 @@ flowchart TB
 | Worker | the owner's login through the Claude GitHub App | its branch, its pull request, replies, the labels `in-progress`, `blocked`, `blocked-by-trunk` | any owner move: a label or comment that carries `performed_via_github_app` counts as no move of his |
 | Routine | claude.ai | starts the Worker in the repository's cloud environment | the environment itself, which only the owner edits on claude.ai |
 | Workflows | `github-actions[bot]`, the job's `GITHUB_TOKEN`, each file as the default branch holds it | checks `test`, `review`, `owner-gate`, the `conflict` status, labels, the brief, the mention | start another workflow: a merge or push made with that token starts no run |
-| Factory App | its own bot; key `AGENTS_APP_ID`/`AGENTS_APP_KEY` in the environment `factory`, deployment branch the default one alone | arm auto-merge, open and close `owner-gate (signed)`, put `brief-approved` | be read by a pull request's own workflow, which runs on its merge ref |
+| Factory App | its own bot; key `AGENTS_APP_ID`/`AGENTS_APP_KEY` in the environment `factory`, deployment branch the default one alone | arm auto-merge, open and close `owner-gate (signed)`, put `brief-approved`, turn a pull request whose review failed before its verdict into a draft and ready again | be read by a pull request's own workflow, which runs on its merge ref |
 | Claude GitHub App | the owner's login | the Worker's and the review's writes | anything the gates take for the owner |
 
 Trust boundaries, in one line each:
@@ -99,7 +99,7 @@ The failure each piece answers. Where the reason is a measure, the measure is gi
 | The signed check `owner-gate (signed)` (#678) | A workflow a pull request adds can delete the real gate's run, whose check goes with it, and report a green `owner-gate` under the same name: played on a trial, the pull request turned mergeable without the owner. Pinning the check to GitHub Actions cannot tell the two apart; only the App's own check can. |
 | The protected environment `factory` (#533, #678) | A repository secret is read by any workflow a pushed branch adds, before any gate. In an environment whose deployment branch is the default one, only `pull_request_target` and default-branch runs read it; `deployment: false` keeps a deployment off the pull request. |
 | Owner mention, then the brief (#621, #654, #672, #677) | A `tier:human` pull request green on every check told no one, and a comment under the owner's own login does not notify him; five pull requests waited two and a half hours one day. A mention per pull request came at any hour, and all 41 labels he gave were yes: twice a day he reads one brief and approves it with one comment, posted without an app. |
-| `review-relaunch.yml` (#647) | A review that failed before its verdict, its read job red on a token refused or a broken `review.yml`, left the pull request red with no signal: one waited 21 hours. A re-run replays the broken workflow; the App's draft-then-ready starts a run on the default branch's, once a review run ends green or `review.yml` changes there. Such a failure counts no round. |
+| `review-relaunch.yml` (#647) | A review that failed before its verdict, its read job red on a token refused or a broken `review.yml`, left the pull request red with no signal: one waited 21 hours. A re-run replays the broken workflow; the App's draft-then-ready starts a run on the default branch's, once a review run ends green or `review.yml` changes there. The verdict is the `::error::` line the verdict job writes, not which job is red: a verdict job can fail on an outage after a green read. Such a failure counts no round. |
 | A check judged by its newest workflow run (#673) | The tools read a green re-run of an older run while GitHub's merge gate held the newer red one. |
 | `Native checked:` line (#663) | A script was built that Claude Code already shipped; a reminder at the start goes unread, so the review asks for it at the end. |
 | The review's *Factory lesson* finding, `Stays here:` line (#683) | Each change to how this repository's factory is assembled taught something the install should carry, and nothing reminded the author: the templates drifted behind this repository for weeks. A script that diffs the two cannot judge it, since the templates are adapted on purpose. |

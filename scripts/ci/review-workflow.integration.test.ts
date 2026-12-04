@@ -15,6 +15,7 @@ interface Workflow {
 }
 
 interface CheckRun {
+  readonly id: number;
   readonly name: string;
   readonly conclusion: string;
   readonly completed_at: string;
@@ -31,13 +32,18 @@ const FIRST_ATTEMPT = "2026-01-02T00:00:00Z";
 
 const SECOND_ATTEMPT = "2026-01-02T01:00:00Z";
 
+/** How many check runs the tests made, each its own id. */
+let checkRuns = 0;
+
 function checkRun(
   name: string,
   conclusion: string,
   suite: number,
   completed = FIRST_ATTEMPT,
 ): CheckRun {
-  return { name, conclusion, completed_at: completed, check_suite: { id: suite } };
+  checkRuns += 1;
+
+  return { id: checkRuns, name, conclusion, completed_at: completed, check_suite: { id: suite } };
 }
 
 /** The review workflow of this repository, and the template other repositories get. */
@@ -63,9 +69,11 @@ const roundStep = (file: string = WORKFLOWS[0]): Promise<string> =>
 async function roundFilters(file: string = WORKFLOWS[0]): Promise<readonly string[]> {
   const script = await roundStep(file);
 
-  return [...script.matchAll(/jq --arg since "\$since" '(?<filter>[^']*)'/gu)].map(
-    (match) => match.groups?.["filter"] ?? "",
-  );
+  return [
+    ...script.matchAll(
+      /jq --arg since "\$since"(?: --argjson verdicts "\$verdicts")? '(?<filter>[^']*)'/gu,
+    ),
+  ].map((match) => match.groups?.["filter"] ?? "");
 }
 
 /** A completed run of the trunk's CI on a push, as the runs API gives it once the step picked its fields. */
@@ -86,16 +94,20 @@ async function runJq(
   input: CheckPage | readonly CheckPage[],
   since: string,
   trunk: readonly TrunkRun[] | undefined,
+  verdicts: readonly number[] = [],
 ): Promise<string> {
   const path = process.env["PATH"] ?? "";
   const env = trunk === undefined ? { PATH: path } : { PATH: path, TRUNK: JSON.stringify(trunk) };
 
-  const jq = Bun.spawn(["jq", "--arg", "since", since, filter], {
-    stdin: Buffer.from(JSON.stringify(input)),
-    env,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const jq = Bun.spawn(
+    ["jq", "--arg", "since", since, "--argjson", "verdicts", JSON.stringify(verdicts), filter],
+    {
+      stdin: Buffer.from(JSON.stringify(input)),
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
 
   const [counted, complaint] = await Promise.all([
     new Response(jq.stdout).text(),
@@ -105,12 +117,19 @@ async function runJq(
   return `${counted.trim()}${complaint.trim()}`;
 }
 
-/** What the filter counts on the pages `gh api --paginate --slurp` gives for one commit. */
+/**
+ * What the filter counts on the pages `gh api --paginate --slurp` gives for one commit. `verdicts` are the red
+ * reviews whose verdict job wrote a verdict: by default every red review, each the verdict of a finding.
+ */
 async function failedRounds(
   pages: readonly (readonly CheckRun[])[],
   since = "",
   trunk?: readonly TrunkRun[],
   file: string = WORKFLOWS[0],
+  verdicts: readonly number[] = pages
+    .flat()
+    .filter((run) => run.name === "review" && run.conclusion === "failure")
+    .map((run) => run.id),
 ): Promise<string> {
   const [filter = ""] = await roundFilters(file);
 
@@ -119,6 +138,7 @@ async function failedRounds(
     pages.map((runs) => ({ check_runs: runs })),
     since,
     trunk,
+    verdicts,
   );
 }
 
@@ -133,11 +153,52 @@ async function headRound(
   return runJq(filter, { check_runs: runs }, "", trunk);
 }
 
-test("the filter is fed every attempt of every check of the commit, as one array of pages", async () => {
-  expect(await roundStep()).toMatch(
-    /gh api --paginate --slurp "repos\/\$REPO\/commits\/\$sha\/check-runs\?filter=all&per_page=100" \\\n\s+\| jq --arg since "\$since" '/u,
-  );
-});
+test.each(WORKFLOWS)(
+  "%s: the filter is fed every attempt of every check of the commit, as one array of pages",
+  async (file) => {
+    const script = await roundStep(file);
+
+    expect(script).toContain(
+      'pages=$(gh api --paginate --slurp "repos/$REPO/commits/$sha/check-runs?filter=all&per_page=100")',
+    );
+    expect(script).toContain('| length\' <<<"$pages")');
+  },
+);
+
+test.each(WORKFLOWS)(
+  "%s: a red review that read the commit but wrote no verdict, an outage of its verdict job, is no failed round",
+  async (file) => {
+    expect(
+      await failedRounds(
+        [
+          [
+            checkRun("review (read)", "success", REVIEW_SUITE),
+            checkRun("review", "failure", REVIEW_SUITE),
+          ],
+        ],
+        "",
+        undefined,
+        file,
+        [],
+      ),
+    ).toBe("0");
+  },
+);
+
+test.each(WORKFLOWS)(
+  "%s: a verdict is read from the ::error:: line its verdict job writes for a finding",
+  async (file) => {
+    const script = await roundStep(file);
+    const pattern = /grep -qE '(?<pattern>[^']+)' <<<"\$said"/u.exec(script)?.groups?.["pattern"];
+
+    expect(pattern).toBeDefined();
+    expect(script).toContain('echo "::error::The review found $findings issue(s).');
+    expect(new RegExp(pattern ?? "$^", "u").test("The review found 2 issue(s).")).toBe(true);
+    expect(new RegExp(pattern ?? "$^", "u").test("Process completed with exit code 1.")).toBe(
+      false,
+    );
+  },
+);
 
 test("a red review a re-run turned green is no failed round: its last attempt speaks", async () => {
   expect(
