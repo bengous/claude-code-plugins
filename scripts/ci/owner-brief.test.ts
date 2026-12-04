@@ -480,7 +480,10 @@ describe("parseArgs", () => {
 });
 
 interface Workflow {
-  readonly on: { readonly schedule?: readonly { readonly cron: string }[] };
+  readonly on: {
+    readonly schedule?: readonly { readonly cron: string }[];
+    readonly workflow_dispatch?: unknown;
+  };
   readonly concurrency?: { readonly group: string };
   readonly jobs: Readonly<
     Record<
@@ -506,6 +509,8 @@ describe("owner-brief.yml", () => {
     );
 
     expect(workflow.on.schedule).toEqual([{ cron: "7,37 * * * *" }]);
+    // Started by hand, it decides as a scheduled run: a schedule that never fires is told from a failing job.
+    expect(Object.keys(workflow.on)).toContain("workflow_dispatch");
     expect(workflow.concurrency?.group).toBe("owner-brief");
 
     const job = workflow.jobs["brief"];

@@ -5,6 +5,7 @@ import { parse } from "yaml";
 
 import {
   APPROVAL,
+  type ApiBriefIssue,
   type ApiCheckRun,
   type ApiCheckRunPage,
   type ApiComment,
@@ -13,6 +14,7 @@ import {
   type Gh,
   markerOf,
   mention,
+  missedBrief,
   parseArgs,
 } from "./owner-mention.ts";
 
@@ -247,11 +249,22 @@ describe("decide", () => {
   });
 
   test("with the brief on, the label's wait is the brief's, and the merge's mention stays", () => {
-    expect(decide(pull(7, ["tier:human"]), green(), [], "bengous", true)).toEqual({
+    expect(decide(pull(7, ["tier:human"]), green(), [], "bengous", "listed")).toEqual({
       kind: "skip",
       why: "waits on the label alone: the owner's brief lists it",
     });
-    expect(decide(pull(7, ["tier:low"]), allGreen(), [], "bengous", true).kind).toBe("mention");
+    expect(decide(pull(7, ["tier:low"]), allGreen(), [], "bengous", "listed").kind).toBe("mention");
+  });
+
+  test("with the brief on but missed at its last hour, the label's mention comes back and names it", () => {
+    const missed = new Date("2026-12-04T08:00:00Z");
+    const decision = decide(pull(7, ["tier:human"]), green(), [], "bengous", { missed });
+
+    expect(decision.kind).toBe("mention");
+    expect(decision.kind === "mention" ? decision.body : "").toContain(
+      "no brief was posted since 2026-12-04T08:00:00.000Z",
+    );
+    expect(decision.kind === "mention" ? decision.body : "").toContain(markerOf(HEAD));
   });
 
   test("the newest run of each check speaks, by id, whatever the order GitHub lists them in", () => {
@@ -264,9 +277,10 @@ describe("decide", () => {
   });
 });
 
-/** A page as GitHub's REST API returns it, for the listings read here. */
+/** A page as GitHub's REST API returns it, for the listings read here; the brief's lookup reads one page alone. */
 type Page =
   | readonly ApiPull[]
+  | ApiBriefIssue
   | (ApiCheckRunPage & { readonly total_count: number })
   | readonly ApiComment[];
 
@@ -331,11 +345,60 @@ describe("mention", () => {
     ]);
   });
 
+  test("with the brief on, it reads the newest brief and mentions only when that brief was missed", async () => {
+    const answers = (created: string) => ({
+      "repos/o/r/issues?state=all&labels=brief": [
+        { number: 3, state: "open", created_at: created, user: { login: "github-actions[bot]" } },
+      ],
+      "repos/o/r/pulls?state=open&base=dev": [[pull(7, ["tier:human"])]],
+      [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: green() }],
+    });
+
+    const brief = { hours: [9, 19], tz: "Europe/Paris" };
+    const now = new Date("2026-12-04T09:15:00Z");
+
+    const listed = fakeGh(answers("2026-12-04T08:07:00Z"));
+
+    expect(await mention(listed.gh, "o/r", "bengous", "dev", brief, now)).toEqual([
+      "#7: waits on the label alone: the owner's brief lists it",
+    ]);
+
+    const missed = fakeGh(answers("2026-12-03T18:07:00Z"));
+
+    expect(await mention(missed.gh, "o/r", "bengous", "dev", brief, now)).toEqual([
+      `#7: mentioned bengous on ${HEAD}`,
+    ]);
+  });
+
   test("no open pull request against the base: one call, no post", async () => {
     const { gh, calls } = fakeGh({});
 
     expect(await mention(gh, "o/r", "bengous", "dev")).toEqual([]);
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("missedBrief", () => {
+  const brief = { hours: [9, 19], tz: "Europe/Paris" };
+  // 09:00 in Paris on 4 Dec is 08:00 UTC.
+  const NINE = new Date("2026-12-04T08:00:00Z");
+
+  test("the owner's last hour that ended, when no brief came since it began", () => {
+    expect(missedBrief(new Date("2026-12-04T09:15:00Z"), brief, null)).toEqual(NINE);
+    expect(
+      missedBrief(new Date("2026-12-04T09:15:00Z"), brief, new Date("2026-12-03T18:07:00Z")),
+    ).toEqual(NINE);
+    // At 18:30 Paris the 19:00 brief is not due yet: the 09:00 one is the last that ended.
+    expect(missedBrief(new Date("2026-12-04T17:30:00Z"), brief, null)).toEqual(NINE);
+  });
+
+  test("none while a brief came at that hour, or while that hour still runs", () => {
+    expect(
+      missedBrief(new Date("2026-12-04T09:15:00Z"), brief, new Date("2026-12-04T08:07:00Z")),
+    ).toBeNull();
+    expect(
+      missedBrief(new Date("2026-12-04T08:40:00Z"), brief, new Date("2026-12-03T18:07:00Z")),
+    ).toBeNull();
   });
 });
 
@@ -345,14 +408,39 @@ describe("parseArgs", () => {
       repo: "o/r",
       owner: "bengous",
       base: "dev",
-      brief: false,
+      brief: null,
     });
+    const hours = ["--hours", "9,19", "--tz", "Europe/Paris"];
+
     expect(
-      parseArgs(["--repo", "o/r", "--owner", "bengous", "--base", "dev", "--brief", "on"]),
-    ).toMatchObject({ brief: true });
+      parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "on", ...hours]),
+    ).toMatchObject({ brief: { hours: [9, 19], tz: "Europe/Paris" } });
+    expect(
+      parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "off", ...hours]),
+    ).toMatchObject({ brief: null });
     expect(
       parseArgs(["--repo", "o/r", "--owner", "bengous", "--base", "dev", "--brief", "off"]),
-    ).toMatchObject({ brief: false });
+    ).toMatchObject({ brief: null });
+    // The brief on needs its hours, to tell when it was missed.
+    expect(
+      parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "on"]),
+    ).toBeNull();
+    expect(
+      parseArgs([
+        "--repo",
+        "o/r",
+        "--owner",
+        "b",
+        "--base",
+        "dev",
+        "--brief",
+        "on",
+        "--hours",
+        "25",
+        "--tz",
+        "Europe/Paris",
+      ]),
+    ).toBeNull();
     expect(parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief"])).toBeNull();
     expect(
       parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "yes"]),
@@ -420,11 +508,18 @@ describe("owner-mention.yml", () => {
       "sparse-checkout": "scripts/ci/owner-mention.ts",
     });
     expect(steps.at(-1)?.run).toBe(
-      'bun ./scripts/ci/owner-mention.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --brief "$BRIEF"',
+      'bun ./scripts/ci/owner-mention.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --brief "$BRIEF" --hours "$HOURS" --tz "$ZONE"',
     );
     // The one setting: OWNER_BRIEF set to off brings the label's mention back.
     expect(workflow.jobs["mention"]?.env?.["BRIEF"]).toBe(
       "${{ vars.OWNER_BRIEF == 'off' && 'off' || 'on' }}",
+    );
+    // The brief's hours, read as owner-brief.yml reads them, tell when the brief was missed.
+    expect(workflow.jobs["mention"]?.env?.["HOURS"]).toBe(
+      "${{ vars.OWNER_BRIEF_HOURS || '9,19' }}",
+    );
+    expect(workflow.jobs["mention"]?.env?.["ZONE"]).toBe(
+      "${{ vars.OWNER_BRIEF_TZ || 'Europe/Paris' }}",
     );
   });
 });

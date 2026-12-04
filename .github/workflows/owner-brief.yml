@@ -5,10 +5,13 @@ name: Owner brief
 # A schedule's cron is in UTC and cannot read a variable, and GitHub may delay or drop a scheduled run, so this runs
 # twice an hour and scripts/ci/owner-brief.ts, from dev, posts once, at one of the owner's hours. Repository
 # variables: OWNER_BRIEF set to off turns the brief off and brings the per-PR mention back; OWNER_BRIEF_HOURS
-# (default 9,19) and OWNER_BRIEF_TZ (default Europe/Paris).
+# (default 9,19) and OWNER_BRIEF_TZ (default Europe/Paris). A run started by hand (workflow_dispatch) decides as a
+# scheduled one, so it tells a schedule that never fires from a job that fails. When no brief came at the owner's
+# last hour, owner-mention.yml mentions him again on each pull request that waits on his label.
 on:
   schedule:
     - cron: "7,37 * * * *"
+  workflow_dispatch:
 # One run at a time: two runs in the same hour would both find no brief of that hour and post two.
 concurrency:
   group: owner-brief
