@@ -153,7 +153,7 @@ It prints each step it would take, `would` per line, or `identical` when everyth
 "${CLAUDE_PLUGIN_ROOT}/scripts/github.ts" apply --repo <REPO>
 ```
 
-It prints `done` or `failed` and the reason per step; a second run on the same repository prints `identical` and writes nothing. It adds no merge queue: GitHub offers one in a public repository of an organization and in a private one under GitHub Enterprise Cloud alone. Where it does, the owner adds it to the ruleset in its settings, and the CI workflow then runs on `merge_group`.
+It prints `done` or `failed` and the reason per step; a second run on the same repository prints `identical` and writes nothing. It adds no merge queue, and the factory runs without one: a merge group runs on a branch of its own, which the environment `factory` refuses, so the factory's App cannot sign `owner-gate (signed)` there and the group waits until it times out. `check.ts` reports a merge queue as missing its removal. Nor does it delete a deployment policy of the environment other than `<BRANCH>`'s: `check.ts` names each, with its fix. On a private repository GitHub offers environment secrets on a paid plan alone: without one, the key has nowhere a pull request cannot read it, so tell the owner the gate can be forged there.
 
 ### Guided
 
@@ -165,7 +165,8 @@ It prints each gesture only the owner can make, in his order: a link that opens 
 
 - the Claude GitHub App on the repository, which step 2 already asked for; from Claude Code, `/install-github-app` installs it too, and stops at *Skip for now* once it is in;
 - the factory's GitHub App: the link opens GitHub's registration form filled through its URL parameters, its permissions *Contents*, *Pull requests*, *Issues* and *Checks* on *Read and write* and no webhook; he confirms the name, creates it and installs it on `<REPO>` alone. An owner who already has such an App reuses it;
-- the App's id and key, which he sets with `gh secret set --env factory` in his terminal, the `.pem` file fed to it and then deleted: the environment `factory` lets only a run on `<BRANCH>` read them, which a repository secret does not;
+- the App's id and key, which he sets with `gh secret set --env factory` in his terminal, the `.pem` file fed to it and then deleted: the environment `factory` lets only a run on `<BRANCH>` read them, which a repository secret does not. `AGENTS_APP_KEY` is never a repository secret: any workflow a pull request adds reads those, and would sign as the App; `check.ts` reports one;
+- the check `owner-gate (signed)`, required in the ruleset of `<BRANCH>` from the factory's App alone: GitHub Actions writes `test`, `review` and `owner-gate`, and so does any workflow a pull request adds, under the same names, so only the App's signed check holds the gate's verdict out of its reach. Required before `owner-gate.yml` signs, it holds every pull request: he adds it once the files of step 3 landed and the App's secrets are in the environment `factory`;
 - `CLAUDE_CODE_OAUTH_TOKEN`, from `claude setup-token`;
 - the cloud environment and the routine's API trigger with `ROUTINE_FIRE_TOKEN`, which step 2 already gave;
 - on a public repository, the GitHub Actions policy that allows `pull_request_target`: since 2026-12-02 GitHub blocks that event there unless a policy allows it, and `review.yml`, `owner-gate.yml` and `conflict.yml` run on it. They read the pull request as text and never run its code, so allowing the event is safe for them. In Settings > Actions > Policy insights, a new `pull_request_target` run no longer shows "Would block"; older runs keep that badge. A private repository needs none.

@@ -8,11 +8,13 @@ import { messageOf } from "../lib/platform/pure.ts";
 import {
   type BranchRules,
   gh,
+  type GhAnswer,
   ghAnswer,
   LABELS,
   parseRuleLines,
   REQUIRED_CHECKS,
   RULES_JQ,
+  SIGNED_CHECK,
 } from "./gh.ts";
 import { isRepo } from "./render.ts";
 
@@ -81,17 +83,24 @@ export type Ruleset = {
   readonly rules: readonly Rule[];
 };
 
-export type Environment =
-  | { readonly kind: "absent" }
-  | {
-      readonly kind: "present";
-      /** `true` when deployments are limited to the branches of its custom policies. */
-      readonly customBranches: boolean;
-      readonly branches: readonly string[];
-    };
+/** The repository's secret names, or why the token could not list them. */
+export type Secrets =
+  | { readonly kind: "listed"; readonly names: ReadonlySet<string> }
+  | { readonly kind: "hidden"; readonly reason: string };
 
-/** The environment, or why the token could not read it: a cloud session's proxy refuses its API. */
-export type EnvironmentRead = Environment | { readonly kind: "hidden"; readonly reason: string };
+/**
+ * The environment `factory`: absent, or the deployment policies it has, each `<type> <name>` (`null` when it deploys
+ * from every branch or from the protected ones), and the secrets it holds; `hidden` with the reason when the token
+ * may not read it: a cloud session's proxy refuses its API.
+ */
+export type AppEnvironment =
+  | { readonly kind: "absent" }
+  | { readonly kind: "hidden"; readonly reason: string }
+  | {
+      readonly kind: "read";
+      readonly policies: readonly string[] | null;
+      readonly secrets: Secrets;
+    };
 
 /** What `plan` reads of a repository. */
 export type State = {
@@ -104,7 +113,7 @@ export type State = {
   readonly rules: BranchRules;
   /** The repository's ruleset that targets the default branch alone, which `apply` completes; `null` for none. */
   readonly ruleset: { readonly id: string; readonly body: Ruleset } | null;
-  readonly environment: EnvironmentRead;
+  readonly environment: AppEnvironment;
 };
 
 /** One `gh api` call and the JSON it sends, if any. */
@@ -253,7 +262,7 @@ export function plan(state: State): Step[] {
           ];
 
   const environment = state.environment;
-  const limited = environment.kind === "present" && environment.customBranches;
+  const limited = environment.kind === "read" && environment.policies !== null;
 
   const environmentSteps: Step[] =
     environment.kind === "hidden"
@@ -274,7 +283,8 @@ export function plan(state: State): Step[] {
                   },
                 },
               ]),
-          ...(environment.kind === "present" && environment.branches.includes(defaultBranch)
+          ...(environment.kind === "read" &&
+          environment.policies?.includes(`branch ${defaultBranch}`) === true
             ? []
             : [
                 {
@@ -336,6 +346,7 @@ export const GESTURE = {
   claudeApp: "the Claude GitHub App on the repository",
   factoryApp: "the factory's GitHub App",
   appSecrets: `the App's id and key in the environment ${ENVIRONMENT_NAME}`,
+  signedCheck: `the check ${SIGNED_CHECK} required from the factory's App`,
   oauthToken: "the secret CLAUDE_CODE_OAUTH_TOKEN",
   cloudEnvironment: "the cloud environment on claude.ai",
   routineTrigger: "the routine's API trigger and ROUTINE_FIRE_TOKEN",
@@ -391,9 +402,16 @@ export function gestures(
     {
       name: GESTURE.appSecrets,
       link: `https://github.com/${repo}/settings/environments`,
-      value: `on the App's page, Generate a private key, which downloads a .pem file. In your terminal: gh secret set AGENTS_APP_ID --env ${ENVIRONMENT_NAME} --repo ${repo}, then type the App ID its page shows; gh secret set AGENTS_APP_KEY --env ${ENVIRONMENT_NAME} --repo ${repo} < <file>.pem; then delete the file`,
+      value: `on the App's page, Generate a private key, which downloads a .pem file. In your terminal: gh secret set AGENTS_APP_ID --env ${ENVIRONMENT_NAME} --repo ${repo}, then type the App ID its page shows; gh secret set AGENTS_APP_KEY --env ${ENVIRONMENT_NAME} --repo ${repo} < <file>.pem; then delete the file, and gh secret delete AGENTS_APP_KEY --repo ${repo} if an older install set it there`,
       why: `a repository secret is read by any workflow a pushed branch adds, before any gate; the environment ${ENVIRONMENT_NAME} lets only runs on the default branch read it`,
       unlocks: "the App's token in the factory's workflows, out of reach of a pull request",
+    },
+    {
+      name: GESTURE.signedCheck,
+      link: `https://github.com/${repo}/settings/rules`,
+      value: `once the install's files are on the default branch and the App's id and key in the environment ${ENVIRONMENT_NAME}: the ruleset on the default branch, Require status checks to pass, Add checks, ${SIGNED_CHECK}, its source the factory's App, Save`,
+      why: `GitHub Actions writes the check owner-gate, and so does any workflow a pull request adds, under the same name; only the App's signed check holds the gate's verdict out of its reach. Required before owner-gate.yml signs, it holds every pull request`,
+      unlocks: "an owner gate a pull request cannot forge",
     },
     {
       name: GESTURE.oauthToken,
@@ -466,44 +484,82 @@ export function parseRuleset(text: string): Ruleset {
   };
 }
 
-/** The environment as its two queries print it; a 404 on the first is `absent`. */
-export function parseEnvironment(environment: string | null, policies: string): Environment {
-  if (environment === null) return { kind: "absent" };
+const lines = (text: string): string[] => text.split("\n").filter((line) => line !== "");
 
-  const parsed: unknown = JSON.parse(environment);
-  const policy = isRecord(parsed) ? parsed["deployment_branch_policy"] : null;
-  const list: unknown = JSON.parse(policies);
-  const entries = isRecord(list) ? list["branch_policies"] : null;
+/** What the environment endpoint says of its deployment branches: `any`, `protected` or `custom`. */
+export const ENVIRONMENT_JQ =
+  'if .deployment_branch_policy == null then "any" elif .deployment_branch_policy.custom_branch_policies then "custom" else "protected" end';
+
+/** One `<type> <name>` line per deployment policy of an environment. */
+export const POLICIES_JQ = '.branch_policies[] | "\\(.type // "branch") \\(.name)"';
+
+/** The environment from GitHub's answers: `policy` to ENVIRONMENT_JQ, `branches` to POLICIES_JQ, `secrets` its names. */
+export function appEnvironmentOf(
+  policy: GhAnswer,
+  branches: GhAnswer | null,
+  secrets: GhAnswer | null,
+): AppEnvironment {
+  if (policy.kind === "failed") {
+    return policy.reason.includes("HTTP 404")
+      ? { kind: "absent" }
+      : { kind: "hidden", reason: policy.reason };
+  }
+
+  const kind = policy.stdout.trim();
+
+  if (kind !== "any" && kind !== "protected" && kind !== "custom") {
+    throw new Error(`the environment query printed ${JSON.stringify(policy.stdout)}`);
+  }
+
+  let policies: string[] | null = null;
+
+  if (kind === "custom") {
+    if (branches === null) throw new Error("the environment has custom policies, unread");
+
+    if (branches.kind === "failed") return { kind: "hidden", reason: branches.reason };
+
+    policies = lines(branches.stdout);
+  }
 
   return {
-    kind: "present",
-    customBranches: isRecord(policy) && policy["custom_branch_policies"] === true,
-    branches: Array.isArray(entries)
-      ? entries.flatMap((entry) =>
-          isRecord(entry) && typeof entry["name"] === "string" && entry["type"] !== "tag"
-            ? [entry["name"]]
-            : [],
-        )
-      : [],
+    kind: "read",
+    policies,
+    secrets:
+      secrets === null
+        ? { kind: "hidden", reason: "not read" }
+        : secrets.kind === "ok"
+          ? { kind: "listed", names: new Set(lines(secrets.stdout)) }
+          : { kind: "hidden", reason: secrets.reason },
   };
 }
 
-/** The environment as GitHub holds it; `hidden` with the reason when the token may not read it. */
-export async function environmentOf(repo: string): Promise<EnvironmentRead> {
+/** The environment as GitHub holds it, its secrets' names read only when `withSecrets`. */
+export async function environmentOf(repo: string, withSecrets: boolean): Promise<AppEnvironment> {
   const path = `repos/${repo}/environments/${ENVIRONMENT_NAME}`;
-  const answer = await ghAnswer(["api", path]);
+  const policy = await ghAnswer(["api", path, "--jq", ENVIRONMENT_JQ]);
+  const found = policy.kind === "ok";
 
-  if (answer.kind === "failed") {
-    return answer.reason.includes("HTTP 404")
-      ? parseEnvironment(null, "{}")
-      : { kind: "hidden", reason: answer.reason };
-  }
+  const [branches, secrets] = await Promise.all([
+    found && policy.stdout.trim() === "custom"
+      ? ghAnswer(["api", `${path}/deployment-branch-policies`, "--paginate", "--jq", POLICIES_JQ])
+      : null,
+    found && withSecrets
+      ? ghAnswer([
+          "secret",
+          "list",
+          "--env",
+          ENVIRONMENT_NAME,
+          "--repo",
+          repo,
+          "--json",
+          "name",
+          "--jq",
+          ".[].name",
+        ])
+      : null,
+  ]);
 
-  const policies = await ghAnswer(["api", `${path}/deployment-branch-policies`]);
-
-  return policies.kind === "ok"
-    ? parseEnvironment(answer.stdout, policies.stdout)
-    : { kind: "hidden", reason: policies.reason };
+  return appEnvironmentOf(policy, branches, secrets);
 }
 
 async function readState(repo: string): Promise<State> {
@@ -540,7 +596,7 @@ async function readState(repo: string): Promise<State> {
     allowSquashMerge: squash === "true",
     rules,
     ruleset: rulesets.find(({ body }) => targetsDefaultBranchAlone(body, branch)) ?? null,
-    environment: await environmentOf(repo),
+    environment: await environmentOf(repo, false),
   };
 }
 

@@ -232,6 +232,7 @@ describe("main", () => {
 
     for (const path of [
       ".github/factory/tier.ts",
+      ".github/factory/signed-check.ts",
       ".github/factory/tier.json",
       ".github/factory/tier-prompt.md",
       ".github/factory/tier-cases.json",

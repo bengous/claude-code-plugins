@@ -18,10 +18,18 @@ import {
   ghAnswer,
   LABELS,
   parseRuleLines,
+  GITHUB_ACTIONS_APP,
   REQUIRED_CHECKS,
   RULES_JQ,
+  SIGNED_CHECK,
 } from "./gh.ts";
-import { ENVIRONMENT_NAME, type EnvironmentRead, environmentOf, GESTURE } from "./github.ts";
+import {
+  type AppEnvironment,
+  ENVIRONMENT_NAME,
+  environmentOf,
+  GESTURE,
+  type Secrets,
+} from "./github.ts";
 import { isRepo } from "./render.ts";
 import { installedIn } from "./settings.ts";
 import { ENVIRONMENT_FILES, readTemplates, REPO_PREFIX, SETTINGS_FRAGMENT } from "./templates.ts";
@@ -32,11 +40,13 @@ const USAGE = `Usage: check.ts --repo <owner/name>
   ok, or missing with what fixes it. The labels, the files on the default branch, what the
   gate, the review, CODEOWNERS, setup.sh, the verify skill and CLAUDE.md say, the hooks
   and the github-flow plugin of its .claude/settings.json, the CI workflow trunk-red.yml
-  names, the default branch's rulesets and their bypass actors, the auto-merge and squash merge settings, whether GitHub Actions
-  runs the workflows' actions, the secret names, and the environment factory with its
-  deployment branch and its secrets' names. Writes nothing; reads secret names only, and
-  reports an item not visible when the token cannot read it. The last line counts the
-  items by kind: automatic (github.ts apply), guided (github.ts guide) and owner's.
+  names, the default branch's rulesets and their bypass actors, the owner-gate (signed) check
+  they require from the factory's App, the environment factory that holds the App's key and
+  its deployment branches, the auto-merge and squash merge settings, whether GitHub Actions
+  runs the workflows' actions, and the secret names, the repository's and the environment's.
+  Writes nothing; reads secret names only, and reports an item not visible when the token
+  cannot read it. The last line counts the items by kind: automatic (github.ts apply),
+  guided (github.ts guide) and owner's.
   Exit 0 when every item is ok, 1 when one is missing, 2 on an error.`;
 
 /** The repository's secrets, which the owner sets in his terminal, each with the gesture that sets it. */
@@ -46,7 +56,10 @@ export const SECRETS: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** The secrets of the environment factory: the App's, which only a run on the default branch reads. */
-export const ENVIRONMENT_SECRETS: readonly string[] = ["AGENTS_APP_ID", "AGENTS_APP_KEY"];
+export const APP_SECRETS: readonly string[] = ["AGENTS_APP_ID", "AGENTS_APP_KEY"];
+
+/** The App's private key: as a repository secret, any workflow a pull request adds reads it. */
+export const APP_KEY = "AGENTS_APP_KEY";
 
 export const VERIFY_SKILL = ".claude/skills/verify/SKILL.md";
 
@@ -182,15 +195,8 @@ export type Facts = {
   readonly bypass: Bypass;
   readonly actions: Actions;
   readonly secrets: Secrets;
-  /** The environment factory, or why the token could not read it. */
-  readonly environment: EnvironmentRead;
-  readonly environmentSecrets: Secrets;
+  readonly environment: AppEnvironment;
 };
-
-/** The repository's secret names, or why the token could not list them. */
-export type Secrets =
-  | { readonly kind: "listed"; readonly names: ReadonlySet<string> }
-  | { readonly kind: "hidden"; readonly reason: string };
 
 /** The rulesets of the default branch that have a bypass actor, or why the token could not read them. */
 export type Bypass =
@@ -382,32 +388,36 @@ const apply = (repo: string): string => `github.ts apply --repo ${repo}`;
 const guide = (repo: string, gesture: string): string =>
   `the owner's gesture "${gesture}", which github.ts guide --repo ${repo} gives with its link`;
 
-function environmentItems({ repo, defaultBranch, environment }: Facts): Judged[] {
-  const name = `the environment ${ENVIRONMENT_NAME}`;
-  const fix = apply(repo);
+/** The environment that holds the App's key: only a run on the default branch may read it. */
+function environmentItem({ repo, defaultBranch, environment }: Facts): Judged {
+  const env = `repos/${repo}/environments/${ENVIRONMENT_NAME}`;
+  const alone = `branch ${defaultBranch}`;
 
   if (environment.kind === "hidden") {
-    return [{ name: `${name} (not visible: ${environment.reason})`, ok: false, fix }];
+    return {
+      name: `environment ${ENVIRONMENT_NAME} deploys from ${defaultBranch} alone (not visible: ${environment.reason})`,
+      ok: false,
+      fix: apply(repo),
+    };
   }
 
-  const present = environment.kind === "present";
-  const others = present ? environment.branches.filter((branch) => branch !== defaultBranch) : [];
+  const others =
+    environment.kind === "read" ? (environment.policies ?? []).filter((p) => p !== alone) : [];
 
-  return [
-    { name: `${name} exists`, ok: present, fix },
-    {
-      name: `${name} deploys from ${defaultBranch} alone`,
-      ok:
-        present &&
-        environment.customBranches &&
-        environment.branches.includes(defaultBranch) &&
-        others.length === 0,
-      fix:
-        others.length === 0
-          ? fix
-          : `remove the deployment branch rules ${others.join(", ")} at https://github.com/${repo}/settings/environments: a run on another branch would read the App's key`,
-    },
-  ];
+  return {
+    name:
+      environment.kind === "absent"
+        ? `environment ${ENVIRONMENT_NAME}, which holds the App's key and deploys from ${defaultBranch} alone`
+        : `environment ${ENVIRONMENT_NAME} deploys from ${defaultBranch} alone`,
+    ok:
+      environment.kind === "read" &&
+      environment.policies?.length === 1 &&
+      environment.policies[0] === alone,
+    fix:
+      others.length === 0
+        ? apply(repo)
+        : `delete the deployment policies ${others.join(", ")} with gh api -X DELETE ${env}/deployment-branch-policies/<id>, or at https://github.com/${repo}/settings/environments: a run on any other ref, a pull request's own workflow among them, must not read the App's key`,
+  };
 }
 
 function ciItems(facts: Facts): Judged[] {
@@ -580,39 +590,59 @@ export function evaluate(facts: Facts): Item[] {
       ok: facts.allowSquashMerge === true,
       fix: automatic,
     },
-    ...environmentItems(facts),
+    environmentItem(facts),
   ];
 
-  const secretItem = (
-    secrets: Secrets,
-    label: string,
-    secret: string,
-    gesture: string,
-  ): Judged => ({
-    name:
-      secrets.kind === "hidden"
-        ? `${label} ${secret} (not visible: ${secrets.reason})`
-        : `${label} ${secret}`,
-    ok: secrets.kind === "listed" && secrets.names.has(secret),
-    fix: guide(repo, gesture),
-  });
+  const secretItem = (secrets: Secrets, secret: string, where: string, gesture: string): Judged => {
+    const name = `secret ${secret}${where}`;
+
+    return {
+      name: secrets.kind === "hidden" ? `${name} (not visible: ${secrets.reason})` : name,
+      ok: secrets.kind === "listed" && secrets.names.has(secret),
+      fix: guide(repo, gesture),
+    };
+  };
+
+  const envSecrets: Secrets =
+    facts.environment.kind === "read"
+      ? facts.environment.secrets
+      : facts.environment.kind === "hidden"
+        ? facts.environment
+        : { kind: "listed", names: new Set() };
+
+  const pinnedTo = rules.pinned.get(SIGNED_CHECK);
 
   const guided: Judged[] = [
-    ...[...SECRETS].map(([secret, gesture]) =>
-      secretItem(facts.secrets, "secret", secret, gesture),
+    ...[...SECRETS].map(([secret, gesture]) => secretItem(facts.secrets, secret, "", gesture)),
+    ...APP_SECRETS.map((secret) =>
+      secretItem(envSecrets, secret, ` in the environment ${ENVIRONMENT_NAME}`, GESTURE.appSecrets),
     ),
-    ...ENVIRONMENT_SECRETS.map((secret) =>
-      secretItem(
-        facts.environmentSecrets,
-        `${ENVIRONMENT_NAME} environment secret`,
-        secret,
-        GESTURE.appSecrets,
-      ),
-    ),
+    {
+      name:
+        facts.secrets.kind === "hidden"
+          ? `${APP_KEY} is no repository secret (not visible: ${facts.secrets.reason})`
+          : `${APP_KEY} is no repository secret`,
+      ok: facts.secrets.kind === "listed" && !facts.secrets.names.has(APP_KEY),
+      fix: `gh secret delete ${APP_KEY} --repo ${repo}, once it is set in the environment ${ENVIRONMENT_NAME}: a workflow a pull request adds reads every repository secret, and would sign as the App`,
+    },
+    {
+      name: `${branch} requires the check ${SIGNED_CHECK} from the factory's App`,
+      ok: pinnedTo !== undefined && pinnedTo !== GITHUB_ACTIONS_APP,
+      fix: `${guide(repo, GESTURE.signedCheck)}: a check any workflow writes, under the name owner-gate, a pull request's workflow can forge`,
+    },
   ];
 
   const notes: Judged[] = [
     actionsItem(facts),
+    ...(rules.mergeQueue
+      ? [
+          {
+            name: `${branch} has no merge queue, on which ${SIGNED_CHECK} never reports`,
+            ok: false,
+            fix: `remove the merge_queue rule from the ruleset at https://github.com/${repo}/settings/rules: the App's key is out of reach of a merge group's branch, so the factory's App cannot sign its owner-gate there, and a merge group would wait for ${SIGNED_CHECK} until it times out`,
+          },
+        ]
+      : []),
     {
       name: rules.mergeQueue
         ? `${branch} has a merge queue`
@@ -725,7 +755,7 @@ async function readFacts(repo: string): Promise<Facts> {
   const branch = repository.defaultBranch;
   const required = requiredFiles();
 
-  const [labels, ruleLines, secrets, token, actions, texts] = await Promise.all([
+  const [labels, ruleLines, secrets, token, actions, texts, environment] = await Promise.all([
     gh(["api", `repos/${repo}/labels`, "--paginate", "--jq", ".[].name"]),
     gh(["api", `repos/${repo}/rules/branches/${branch}`, "--paginate", "--jq", RULES_JQ]),
     ghAnswer(["secret", "list", "--repo", repo, "--json", "name", "--jq", ".[].name"]),
@@ -737,31 +767,8 @@ async function readFacts(repo: string): Promise<Facts> {
     ]),
     ghAnswer(["api", `repos/${repo}/actions/permissions`, "--jq", ACTIONS_JQ]),
     Promise.all(required.map((path) => fileOf(repo, branch, path))),
+    environmentOf(repo, true),
   ]);
-
-  const environment = await environmentOf(repo);
-
-  const environmentSecrets: GhAnswer =
-    environment.kind === "present"
-      ? await ghAnswer([
-          "secret",
-          "list",
-          "--env",
-          ENVIRONMENT_NAME,
-          "--repo",
-          repo,
-          "--json",
-          "name",
-          "--jq",
-          ".[].name",
-        ])
-      : {
-          kind: "failed",
-          reason:
-            environment.kind === "hidden"
-              ? environment.reason
-              : `the environment ${ENVIRONMENT_NAME} does not exist`,
-        };
 
   const rules = parseRuleLines(ruleLines);
 
@@ -799,7 +806,6 @@ async function readFacts(repo: string): Promise<Facts> {
     actions: actionsOf(actions),
     secrets: secretsOf(secrets),
     environment,
-    environmentSecrets: secretsOf(environmentSecrets),
   };
 }
 

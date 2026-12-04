@@ -11,7 +11,6 @@ import {
   GESTURE,
   gestures,
   mergedRuleset,
-  parseEnvironment,
   parseRuleset,
   plan,
   RULESET,
@@ -36,7 +35,11 @@ const SET_UP: State = {
   allowSquashMerge: true,
   rules: RULES_HELD,
   ruleset: { id: "7", body: parseRuleset(TRIAL_RULESET) },
-  environment: { kind: "present", customBranches: true, branches: ["main"] },
+  environment: {
+    kind: "read",
+    policies: ["branch main"],
+    secrets: { kind: "hidden", reason: "not read" },
+  },
 };
 
 const BARE: State = {
@@ -79,11 +82,30 @@ describe("plan", () => {
   test("an environment open to every branch is limited, then given the default branch", () => {
     const steps = plan({
       ...SET_UP,
-      environment: { kind: "present", customBranches: false, branches: [] },
+      environment: {
+        kind: "read",
+        policies: null,
+        secrets: { kind: "hidden", reason: "not read" },
+      },
     });
 
     expect(steps.map(({ method, path }) => `${method} ${path}`)).toEqual([
       "PUT repos/o/r/environments/factory",
+      "POST repos/o/r/environments/factory/deployment-branch-policies",
+    ]);
+  });
+
+  test("a tag policy named like the default branch is no branch policy: the branch one is added", () => {
+    const steps = plan({
+      ...SET_UP,
+      environment: {
+        kind: "read",
+        policies: ["tag main"],
+        secrets: { kind: "hidden", reason: "not read" },
+      },
+    });
+
+    expect(steps.map(({ method, path }) => `${method} ${path}`)).toEqual([
       "POST repos/o/r/environments/factory/deployment-branch-policies",
     ]);
   });
@@ -193,38 +215,6 @@ describe("targetsDefaultBranchAlone", () => {
         "main",
       ),
     ).toBe(false);
-  });
-});
-
-describe("parseEnvironment", () => {
-  test("a 404 is absent", () => {
-    expect(parseEnvironment(null, "{}")).toEqual({ kind: "absent" });
-  });
-
-  test("reads the custom branch policies, not the tag ones", () => {
-    expect(
-      parseEnvironment(
-        JSON.stringify({
-          name: "factory",
-          deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
-        }),
-        JSON.stringify({
-          total_count: 2,
-          branch_policies: [
-            { id: 1, name: "main", type: "branch" },
-            { id: 2, name: "v*", type: "tag" },
-          ],
-        }),
-      ),
-    ).toEqual({ kind: "present", customBranches: true, branches: ["main"] });
-  });
-
-  test("an environment with no branch policy is open to every branch", () => {
-    expect(parseEnvironment(JSON.stringify({ deployment_branch_policy: null }), "{}")).toEqual({
-      kind: "present",
-      customBranches: false,
-      branches: [],
-    });
   });
 });
 

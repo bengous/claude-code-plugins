@@ -25,9 +25,17 @@ export const LABELS: readonly { readonly name: string; readonly description: str
 
 export const REQUIRED_CHECKS: readonly string[] = ["test", "review", "owner-gate"];
 
+/** The check `owner-gate.yml` signs as the factory's App, which the ruleset requires from the App alone. */
+export const SIGNED_CHECK = "owner-gate (signed)";
+
+/** The `integration_id` of GitHub Actions, which any workflow a pull request adds writes as. */
+export const GITHUB_ACTIONS_APP = "15368";
+
 /** What the rules of every ruleset that targets the default branch require, merged. */
 export type BranchRules = {
   readonly checks: ReadonlySet<string>;
+  /** Each required check pinned to one App, with that App's `integration_id`. */
+  readonly pinned: ReadonlyMap<string, string>;
   readonly threadsResolved: boolean;
   readonly mergeQueue: boolean;
   /** The repository's own rulesets among them, which `github.ts apply` may complete. */
@@ -36,9 +44,13 @@ export type BranchRules = {
   readonly rulesetIds: ReadonlySet<string>;
 };
 
-/** One tagged line per fact the rules endpoint holds: `check <context>`, `threads`, `queue`, `ruleset <id>`, `applies <id>`. */
+/**
+ * One tagged line per fact the rules endpoint holds: `check <context>`, `pinned <integration id> <context>`,
+ * `threads`, `queue`, `ruleset <id>`, `applies <id>`.
+ */
 export const RULES_JQ = [
-  '.[] | (if .type == "required_status_checks" then "check \\(.parameters.required_status_checks[].context)"',
+  '.[] | (if .type == "required_status_checks" then (.parameters.required_status_checks[]',
+  '| "check \\(.context)", (if .integration_id == null then empty else "pinned \\(.integration_id) \\(.context)" end))',
   'elif .type == "pull_request" and .parameters.required_review_thread_resolution == true then "threads"',
   'elif .type == "merge_queue" then "queue" else empty end),',
   '(if .ruleset_source_type == "Repository" then "ruleset \\(.ruleset_id)" else empty end),',
@@ -47,6 +59,7 @@ export const RULES_JQ = [
 
 export function parseRuleLines(text: string): BranchRules {
   const checks = new Set<string>();
+  const pinned = new Map<string, string>();
   const rulesetIds = new Set<string>();
   let threadsResolved = false;
   let mergeQueue = false;
@@ -57,14 +70,18 @@ export function parseRuleLines(text: string): BranchRules {
     const value = rest.join(" ");
 
     if (tag === "check") checks.add(value);
-    else if (tag === "threads") threadsResolved = true;
+    else if (tag === "pinned") {
+      const [app = "", ...context] = rest;
+
+      pinned.set(context.join(" "), app);
+    } else if (tag === "threads") threadsResolved = true;
     else if (tag === "queue") mergeQueue = true;
     else if (tag === "ruleset") repositoryRulesetIds.add(value);
     else if (tag === "applies") rulesetIds.add(value);
     else throw new Error(`the rules query printed a line it should not: ${line}`);
   }
 
-  return { checks, threadsResolved, mergeQueue, repositoryRulesetIds, rulesetIds };
+  return { checks, pinned, threadsResolved, mergeQueue, repositoryRulesetIds, rulesetIds };
 }
 
 export type GhAnswer =
