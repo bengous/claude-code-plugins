@@ -39,7 +39,8 @@ jobs:
         continue-on-error: true
       # The ruleset of {{BRANCH}} requires `owner-gate (signed)` from the factory's App: a workflow of the pull
       # request can delete this run and report an `owner-gate` of its own, never write as the App. Opened first, so
-      # the verdict it signs is the whole job's; an App that cannot sign leaves it missing, which holds the merge.
+      # the verdict it signs is the whole job's; an App that cannot sign leaves it missing, which holds the merge. Its
+      # refusal is printed before the step fails, or the log would not say why the App could not sign.
       - name: Open the signed owner-gate
         id: signed
         continue-on-error: true
@@ -48,7 +49,10 @@ jobs:
           APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
         run: |
           set -euo pipefail
-          out=$(bun .github/factory/signed-check.ts open --repo "$REPO" --check owner-gate --head "$HEAD")
+          out=$(bun .github/factory/signed-check.ts open --repo "$REPO" --check owner-gate --head "$HEAD") || {
+            echo "$out"
+            exit 1
+          }
           echo "$out"
           echo "id=$(tail -n1 <<<"$out")" >> "$GITHUB_OUTPUT"
       - name: A push ends the owner's approval
