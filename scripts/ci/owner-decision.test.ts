@@ -568,10 +568,16 @@ describe("dispatch.yml and owner-gate.yml", () => {
   test("the owner gate checks the script out from the base and asks it once the label is missing", async () => {
     const steps = (await workflowOf("owner-gate.yml")).jobs["owner-gate"]?.steps ?? [];
 
-    expect(
+    const checkedOut = String(
       steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.["sparse-checkout"],
-    ).toEndWith(SCRIPTS);
-    expect(steps.at(-1)?.run).toContain(
+    ).split("\n");
+
+    expect(checkedOut).toEqual(expect.arrayContaining(SCRIPTS.trim().split("\n")));
+    expect(
+      steps.find(
+        (step) => step.name === "Hold a human change until the owner labels it human-approved",
+      )?.run,
+    ).toContain(
       'bun ./scripts/ci/owner-decision.ts gate --repo "$REPO" --owner "$OWNER" --pr "$PR" --head "$HEAD"',
     );
     expect(steps.find((step) => step.name === "A push ends the owner's approval")?.run).toContain(

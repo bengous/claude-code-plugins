@@ -9,6 +9,10 @@ jobs:
     # The merge queue requires every required check on its merge group; a skipped job reports success.
     if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
+    # The App's key, which only a run on dev reaches: a workflow a pull request adds runs on its merge ref.
+    environment:
+      name: factory
+      deployment: false
     permissions:
       contents: read
       pull-requests: write
@@ -25,6 +29,37 @@ jobs:
       AUTHOR: ${{ github.event.pull_request.user.login }}
       OWNER: bengous
     steps:
+      # The tier rules, the signer and the reader of the owner's approval on his brief alone, from dev: the pull
+      # request's code is never checked out, and no file of
+      # the repository's root configures the bun that runs tier.ts.
+      # tier.ts reads the rest of the base branch through git, for the files a sensitive file imports.
+      - uses: actions/checkout@v7.0.1
+        with:
+          sparse-checkout: |
+            .github/factory
+            .github/CODEOWNERS
+            scripts/ci/signed-check.ts
+            scripts/ci/arm-auto-merge.ts
+            scripts/ci/owner-decision.ts
+            scripts/ci/owner-brief.ts
+            scripts/ci/owner-mention.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@v2.2.0
+        continue-on-error: true
+      # The ruleset of dev requires `owner-gate (signed)` from the factory's App: a workflow of the pull request can
+      # delete this run and report an `owner-gate` of its own, never write as the App. Opened first, so the verdict it
+      # signs is the whole job's; an App that cannot sign leaves it missing, which holds the merge.
+      - name: Open the signed owner-gate
+        id: signed
+        continue-on-error: true
+        env:
+          APP_ID: ${{ secrets.AGENTS_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
+        run: |
+          set -euo pipefail
+          out=$(bun ./scripts/ci/signed-check.ts open --repo "$REPO" --check owner-gate --head "$HEAD")
+          echo "$out"
+          echo "id=$(tail -n1 <<<"$out")" >> "$GITHUB_OUTPUT"
       # The classifier and the review spend the owner's token, so a move of his starts them. A pull request
       # opened under his login gets both. A dependency update of Renovate, from the configuration he wrote, is
       # low past the floor, or gets the classifier when a major or a replacement, and the review too once the gate
@@ -93,22 +128,7 @@ jobs:
             echo "::error::This pull request's base is not dev: the factory judges pull requests against dev only."
             exit 1
           fi
-      # The tier rules and the reader of the owner's approval on his brief alone, from dev: the pull request's code
-      # is never checked out, and no file of the repository's root configures the bun that runs tier.ts.
-      # tier.ts reads the rest of the base branch through git, for the files a sensitive file imports.
-      - uses: actions/checkout@v7.0.1
-        with:
-          sparse-checkout: |
-            .github/factory
-            .github/CODEOWNERS
-            scripts/ci/owner-decision.ts
-            scripts/ci/owner-brief.ts
-            scripts/ci/owner-mention.ts
-            scripts/ci/arm-auto-merge.ts
-          sparse-checkout-cone-mode: false
       # A step that fails from here to the verdict leaves no tier, which the last step reads as human.
-      - uses: oven-sh/setup-bun@v2.2.0
-        continue-on-error: true
       # A dependency update of Renovate, every commit its own, past the floor is low: test judges a version bump,
       # which no one reads. A major, which renovate.json leaves for the owner to merge, and a replacement, which
       # brings another package, go the way they went: the classifier, and the review once the gate holds it. Both
@@ -302,3 +322,11 @@ jobs:
           fi
           echo "::error::Tier human: $OWNER adds the human-approved label, or comments ok on his brief, which holds for this commit alone."
           exit 1
+      - name: Close the signed owner-gate
+        if: always() && steps.signed.outputs.id != ''
+        env:
+          APP_ID: ${{ secrets.AGENTS_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
+          ID: ${{ steps.signed.outputs.id }}
+          STATUS: ${{ job.status }}
+        run: bun ./scripts/ci/signed-check.ts close --repo "$REPO" --id "$ID" --conclusion "$STATUS"
