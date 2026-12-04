@@ -80,6 +80,25 @@ describe("ghAnswer on a connection that drops", () => {
     expect(calls()).toBe(1);
   });
 
+  test("does not try again a command other than `api` that may write", async () => {
+    failFirst(1, RESET);
+
+    const answer = await ghAnswer(["pr", "create", "--title", "t", "--body", "b"]);
+
+    expect(answer).toEqual({ kind: "failed", reason: RESET });
+    expect(calls()).toBe(1);
+  });
+
+  test("tries a `list` of another command again", async () => {
+    failFirst(1, RESET);
+
+    expect(await ghAnswer(["secret", "list", "--repo", "o/r"])).toEqual({
+      kind: "ok",
+      stdout: "ok\n",
+    });
+    expect(calls()).toBe(2);
+  });
+
   test("does not try again an error GitHub answered", async () => {
     failFirst(1, "gh: Not Found (HTTP 404)");
 
