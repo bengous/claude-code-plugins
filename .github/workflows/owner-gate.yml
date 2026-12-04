@@ -43,6 +43,7 @@ jobs:
             scripts/ci/owner-decision.ts
             scripts/ci/owner-brief.ts
             scripts/ci/owner-mention.ts
+            scripts/ci/report-hold.ts
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@v2.2.0
         continue-on-error: true
@@ -132,6 +133,11 @@ jobs:
             echo "::error::This pull request's base is not dev: the factory judges pull requests against dev only."
             exit 1
           fi
+      # A pull request that answers an exploratory issue carries a report for the owner to read: held before any
+      # tier, whatever its diff, until he adds merge-report himself. The script labels it exploratory, which says why
+      # and which a removal does not lift, and takes its tier label off.
+      - name: Hold a report for the owner to read
+        run: bun ./scripts/ci/report-hold.ts gate --repo "$REPO" --pr "$PR" --owner "$OWNER"
       # A step that fails from here to the verdict leaves no tier, which the last step reads as human.
       # A dependency update of Renovate, every commit its own, past the floor is low: test judges a version bump,
       # which no one reads. A major, which renovate.json leaves for the owner to merge, and a replacement, which

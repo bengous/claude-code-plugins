@@ -84,6 +84,15 @@ export interface ApiBriefIssue {
 /** The label of the owner's brief, an issue `owner-brief.ts` opens. */
 export const BRIEF_LABEL = "brief";
 
+/**
+ * The label of a pull request that carries a report for the owner to read: `report-hold.ts` holds it, so it never waits
+ * on his `human-approved`, and the brief lists it apart.
+ */
+export const REPORT_LABEL = "exploratory";
+
+/** The owner's label that lifts a report's hold: it lands as any pull request, from its tier. */
+export const RELEASE_LABEL = "merge-report";
+
 /** The owner's hours and his time zone, at which his brief is due. */
 export interface BriefHours {
   readonly hours: readonly number[];
@@ -228,6 +237,7 @@ export function waitsOnLabel(
     labels.includes("tier:human") &&
     !labels.includes("human-approved") &&
     !labels.includes("needs-human") &&
+    !labels.includes(REPORT_LABEL) &&
     !approvedOnBrief(runs) &&
     stateOf("test", runs) === "completed/success" &&
     stateOf("review", runs) === "completed/success" &&

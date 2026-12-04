@@ -16,7 +16,9 @@
  *   body, when it has one;
  * - each pull request merged into the base since the previous brief without his `human-approved` label, nor his
  *   own merge of a Renovate `major`;
- * - each open issue he wrote that no `ready` or `in-progress` label moves yet.
+ * - each open issue he wrote that no `ready` or `in-progress` label moves yet;
+ * - each ready pull request against the base labelled `exploratory` without `merge-report`: a report
+ *   `report-hold.ts` holds for him to read and close, which no comment of his approves.
  *
  * A brief with nothing to list is not posted. A posted brief mentions him once, says how his comment decides it
  * (`owner-decision.ts`), and closes the previous one. Each
@@ -37,6 +39,8 @@ import {
   pagesOf,
   parseHours,
   previousBriefOf,
+  RELEASE_LABEL,
+  REPORT_LABEL,
   waitsOnLabel,
 } from "./owner-mention.ts";
 
@@ -119,10 +123,18 @@ export interface Unready {
   readonly url: string;
 }
 
+/** A pull request held as a report, for the owner to read. */
+export interface Report {
+  readonly number: number;
+  readonly title: string;
+  readonly url: string;
+}
+
 export interface Brief {
   readonly waiting: readonly Waiting[];
   readonly merged: readonly Merged[];
   readonly unready: readonly Unready[];
+  readonly reports: readonly Report[];
 }
 
 const namesOf = (labels: readonly { readonly name: string }[]): string[] =>
@@ -210,6 +222,17 @@ export function unreadyOf(issues: readonly ApiIssue[]): Unready[] {
   );
 }
 
+/** The ready pull requests held as reports: labelled `exploratory`, without the owner's `merge-report`. */
+export function reportsOf(pulls: readonly ApiOpenPull[]): Report[] {
+  return pulls.flatMap((pull) => {
+    const names = namesOf(pull.labels);
+
+    return !pull.draft && names.includes(REPORT_LABEL) && !names.includes(RELEASE_LABEL)
+      ? [{ number: pull.number, title: pull.title, url: pull.html_url }]
+      : [];
+  });
+}
+
 /** Whether a brief is due: the owner's hour is one of `hours`, and the previous brief came before it began. */
 export function due(
   now: Date,
@@ -253,7 +276,12 @@ function fenceOf(diagram: string): string {
 const short = (sha: string): string => sha.slice(0, 7);
 
 export function isEmpty(listed: Brief): boolean {
-  return listed.waiting.length === 0 && listed.merged.length === 0 && listed.unready.length === 0;
+  return (
+    listed.waiting.length === 0 &&
+    listed.merged.length === 0 &&
+    listed.unready.length === 0 &&
+    listed.reports.length === 0
+  );
 }
 
 /** The brief's body: one mention, then each list, each item with its marker. */
@@ -265,7 +293,7 @@ export function render(listed: Brief, owner: string, since: Date, diagrams = tru
   if (listed.waiting.length > 0 || listed.unready.length > 0) {
     lines.push(
       "",
-      `Comment ${ACCEPT.map((word) => `\`${word}\``).join(", ")} on this brief: it approves each pull request below at the head it shows and starts each issue below. Name an item to leave it waiting: \`${ACCEPT[0]} #123\`.`,
+      `Comment ${ACCEPT.map((word) => `\`${word}\``).join(", ")} on this brief: it approves each pull request that waits on your \`human-approved\` at the head it shows and starts each issue that waits on \`ready\`. Name an item to leave it waiting: \`${ACCEPT[0]} #123\`.`,
     );
   }
 
@@ -310,6 +338,16 @@ export function render(listed: Brief, owner: string, since: Date, diagrams = tru
     for (const issue of listed.unready) {
       lines.push(
         `- [#${issue.number}](${issue.url}) ${quote(issue.title)}: \`${ACCEPT[0]}\` starts it, \`#${issue.number}\` leaves it. <!-- brief:issue ${issue.number} -->`,
+      );
+    }
+  }
+
+  if (listed.reports.length > 0) {
+    lines.push("", `## Reports to read (${listed.reports.length})`, "");
+
+    for (const pull of listed.reports) {
+      lines.push(
+        `- [#${pull.number}](${pull.url}) ${quote(pull.title)}: read it, then close it; no comment here approves it, your \`${RELEASE_LABEL}\` label lands it. <!-- brief:report ${pull.number} -->`,
       );
     }
   }
@@ -414,13 +452,15 @@ export async function gather(
     });
   }
 
+  const reports = reportsOf(open);
+
   const merged = mergedSince(await closedSince(gh, repo, base, since), since);
 
   const issues = (
     await pagesOf<ApiIssue[]>(gh, `repos/${repo}/issues?state=open&creator=${owner}&per_page=100`)
   ).flat();
 
-  return { waiting, merged, unready: unreadyOf(issues) };
+  return { waiting, merged, unready: unreadyOf(issues), reports };
 }
 
 /** A day back, when no brief was ever posted. */
@@ -468,7 +508,7 @@ export async function brief(gh: Gh, args: Args, now: Date): Promise<string> {
     ]);
   }
 
-  return `posted #${created.number}: ${listed.waiting.length} waiting, ${listed.merged.length} merged, ${listed.unready.length} issues`;
+  return `posted #${created.number}: ${listed.waiting.length} waiting, ${listed.merged.length} merged, ${listed.unready.length} issues, ${listed.reports.length} reports`;
 }
 
 export interface Args {

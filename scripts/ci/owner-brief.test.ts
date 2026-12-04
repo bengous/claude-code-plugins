@@ -20,6 +20,8 @@ import {
   reasonOf,
   render,
   titleOf,
+  isEmpty,
+  reportsOf,
   unreadyOf,
 } from "./owner-brief.ts";
 import { type ApiCheckRun, type Gh, waitsOnLabel } from "./owner-mention.ts";
@@ -121,6 +123,7 @@ describe("waitsOnLabel", () => {
     ["a tier:low one", open(7, ["tier:low"]), green],
     ["one approved", open(7, ["tier:human", "human-approved"]), green],
     ["one the factory stopped", open(7, ["tier:human", "needs-human"]), green],
+    ["a report, held for the owner to read", open(7, ["tier:human", "exploratory"]), green],
     [
       "a red test",
       open(7, ["tier:human"]),
@@ -217,6 +220,18 @@ describe("mergedSince and unreadyOf", () => {
 
     expect(unreadyOf(issues).map((item) => item.number)).toEqual([10, 13]);
   });
+
+  test("lists the ready reports the owner has not released, whatever their tier label", () => {
+    const pulls = [
+      open(20, ["exploratory"]),
+      open(21, ["exploratory", "tier:human"]),
+      open(22, ["exploratory", "merge-report"]),
+      open(23, ["exploratory"], { draft: true }),
+      open(24, ["tier:low"]),
+    ];
+
+    expect(reportsOf(pulls).map((item) => item.number)).toEqual([20, 21]);
+  });
 });
 
 describe("due", () => {
@@ -263,6 +278,7 @@ describe("render and itemsOf", () => {
     ],
     merged: [{ number: 1, title: "Merged", url: "u1", sha: MERGE }],
     unready: [{ number: 10, title: "Issue", url: "u10" }],
+    reports: [{ number: 12, title: "Report", url: "u12" }],
   };
 
   test("one mention of the owner, each item with its head, reason and diagram, and no other mention", () => {
@@ -288,6 +304,20 @@ describe("render and itemsOf", () => {
       "`ok` approves it at `abc1230`; `#7` in your comment leaves it waiting.",
     );
     expect(body).toContain("Issue: `ok` starts it, `#10` leaves it. <!-- brief:issue 10 -->");
+  });
+
+  test("a report is listed to read, under no word of approval, and no comment reads it back as an item", () => {
+    const body = render(listed, "bengous", since);
+
+    expect(body).toContain("## Reports to read (1)");
+    expect(body).toContain(
+      "- [#12](u12) Report: read it, then close it; no comment here approves it, your `merge-report` label lands it.",
+    );
+    expect(itemsOf(body).map((item) => item.number)).not.toContain(12);
+  });
+
+  test("a brief that lists only a report is posted", () => {
+    expect(isEmpty({ waiting: [], merged: [], unready: [], reports: listed.reports })).toBe(false);
   });
 
   test("a script reads back each item, with the commit it was judged on", () => {
@@ -317,6 +347,7 @@ describe("render and itemsOf", () => {
         ],
         merged: [{ number: 1, title: forged, url: "u1", sha: MERGE }],
         unready: [],
+        reports: [],
       },
       "bengous",
       since,
@@ -414,7 +445,9 @@ describe("brief", () => {
       "repos/o/r/issues?state=open&creator=bengous": [[issue(10), issue(11, ["ready"])]],
     });
 
-    expect(await brief(gh, ARGS, AT_NINE)).toBe("posted #900: 1 waiting, 1 merged, 1 issues");
+    expect(await brief(gh, ARGS, AT_NINE)).toBe(
+      "posted #900: 1 waiting, 1 merged, 1 issues, 0 reports",
+    );
 
     const post = calls.find((call) => call.includes("POST"));
     const body = post?.find((arg) => arg.startsWith("body=")) ?? "";
