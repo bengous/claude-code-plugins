@@ -1,0 +1,43 @@
+name: Owner mention
+# A tier:human pull request whose checks are green waits on the owner's human-approved label alone, and a green one
+# whose auto-merge nobody armed (a tier:low one, or one he approved) waits on his merge: no check turning green tells him. This workflow mentions him once per head commit, from github-actions[bot]: a comment under
+# his own login, as the Worker and his sessions write through the Claude app, would not notify him.
+# The owner gate does not run when test or review turn green, so the end of each of the three workflows starts this
+# one. workflow_run runs this file as it is on dev and names no pull request for a pull_request_target run: each run
+# reads every ready pull request against dev at its current head. scripts/ci/owner-mention.ts decides, from dev.
+on:
+  workflow_run:
+    workflows: ["CI", "Code Review", "Owner gate"]
+    types: [completed]
+# One run at a time, so two checks that end together post one mention: the second run reads the first one's comment.
+concurrency:
+  group: owner-mention
+  cancel-in-progress: false
+jobs:
+  mention:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BRANCH: dev
+      OWNER: bengous
+      # The repository variable OWNER_BRIEF set to off turns the owner's brief off: the label's mention comes back.
+      BRIEF: ${{ vars.OWNER_BRIEF == 'off' && 'off' || 'on' }}
+      # The brief's hours, as owner-brief.yml reads them: no brief since the last one that ended brings the mention back.
+      HOURS: ${{ vars.OWNER_BRIEF_HOURS || '9,19' }}
+      ZONE: ${{ vars.OWNER_BRIEF_TZ || 'Europe/Paris' }}
+    steps:
+      # The script alone, from dev: no code of a pull request is checked out, and no file of the root configures bun.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: dev
+          sparse-checkout: scripts/ci/owner-mention.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@v2.2.0
+      - name: Mention the owner on each pull request that waits on him alone
+        run: bun ./scripts/ci/owner-mention.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --brief "$BRIEF" --hours "$HOURS" --tz "$ZONE"

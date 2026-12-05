@@ -1,0 +1,144 @@
+name: Owner gate
+# pull_request_target runs this file as it is on {{BRANCH}}, so a PR cannot edit the gate that judges it.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  merge_group:
+jobs:
+  owner-gate:
+    # The merge queue requires every required check on its merge group; a skipped job reports success.
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    # The App's key, which only a run on {{BRANCH}} reaches: a workflow a pull request adds runs on its merge ref.
+    environment:
+      name: factory
+      deployment: false
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      checks: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
+      ACTION: ${{ github.event.action }}
+      OWNER: {{OWNER}}
+    steps:
+      # The tier rules and the signer alone, from {{BRANCH}}: the pull request's code is never checked out, and no
+      # file of the repository's root configures the bun that runs them.
+      # tier.ts reads the rest of the base branch through git, for the files a sensitive file imports.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/factory
+            .github/CODEOWNERS
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@v2
+        continue-on-error: true
+      # The ruleset of {{BRANCH}} requires `owner-gate (signed)` from the factory's App: a workflow of the pull
+      # request can delete this run and report an `owner-gate` of its own, never write as the App. Opened first, so
+      # the verdict it signs is the whole job's; an App that cannot sign leaves it missing, which holds the merge. Its
+      # refusal is printed before the step fails, or the log would not say why the App could not sign.
+      - name: Open the signed owner-gate
+        id: signed
+        continue-on-error: true
+        env:
+          APP_ID: ${{ secrets.AGENTS_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
+        run: |
+          set -euo pipefail
+          out=$(bun .github/factory/signed-check.ts open --repo "$REPO" --check owner-gate --head "$HEAD") || {
+            echo "$out"
+            exit 1
+          }
+          echo "$out"
+          echo "id=$(tail -n1 <<<"$out")" >> "$GITHUB_OUTPUT"
+      - name: A push ends the owner's approval
+        if: github.event.action == 'synchronize' || github.event.action == 'reopened'
+        run: |
+          set -euo pipefail
+          # The owner approved the commit that was there, not the ones a push adds.
+          labels=$(gh api "repos/$REPO/issues/$PR/labels" --paginate --jq '.[].name')
+          if grep -qx human-approved <<<"$labels"; then
+            gh api -X DELETE "repos/$REPO/issues/$PR/labels/human-approved" --silent
+          fi
+      # A change of base reruns nothing: this check stays red on the head until a push runs it against {{BRANCH}}.
+      - name: Judge pull requests against {{BRANCH}} only
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          if [ "$BASE" != "{{BRANCH}}" ]; then
+            echo "::error::This pull request's base is not {{BRANCH}}: the factory judges pull requests against {{BRANCH}} only."
+            exit 1
+          fi
+      # A step that fails from here to the verdict leaves no tier, which the last step reads as human.
+      - name: Tier of the head commit
+        id: tier
+        continue-on-error: true
+        run: bun .github/factory/tier.ts gate --repo "$REPO" --pr "$PR" --head "$HEAD" --owner "$OWNER"
+      # A fork's pull request never reaches the classifier: anyone can open one, and each would spend the
+      # owner's token on a stranger's text. It gets no tier, which the last step reads as human.
+      - name: Install Claude Code
+        if: steps.tier.outputs.ask == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        run: npm install -g @anthropic-ai/claude-code
+      - name: Ask the classifier, once per commit and diff
+        id: judge
+        if: steps.tier.outputs.ask == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: bun .github/factory/tier.ts gate --repo "$REPO" --pr "$PR" --head "$HEAD" --owner "$OWNER" --ask
+      - name: Hold a human change until the owner labels it human-approved
+        env:
+          TIER: ${{ steps.judge.outputs.tier || steps.tier.outputs.tier }}
+          REASON: ${{ steps.judge.outputs.reason || steps.tier.outputs.reason }}
+          SUPERSEDED: ${{ steps.judge.outputs.superseded || steps.tier.outputs.superseded }}
+        run: |
+          set -euo pipefail
+          # The labels show the tier of the head commit. A push can land while the classifier answers, so the
+          # head is read again here: a run the pull request moved past touches no label.
+          current=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)
+          if [ "$SUPERSEDED" = true ] || [ "$current" != "$HEAD" ]; then
+            echo "::error::The pull request moved past this commit: the run of its new head judges it."
+            exit 1
+          fi
+          tier=human
+          stale=tier:low
+          if [ "$TIER" = low ]; then
+            tier=low
+            stale=tier:human
+          fi
+          # The label shows the tier; no check reads it.
+          labels=$(gh api "repos/$REPO/issues/$PR/labels" --paginate --jq '.[].name')
+          if ! grep -qx "tier:$tier" <<<"$labels"; then
+            gh api -X POST "repos/$REPO/issues/$PR/labels" -f "labels[]=tier:$tier" --silent
+          fi
+          if grep -qx "$stale" <<<"$labels"; then
+            gh api -X DELETE "repos/$REPO/issues/$PR/labels/$stale" --silent
+          fi
+          if [ "$tier" = low ]; then
+            echo "Tier low: $REASON"
+            exit 0
+          fi
+          echo "Tier human: ${REASON:-no tier was computed, after a failed step or for a pull request from a fork}"
+          # An agent acts with the owner's account but through the Claude GitHub App; only a label added without an app counts.
+          last=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" \
+            --jq '.[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "human-approved") | "\(.event) \(.performed_via_github_app == null) \(.actor.login)"' | tail -n1)
+          if [ "$last" = "labeled true $OWNER" ]; then
+            echo "Approved by $OWNER."
+            exit 0
+          fi
+          echo "::error::Tier human: $OWNER adds the human-approved label, which holds for this commit alone."
+          exit 1
+      - name: Close the signed owner-gate
+        if: always() && steps.signed.outputs.id != ''
+        env:
+          APP_ID: ${{ secrets.AGENTS_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
+          ID: ${{ steps.signed.outputs.id }}
+          STATUS: ${{ job.status }}
+        run: bun .github/factory/signed-check.ts close --repo "$REPO" --id "$ID" --conclusion "$STATUS"

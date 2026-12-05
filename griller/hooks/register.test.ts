@@ -181,8 +181,7 @@ async function started(
     return { value: Date.UTC(2026, 0, 1) };
   });
   on("clock.sleep", () => ({ value: undefined }));
-  // `plugin` is a default matcher key: left out, the hook hears only the test's own
-  // elements, while it stands for the engine beneath griller's.
+  on("ui.focus", () => ({}));
   on("ui.focus", { plugin: "*" }, () => ({}));
   on("ui.render", (engine, e) => {
     drawn.push(e.props);

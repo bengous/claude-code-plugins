@@ -1,58 +1,100 @@
 # GitHub Flow Plugin
 
-GitHub lifecycle for Claude Code through `gh`: agent-ready issues, review-ready PRs, issue and PR triage, CI-gated merge.
+GitHub lifecycle for Claude Code through `gh`: agent-ready issues, review-ready PRs, stacked PRs, issue and PR triage.
 
 ## Skills
 
 | Skill | Invocation | What it does |
 |-------|------------|--------------|
-| `issue` | `/github-flow:issue [--dry-run] [number] <request>` | Writes or rewrites an issue as a prompt for another agent: Problem, Evidence, Hints, Done when, Out of scope. |
-| `pr` | `/github-flow:pr [--dry-run] [image.png#alt ...] [notes]` | Settles the branch's open decisions, reviews it, pushes it and opens or updates its PR with a body that shows the change first: a diagram, a tree diff, a table or screenshots; images go up through `gh --attach`. Labels the PR with its review tier. |
+| `issue` | `/github-flow:issue [--dry-run] [number] <request>` | Writes or rewrites an issue as the goal and how to tell it is reached: a problem in two lines, a *Done when* visual of testable situations, *Not this*, and only when the session already holds context, the author's leads folded. `skills/issue/scripts/check-issue.ts` refuses any other shape before it is published. |
+| `pr` | `/github-flow:pr [--dry-run] [image.png#alt ...] [notes]` | Settles the branch's open decisions, reviews a hot branch, writes a short body in a fixed shape, checks it with `scripts/check-pr.ts`, pushes it and opens or updates its PR; images go up through `gh --attach`. |
 | `triage` | `/github-flow:triage [--dry-run] [number\|url]` | Verifies an issue or PR against the current code, gives a one-word verdict with proof, then closes or comments as the verdict fixes; valid work is reported, not implemented. Manual. |
-| `await-merge` | `/github-flow:await-merge [--dry-run] [--rebase] [pr]` | Watches the checks, merges by squash (`--rebase` for atomic commits, never a merge commit), fast-forwards the local base branch. |
 | `commit-push-pr` | `/github-flow:commit-push-pr [issue] [images] [notes]` | Chains `git:commit` then `github-flow:pr`. |
 | `stacked-prs` | `/github-flow:stacked-prs [subcommand \| symptom]` | Runs a stack of PRs with `gh stack`: the cycle, the rules the CLI does not enforce, the repair table, and a worktree per layer cut from the top of the stack with its handoff symlinked in. |
-| `dispatch` | `/github-flow:dispatch <n> [<n>...] [--plan] [--approve]` | Gates each issue on readiness, then spawns one worker per issue from the worker brief; labels the outcome, reports a table. |
-| `shift` | `/github-flow:shift [--max <n>] [--dry-run]` | One pass of the loop: triage, dispatch, maintain the loop's PRs, land the ones their worker left, return a digest. |
 
-`issue`, `pr` and `stacked-prs` invoke themselves when the request matches. `triage`, `await-merge` and `commit-push-pr` run only on an explicit call: each one closes, merges or pushes, and "check issue 12" must not close issue 12. `dispatch` and `shift` stay model-invocable because a scheduled fire runs no other kind: their only push goes through the repository's landing command, gated by tier, CI and the `land-ok` label. `shift` closes an issue only through the `triage` protocol it applies itself.
+`issue`, `pr` and `stacked-prs` invoke themselves when the request matches. `triage` and `commit-push-pr` run only on an explicit call: each one closes or pushes, and "check issue 12" must not close issue 12.
 
-No skill asks before it publishes, closes or merges: an orchestrating agent has nobody to answer. A PR body asks nothing either: with a user in the session, `pr` puts the branch's open decisions to them before publishing; without one, it settles them and writes each in *Decisions*, so a worker never blocks on a question. `--dry-run` does the whole job and prints what would be sent instead of sending it; rerun without it to send.
+No skill asks before it publishes, closes or merges: an orchestrating agent has nobody to answer. A PR body asks nothing either and leaves nothing open: with a user in the session, `pr` puts the branch's open decisions to them before publishing; without one, it settles them and writes the ones a reader would ask about under **Decided**, so a subagent never blocks on a question. `--dry-run` does the whole job and prints what would be sent instead of sending it; rerun without it to send.
 
 `github-flow` depends on the `git` plugin, installed with it.
 
 ### PR shape
 
-Agents review the PR first; the body is for the human who opens it afterwards. It shows the change, then says only what a picture cannot:
+Agents review the PR first; the body is for the reader who acts on it afterwards, human or agent. It leaves nothing open, since each open point is something the next agent reads and loops on:
 
 ```markdown
 Closes #N.
-<two lines: the problem, what the change does>
-## Before / After   the views: a diagram, a tree diff, a shaped diff, a table, screenshots
-## Decisions        each choice: what was kept, what was set aside, why, the line that undoes it
-## Checks           the tier line; the review and its findings; commands with their numbers;
-                    added tests as Test | Mutant | Seen failing
-## Left open        limits, what was read but not run, what was not measured, views left out,
-                    diagrams not seen rendered
+**Why**       one sentence
+**Danger**    one-way or two-way door · reach: what breaks if the change is wrong
+**Start at**  the test or the contract; "read in this order" when the change crosses modules
+<a moved flow before and after, as two Mermaid diagrams; then one view: pseudocode, call tree or file tree as a diff; Mermaid for a topology>
+**Proof**     the issue's situations, before → after; for a UI change, stills, and clips
+              each with a protocol line and the e2e test that asserts it
+**Decided**   three facts at most, never a question
+<sub>Written by <model></sub>
 ```
 
-The branch is reviewed before the body is written, so the body and the tier describe the final head: `/code-review` against the base, `plugin-dev:skill-reviewer` when a `SKILL.md` or an agent changes, and the repository's `verdict` command once no finding is open.
+`skills/pr/references/bodies/` holds a worked body for a fix, a feature, a UI change and a change across modules.
 
-The view follows the kind of change: a `flowchart TB` for an architecture or a data model, a `sequenceDiagram` for behaviour over time, a tree diff for moved directories, pseudocode as a diff for logic, a call tree for runtime control flow, a component tree for UI structure, screenshots for what a user sees. A standard change gets one view, a large one (≥ 10 files, ≥ 300 lines, or a shared module) three at most. `scripts/tree-diff.ts origin/<base>` prints the tree diff: a directory moved, added or deleted whole is one line. `skills/pr/references/` holds a worked example of each view and the Mermaid traps measured on GitHub; a body with a diagram is checked in a browser that can open the PR, and without one *Left open* says so. The menu of views and some of its wording come from Dex Horthy's `show-me` and Matt Pocock's `pr`, both MIT: `skills/pr/CREDITS.md`.
+The body repeats no CI check, which the pull request shows; its **Proof** shows each run of the change, the command and what it returned: a new test red on the base and green on the branch, a parser run on generated inputs, each assertion an edited test changed. `skills/pr/scripts/check-pr.ts` holds the structure of that shape as a contract, and the skill runs it on the body before it publishes; what the prose says is the review's to judge. It imports only `node:` modules, so `skills/pr/` copied whole into another repository runs it there.
 
-A visual change carries a Before/After pair: the agent captures both states with the session's browser tool when none is given, and `gh pr create --attach '<capture dir>/before.png#alt'` uploads them from a `mktemp -d` directory outside the repository; the alt text names what the reader sees. The body ends with `<!-- opened_by: <session id> -->`, joined by `<!-- updated_by: <session id> -->` on an update, so the session behind a PR is found with `claude --resume <id>` whether or not it had a plan; inside a subagent the id is the parent session's.
+```bash
+bun skills/pr/scripts/check-pr.ts <body.md>...   # or - to read the body from stdin
+```
+
+Each finding prints as `<file>:<line>: <check>: <message>`; the exit code is 1 on a finding, 2 on a body it cannot read or on bad settings.
+
+| Check | Refuses |
+|---|---|
+| `section` | a heading (`#`, setext or `<h1>`–`<h6>`), a label that is no section of the shape (*Ask*, *Left open*, *Checks*...) as `**…**`, `__…__`, `<b>`, `<strong>` or a folded `<summary>`, a section twice; **Before**, **After** and **Protocol** are labels |
+| `missing`, `order`, `footer` | a section of the shape absent or out of order (**Decided** may be absent), no footer |
+| `view` | **Start at** with no code block or table under it |
+| `question` | a `?` in prose or a table, outside code, code spans and link targets |
+| `prose` | more than 120 words of prose outside views, tables and code |
+| `decided` | more than three facts under **Decided**: list items, table rows and paragraphs, a lead-in ending on a colon left out |
+| `clip` | a clip with no protocol line or no e2e test named under it, before the next clip or section; more than three clips |
+
+A repository sets its own caps in `.github/github-flow.json`, found from the current directory up to the git root, under the key `pr`: `{ "pr": { "proseWords": 120, "decided": 3, "clips": 3 } }`. A cap left out keeps its default; a cap that is no positive integer exits 2.
+
+A hot branch, a large diff or a change to authentication, permissions, secrets, input parsing or a tool guard, is reviewed before the body is written, so the body describes the final head: `/code-review` against the base, and `plugin-dev:skill-reviewer` when a `SKILL.md` or an agent changes. Any other branch leaves the review to the pull request's own. The body recaps no review: the reviews live on the pull request.
+
+The view follows the kind of change: pseudocode as a diff for logic, a call tree for runtime control flow, a tree diff for moved directories, a component tree for UI structure, a Mermaid `flowchart TB` for a topology. A change that moves a flow, a state or who acts at a step shows that flow before and after, two Mermaid diagrams ahead of any other view, and `check-pr.ts` refuses a diagram after another view or a **Before** diagram with no **After**; a change that moves no flow gets no diagram. `scripts/tree-diff.ts origin/<base>` prints the tree diff: a directory moved, added or deleted whole is one line. `skills/pr/references/` holds a worked example of each view and the Mermaid traps measured on GitHub; a body with a diagram is checked in a browser that can open the PR, and a diagram that still does not read after two rounds becomes a text view. The menu of views and some of its wording come from Dex Horthy's `show-me` and Matt Pocock's `pr`, both MIT: `skills/pr/CREDITS.md`.
+
+A visual change proves itself with a Before/After pair of stills under **Proof**: the agent captures both states with the session's browser tool when none is given, and `gh pr create --attach '<capture dir>/before.png#alt'` uploads them from a `mktemp -d` directory outside the repository; the alt text names what the reader sees. The footer is followed by `<!-- opened_by: <session id> -->`, joined by `<!-- updated_by: <session id> -->` on an update, so the session behind a PR is found with `claude --resume <id>` whether or not it had a plan; inside a subagent the id is the parent session's.
 
 ### Issue shape
 
 ```markdown
-## Problem      what is observed and what is wanted, no solution
-## Evidence     one fact per bullet, each anchored: path + symbol, or a commit
-## Hints        where to start, traps, boundaries; suggestions, never a plan
-## Done when    observable checkboxes, including the project's validation command
-## Out of scope what not to touch on the way (omitted when empty)
+<title: the state once done, not the action>
+<problem: 1 to 2 lines, what is observed and what it costs, no cause in the code>
+**Done when** <the expected result; one line on what is contract and what is free>
+<the visual: one situation per row or panel, one of them for no regression>
+**Not this** <3 lines at most>
+<details><summary>Author's leads</summary> only from context the session holds </details>
+<sub>Written by <model></sub>
 ```
 
-The reader is a different agent in a fresh session. The issue proves the problem; the reader plans.
+The reader is a different agent in a fresh session. It explores the code itself and plans, so the goal and how to tell it is reached carry the issue, and the writer does not explore the code for it. Most issues have no author's leads: the block passes on context a session already holds from earlier work (the part of the architecture, a symbol or concept to start from, a trap), which the reader treats as hypotheses to check, never a fix or a plan. The visual of *Done when* is a set of terminal sessions, a mockup of the states, a timeline, a chart with its target, or a *Today / Expected* table; each situation is a test a cloud session can run. A visual over 40 lines goes to an issue artifact of type `embedded_html`, uploaded with `gh api repos/{owner}/{repo}/issues/<n>/artifacts`, which *Done when* links.
+
+### Issue check
+
+The skill runs `bun skills/issue/scripts/check-issue.ts <body.md>` on its draft before it publishes, and fixes each finding until the check exits 0. The checks are the part of the shape a script can decide:
+
+| Check | Finding |
+|---|---|
+| `heading`, `section` | A heading, a paragraph that opens on a bold label other than **Done when** and **Not this**, or a folded section other than the author's leads. |
+| `order`, `footer` | The parts out of order, or no `<sub>Written by …</sub>` last line. |
+| `problem`, `not-this` | A problem over `problemLines`, *Not this* over `notThisLines`. |
+| `done-when`, `situations` | No **Done when**, or one whose visual lists no situation: no table row, no non-empty fenced block, no issue artifact named. |
+| `contract`, `regression`, `expected` | No line on what is contract and what is free, no situation for no regression, a row with no expected result. |
+| `checkbox` | A task list item. |
+| `visual-size` | A fenced block or a table over `visualLines`: it moves to an issue artifact. |
+| `fix`, `plan` | A fix handed over as the thing to do: `Fix:`, `Possible direction`, `Solution:`, `Approach:`, `Workaround:`, a suggested or proposed fix or solution; a numbered list of steps. A lead passes: the part of the architecture, a symbol or concept, domain context. |
+| `question` | A `?` outside code spans, fenced blocks, URLs and HTML comments. |
+| `leads` | The author's leads outside a `<details>`. |
+| `script` | In an `.html` artifact: a `<script>`, an on-event attribute or a `javascript:` URL; an artifact also lists its situations as table rows, one for no regression. |
+
+Findings print as `<file>:<line>: <check>: <message>`; exit 1 on a finding, 2 on a file it cannot read or settings it refuses. `-` reads the body from stdin; a file ending in `.html` is checked as an artifact. A repository tunes the caps in `.github/github-flow.json`, found from the current directory upward to the first directory with `.git`, under `issue`: `problemLines` (2), `notThisLines` (3), `visualLines` (40); the `pr` check reads the same file under `pr`. A missing file or key keeps the defaults; an unknown key or a value that is not a positive integer exits 2. The script imports nothing outside `skills/issue/`, so the skill and its check copy into another repository together.
 
 ### Triage verdicts
 
@@ -66,58 +108,6 @@ Close comments are one to three sentences of fact: what was verified and the com
 
 `stacked-prs` documents `gh stack` (the `github/gh-stack` extension): one PR per layer, each based on the layer below, landed atomically bottom to top. It carries the rules the CLI leaves to the caller (branch from the top, one checkout per session, verify content after every rebase, nothing on the trunk before landing) and a repair table keyed by symptom. `scripts/worktree-handoff.ts <branch> --base origin/<top>` cuts a worktree for a parallel session: it symlinks the gitignored orchestration folder (`.gh/` by default) so the session finds its handoff and its checklist writes come back to the main checkout, adds the folder to `info/exclude`, and installs dependencies from the lockfile. The handoff template lives in `skills/stacked-prs/assets/`.
 
-## The loop
-
-`shift` runs one pass of an issue-to-PR loop with no human inside it. It triages the open issues, hands the ready ones to `dispatch`, keeps the pull requests the loop already opened green, and lands those their worker left behind. The human reads the digest: its *Needs you* section lists the `tier:human` PRs, and *Low escapes* the `tier:low` PRs a later fix or revert touched. Nothing in the loop merges through GitHub.
-
-### Workers
-
-`dispatch` reads `skills/dispatch/references/worker-brief.md`, fills its holes from the issue, the plan and the repository's `.claude/github-flow.json`, and spawns one `general-purpose` subagent per issue with the filled brief as its whole prompt, `model: opus` and `isolation: worktree` on the call, all in the same message. A brief, not a named agent: a named agent's body replaces Claude Code's own subagent prompt, and a `general-purpose` subagent finds the `git:commit` and `github-flow:pr` skills through the Skill tool. A subagent has no `AskUserQuestion`, and `pr` inside one settles its decisions instead of asking.
-
-The brief states the outcome, not the steps: the issue's *Done when* met, the validate commands green, a PR, and for a `tier:low` PR the last line of the landing command, which the worker runs in the background and waits for. A `tier:human` PR is the human's to land. Red after two red-green rounds is `blocked`, reported with the failing output verbatim. In `fix <pr>` mode a worker repairs a PR the loop owns, pushes, runs the tier again and posts a `<!-- shift-fix -->` comment; a later `shift` lands it. A comment reaches a worker only from an account that can push to the repository.
-
-`.claude/github-flow.json` names the repository's commands; `{pr}`, `{branch}` and `{sha}` are filled in:
-
-```json
-{
-  "validate": ["bun ./scripts/gates/run-gates.ts", "bun test --parallel"],
-  "tier": "bun ./scripts/landing/tier.ts --pr {pr}",
-  "verdict": "bun ./scripts/landing/review-verdict.ts record {branch} --sha {sha}",
-  "land": "bun ./scripts/land.ts {branch}"
-}
-```
-
-Without the file, the validation commands come from the repository's `AGENTS.md` or `CLAUDE.md`, every PR is `tier:human`, and the human lands it with `/github-flow:await-merge`.
-
-### Tiers
-
-The change sets the tier, not its author. The `tier` command prints `low <reason>` or `human <reason>`; `pr` writes the line in *Checks* and labels the PR. A `tier:low` PR lands on green checks without a human; a `tier:human` PR waits for the human's `land-ok` label, which in this repository only the human puts on, by their own `/land <n>` or by hand on GitHub. The tier only goes up: a later pass may turn `tier:low` into `tier:human`, never the reverse.
-
-In this repository, `scripts/landing/tier.ts` decides in two steps. A floor in code sends to `human` a change touching a risky path of `.claude/agent-hooks.jsonc` or an e2e path, a breaking commit, a skill, agent, command or plugin added or removed, any change to a `hooks.json` or `.mcp.json`, or more than 400 lines. Past it, Haiku judges what could break and which automatic check would catch it; the PR's *Left open* is read only once the change alone reads low, so it may only raise the tier. `scripts/land.ts` reads the tier again with `origin/dev`'s copy at each landing, lands a `tier:human` PR only with a `land-ok` given to its change, and lands no `tier:low` PR without one while a `red-dev` issue is open. The change a `land-ok` was given to is the head GitHub held when the label was added, by its push times; a later push with another patch voids it, a rebase that keeps the patch does not. A voided `land-ok` comes off, and a comment links the commits since the head it covered, with GitHub's compare view of the two heads when no rebase came between: the human reads those alone and types `/land <n>` again, and a `fix` worker reviews that range alone. `/land <n>` (`.claude/skills/land`) runs only on the human's typing: agent-hooks' UserPromptExpansion handler (`profile.approvals.labels`) puts `land-ok` on each PR `<n>` lands, taking one still on off first, since GitHub dates no event for a label added twice, and the agent-hooks guard refuses an agent that adds it.
-
-State lives on GitHub, in labels, so a pass is idempotent:
-
-| Label | On | Meaning |
-|---|---|---|
-| `needs-info` | issue | The readiness gate found no evidence or no acceptance criteria. |
-| `dispatched` | issue | A worker opened its PR. |
-| `blocked` | issue | A worker stopped; the failing output is a comment. |
-| `shift` | PR | The loop owns this PR and maintains it. |
-| `needs-human` | PR, issue | On a PR, two fix rounds were not enough. On an issue, it waits for the human's decision, as a lead an automated pipeline filed does. The loop stops touching either. |
-| `tier:low` | PR | Lands on green checks without a human. |
-| `tier:human` | PR | Waits for the human's `land-ok`. |
-| `land-ok` | PR | The human's ok on the PR's change; in this repository only the human puts it on, by their own `/land <n>` or by hand on GitHub, and the agent-hooks guard refuses an agent that adds it. |
-
-Three runners, one skill:
-
-```bash
-/loop /github-flow:shift
-claude -p "/github-flow:shift" --permission-mode auto --max-turns 200 --max-budget-usd 5 --output-format json
-/schedule /github-flow:shift
-```
-
-`/loop` re-runs the skill each iteration, in an open session, on a 1-minute-to-1-hour interval. The `-p` form suits a systemd timer: in `auto` mode a blocked action does not run and the pass continues, `--max-budget-usd` counts the workers' spend too, and both caps are print-mode only. `/schedule` puts the same prompt on the cloud, minimum interval 1 hour.
-
 ## Plans on pull requests
 
 Three hooks carry the plan of a session to the pull request that session creates, so the plan is read where the diff is reviewed instead of in a file nobody opens.
@@ -128,7 +118,7 @@ Three hooks carry the plan of a session to the pull request that session creates
 | `scripts/gate-plan.ts` | `PreToolUse` on `ExitPlanMode` | Lints the plan ([Plan lint](#plan-lint)). A plan it does not deny goes to `scripts/capture-plan.ts`, which writes it to `~/.claude/plans/by-session/<session_id>[/<agent_id>].md`, tags the harness's own plan file with the session id when it is not tagged yet, then refreshes the comment when the checkout already has a PR. |
 | `scripts/attach-plan.ts` | `PostToolUse` on `Bash` | On a `gh pr create` whose output carries a `<host>/<owner>/<repo>/pull/<n>` URL, posts the session's own plan, or the plan of the session named by a marker in its transcript, on that PR of that repository. |
 
-The key is the identity the session already has when the plan is approved: `session_id`, plus `agent_id` when the plan is approved inside a subagent. The branch is not asked for, so the worktree that does not exist yet, the `worktree-<n>` branch renamed later, and a `cd <other-checkout> && gh pr create` all change nothing; the repository comes from the PR URL, not from the session cwd, so `cd ../other-repo && gh pr create` posts on the other repository's PR. A session with no plan of its own and no planning marker in its transcript gets no comment. A dispatched worker is such a session: it never approved a plan, so its PR carries one only when the plan text in its prompt kept the `<!-- session_id: <id> -->` line, which the transcript scan then finds.
+The key is the identity the session already has when the plan is approved: `session_id`, plus `agent_id` when the plan is approved inside a subagent. The branch is not asked for, so the worktree that does not exist yet, the `worktree-<n>` branch renamed later, and a `cd <other-checkout> && gh pr create` all change nothing; the repository comes from the PR URL, not from the session cwd, so `cd ../other-repo && gh pr create` posts on the other repository's PR. A session with no plan of its own and no planning marker in its transcript gets no comment. A subagent handed a plan in its prompt is such a session: it never approved a plan, so its PR carries one only when that plan text kept the `<!-- session_id: <id> -->` line, which the transcript scan then finds.
 
 The plan file opens with `<!-- session_id: <id> -->`, which the comment carries next to the marker and GitHub renders as nothing, so the session that wrote the plan is found at `~/.claude/projects/<project>/<id>.jsonl` and resumed with `claude --resume <id>`. The harness's plan file carries that same line: `stamp-plan.ts` adds it to the Write through `updatedInput`, so the file never changes behind the agent and Claude Code has no changed-file note to send it, and capture writes it only into a plan file written without it. That file is the one re-injected by "Accept and start in a new session (fresh context)": the fresh session reads the marker in its own transcript and its PR carries the plan, with `<!-- executed_by: <id> -->` under the session line naming the session that created the PR.
 

@@ -1,0 +1,11 @@
+{
+  "lineCap": 400,
+  "humanPaths": ["**/.claude/**"],
+  "tests": [
+    "**/*.test.{ts,tsx,js,jsx,mjs,cjs}",
+    "**/*.spec.{ts,tsx,js,jsx,mjs,cjs}",
+    "**/test_*.py",
+    "**/*_test.py",
+    "**/*_test.go"
+  ]
+}

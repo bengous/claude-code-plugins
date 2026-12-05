@@ -1,0 +1,525 @@
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+
+import { parse } from "yaml";
+
+import {
+  APPROVAL,
+  type ApiBriefIssue,
+  type ApiCheckRun,
+  type ApiCheckRunPage,
+  type ApiComment,
+  type ApiPull,
+  decide,
+  type Gh,
+  markerOf,
+  mention,
+  missedBrief,
+  parseArgs,
+} from "./owner-mention.ts";
+
+const HEAD = "abc1230000000000000000000000000000000000";
+
+const EARLIER = "fff9990000000000000000000000000000000000";
+
+/** A pull request of the listing, with fields GitHub returns that are not read here beside the ones that are. */
+function pull(number: number, labels: readonly string[], fields: Partial<ApiPull> = {}): ApiPull {
+  return {
+    number,
+    draft: false,
+    head: { sha: HEAD },
+    auto_merge: null,
+    labels: labels.map((name) => ({ name, color: "ededed" })),
+    ...fields,
+  };
+}
+
+let nextId = 100;
+
+function run(
+  name: string,
+  conclusion: string | null,
+  fields: Partial<ApiCheckRun> = {},
+): ApiCheckRun {
+  nextId += 1;
+
+  return {
+    id: nextId,
+    name,
+    status: conclusion === null ? "in_progress" : "completed",
+    conclusion,
+    app: { slug: "github-actions" },
+    // Each run its own workflow run, as a push or a ready starts one; a re-run passes the suite it re-runs.
+    check_suite: { id: nextId },
+    ...fields,
+  };
+}
+
+const green = (): ApiCheckRun[] => [
+  run("test", "success"),
+  run("review", "success"),
+  run("owner-gate", "failure"),
+];
+
+const allGreen = (): ApiCheckRun[] => [
+  run("test", "success"),
+  run("review", "success"),
+  run("owner-gate", "success"),
+];
+
+const armed = { auto_merge: { merge_method: "squash" } };
+
+const bot = (body: string): ApiComment => ({ user: { login: "github-actions[bot]" }, body });
+
+describe("decide", () => {
+  test("a ready tier:human pull request with test and review green gets one mention of the owner", () => {
+    const decision = decide(pull(7, ["tier:human"]), green(), [], "bengous");
+
+    expect(decision.kind).toBe("mention");
+
+    if (decision.kind !== "mention") return;
+
+    expect(decision.body).toStartWith("@bengous ");
+    expect(decision.body).toContain("waits on your `human-approved` label alone");
+    expect(decision.body).toContain(markerOf(HEAD));
+  });
+
+  test("a red review whose newest run is re-run green gets the mention", () => {
+    const red = run("review", "failure");
+
+    const runs = [
+      run("test", "success"),
+      run("review", "success"),
+      red,
+      run("review", "success", { check_suite: red.check_suite }),
+      run("owner-gate", "failure"),
+    ];
+
+    expect(decide(pull(7, ["tier:human"]), runs, [], "bengous").kind).toBe("mention");
+  });
+
+  test("a comment of github-actions[bot] with this head's marker: no second mention", () => {
+    const comments = [bot(`@bengous … alone.\n\n${markerOf(HEAD)}`)];
+
+    expect(decide(pull(7, ["tier:human"]), green(), comments, "bengous")).toEqual({
+      kind: "skip",
+      why: `bengous was already mentioned on ${HEAD}`,
+    });
+  });
+
+  test("an earlier head's marker, or this head's marker under another login, still gets the mention", () => {
+    const comments: ApiComment[] = [
+      bot(markerOf(EARLIER)),
+      { user: { login: "bengous" }, body: markerOf(HEAD) },
+      { user: null, body: markerOf(HEAD) },
+      { user: { login: "github-actions[bot]" }, body: null },
+    ];
+
+    expect(decide(pull(7, ["tier:human"]), green(), comments, "bengous").kind).toBe("mention");
+  });
+
+  test.each<[string, ApiPull]>([
+    ["a draft", pull(7, ["tier:human"], { draft: true })],
+    ["a tier:low pull request whose owner gate failed", pull(7, ["tier:low"])],
+    ["one already labelled human-approved", pull(7, ["tier:human", "human-approved"])],
+    ["one the factory stopped", pull(7, ["tier:human", "needs-human"])],
+  ])("%s gets no mention", (_, pr) => {
+    expect(decide(pr, green(), [], "bengous").kind).toBe("skip");
+  });
+
+  test.each<[string, () => ApiCheckRun[]]>([
+    [
+      "a red test",
+      () => [run("test", "failure"), run("review", "success"), run("owner-gate", "failure")],
+    ],
+    [
+      "a test still running",
+      () => [run("test", null), run("review", "success"), run("owner-gate", "failure")],
+    ],
+    ["no review yet", () => [run("test", "success"), run("owner-gate", "failure")]],
+    [
+      "an owner gate that has not ended",
+      () => [run("test", "success"), run("review", "success"), run("owner-gate", null)],
+    ],
+    ["a newer red review behind an older green one", () => [...green(), run("review", "failure")]],
+    ["a newer test run that started again", () => [...green(), run("test", null)]],
+    [
+      "a green re-run of an older review run, while the newer run stays red (PR 663)",
+      () => {
+        const older = run("review", "cancelled");
+        const newer = run("review", "failure");
+
+        return [
+          run("test", "success"),
+          older,
+          newer,
+          run("review", "success", { check_suite: older.check_suite }),
+          run("owner-gate", "failure"),
+        ];
+      },
+    ],
+    [
+      "a green review reported by another app alone",
+      () => [
+        run("test", "success"),
+        run("review", "success", { app: { slug: "other" } }),
+        run("owner-gate", "failure"),
+      ],
+    ],
+  ])("%s gets no mention", (_, runs) => {
+    expect(decide(pull(7, ["tier:human"]), runs(), [], "bengous").kind).toBe("skip");
+  });
+
+  test.each<[string, ApiPull]>([
+    ["a green tier:low pull request whose auto-merge nobody armed", pull(7, ["tier:low"])],
+    [
+      "an approved tier:human pull request whose auto-merge nobody armed",
+      pull(7, ["tier:human", "human-approved"]),
+    ],
+  ])("%s gets one mention that it waits on the owner's merge", (_, pr) => {
+    const decision = decide(pr, allGreen(), [], "bengous");
+
+    expect(decision.kind).toBe("mention");
+
+    if (decision.kind !== "mention") return;
+
+    expect(decision.body).toContain("has no auto-merge armed, so it waits on your merge alone");
+  });
+
+  test("a tier:human pull request the owner approved on his brief waits on his merge, not on his label", () => {
+    const runs = [...allGreen(), run(APPROVAL, "success")];
+    const decision = decide(pull(7, ["tier:human"]), runs, [], "bengous");
+
+    expect(decision.kind).toBe("mention");
+
+    if (decision.kind !== "mention") return;
+
+    expect(decision.body).toStartWith("@bengous ");
+    expect(decision.body).toContain("has no auto-merge armed, so it waits on your merge alone");
+    expect(decision.body).toContain(markerOf(HEAD, "merge"));
+  });
+
+  test("the label's mention on this head does not stand for the merge's, once the owner approved it", () => {
+    const comments = [bot(`@bengous … label alone.\n\n${markerOf(HEAD)}`)];
+
+    const decision = decide(
+      pull(7, ["tier:human", "human-approved"]),
+      allGreen(),
+      comments,
+      "bengous",
+    );
+
+    expect(decision.kind).toBe("mention");
+
+    if (decision.kind !== "mention") return;
+
+    expect(decision.body).toContain(markerOf(HEAD, "merge"));
+  });
+
+  test("the merge's mention on this head: no second one", () => {
+    const comments = [bot(`@bengous … merge alone.\n\n${markerOf(HEAD, "merge")}`)];
+
+    expect(decide(pull(7, ["tier:low"]), allGreen(), comments, "bengous")).toEqual({
+      kind: "skip",
+      why: `bengous was already mentioned on ${HEAD}`,
+    });
+  });
+
+  test.each<[string, ApiPull, () => ApiCheckRun[]]>([
+    ["a tier:low pull request with auto-merge armed", pull(7, ["tier:low"], armed), allGreen],
+    [
+      "an approved tier:human pull request with auto-merge armed",
+      pull(7, ["tier:human", "human-approved"], armed),
+      allGreen,
+    ],
+    [
+      "an unarmed tier:low pull request whose owner gate is still running",
+      pull(7, ["tier:low"]),
+      () => [run("test", "success"), run("review", "success"), run("owner-gate", null)],
+    ],
+    [
+      "an unarmed tier:low pull request with a red review",
+      pull(7, ["tier:low"]),
+      () => [run("test", "success"), run("review", "failure"), run("owner-gate", "success")],
+    ],
+    ["an unarmed tier:low draft", pull(7, ["tier:low"], { draft: true }), allGreen],
+    ["an unarmed tier:low one the factory stopped", pull(7, ["tier:low", "needs-human"]), allGreen],
+  ])("%s gets no mention", (_, pr, runs) => {
+    expect(decide(pr, runs(), [], "bengous").kind).toBe("skip");
+  });
+
+  test("with the brief on, the label's wait is the brief's, and the merge's mention stays", () => {
+    expect(decide(pull(7, ["tier:human"]), green(), [], "bengous", "listed")).toEqual({
+      kind: "skip",
+      why: "waits on the label alone: the owner's brief lists it",
+    });
+    expect(decide(pull(7, ["tier:low"]), allGreen(), [], "bengous", "listed").kind).toBe("mention");
+  });
+
+  test("with the brief on but missed at its last hour, the label's mention comes back and names it", () => {
+    const missed = new Date("2026-12-04T08:00:00Z");
+    const decision = decide(pull(7, ["tier:human"]), green(), [], "bengous", { missed });
+
+    expect(decision.kind).toBe("mention");
+    expect(decision.kind === "mention" ? decision.body : "").toContain(
+      "no brief was posted since 2026-12-04T08:00:00.000Z",
+    );
+    expect(decision.kind === "mention" ? decision.body : "").toContain(markerOf(HEAD));
+  });
+
+  test("the newest run of each check speaks, by id, whatever the order GitHub lists them in", () => {
+    const older = run("review", "failure");
+    const newer = run("review", "success");
+
+    expect(decide(pull(7, ["tier:human"]), [newer, ...green(), older], [], "bengous").kind).toBe(
+      "mention",
+    );
+  });
+});
+
+/** A page as GitHub's REST API returns it, for the listings read here; the brief's lookup reads one page alone. */
+type Page =
+  | readonly ApiPull[]
+  | ApiBriefIssue
+  | (ApiCheckRunPage & { readonly total_count: number })
+  | readonly ApiComment[];
+
+/** What a fake `gh` answers: the raw pages of each read, by the start of its path. */
+type Answers = Readonly<Record<string, readonly Page[]>>;
+
+interface FakeGh {
+  readonly gh: Gh;
+  readonly calls: string[][];
+}
+
+/** A gh that answers `api --paginate --slurp <path>` with the pages of `answers`, and records every call. */
+function fakeGh(answers: Answers): FakeGh {
+  const calls: string[][] = [];
+
+  const gh: Gh = (args) => {
+    calls.push([...args]);
+
+    if (args.includes("POST")) return Promise.resolve("");
+
+    const path = args.at(-1) ?? "";
+    const answer = Object.entries(answers).find(([prefix]) => path.startsWith(prefix));
+
+    return Promise.resolve(JSON.stringify(answer?.[1] ?? []));
+  };
+
+  return { gh, calls };
+}
+
+describe("mention", () => {
+  test("reads the API's raw pages and posts on the one pull request that waits on the owner", async () => {
+    const { gh, calls } = fakeGh({
+      "repos/o/r/pulls?state=open&base=dev": [
+        [pull(7, ["tier:human"]), pull(8, ["tier:low"])],
+        [
+          pull(9, ["tier:human"], { draft: true }),
+          pull(10, ["tier:human"], { head: { sha: EARLIER } }),
+        ],
+      ],
+      [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: green() }],
+      [`repos/o/r/commits/${EARLIER}/check-runs`]: [{ total_count: 3, check_runs: green() }],
+      "repos/o/r/issues/10/comments": [[bot(`older\n\n${markerOf(EARLIER)}`)]],
+    });
+
+    const lines = await mention(gh, "o/r", "bengous", "dev");
+
+    expect(lines[0]).toBe(`#7: mentioned bengous on ${HEAD}`);
+    expect(lines[1]).toEndWith("owner-gate completed/failure: not waiting on a merge alone");
+    expect(lines[2]).toBe("#9: a draft");
+    expect(lines[3]).toBe(`#10: bengous was already mentioned on ${EARLIER}`);
+
+    const posts = calls.filter((call) => call.includes("POST"));
+
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toContain("repos/o/r/issues/7/comments");
+    expect(posts[0]?.find((arg) => arg.startsWith("body="))).toContain(markerOf(HEAD));
+    expect(calls[0]).toEqual([
+      "api",
+      "--paginate",
+      "--slurp",
+      "repos/o/r/pulls?state=open&base=dev&per_page=100",
+    ]);
+  });
+
+  test("with the brief on, it reads the newest brief and mentions only when that brief was missed", async () => {
+    const answers = (created: string) => ({
+      "repos/o/r/issues?state=all&labels=brief": [
+        { number: 3, state: "open", created_at: created, user: { login: "github-actions[bot]" } },
+      ],
+      "repos/o/r/pulls?state=open&base=dev": [[pull(7, ["tier:human"])]],
+      [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: green() }],
+    });
+
+    const brief = { hours: [9, 19], tz: "Europe/Paris" };
+    const now = new Date("2026-12-04T09:15:00Z");
+
+    const listed = fakeGh(answers("2026-12-04T08:07:00Z"));
+
+    expect(await mention(listed.gh, "o/r", "bengous", "dev", brief, now)).toEqual([
+      "#7: waits on the label alone: the owner's brief lists it",
+    ]);
+
+    const missed = fakeGh(answers("2026-12-03T18:07:00Z"));
+
+    expect(await mention(missed.gh, "o/r", "bengous", "dev", brief, now)).toEqual([
+      `#7: mentioned bengous on ${HEAD}`,
+    ]);
+  });
+
+  test("no open pull request against the base: one call, no post", async () => {
+    const { gh, calls } = fakeGh({});
+
+    expect(await mention(gh, "o/r", "bengous", "dev")).toEqual([]);
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe("missedBrief", () => {
+  const brief = { hours: [9, 19], tz: "Europe/Paris" };
+  // 09:00 in Paris on 4 Dec is 08:00 UTC.
+  const NINE = new Date("2026-12-04T08:00:00Z");
+
+  test("the owner's last hour that ended, when no brief came since it began", () => {
+    expect(missedBrief(new Date("2026-12-04T09:15:00Z"), brief, null)).toEqual(NINE);
+    expect(
+      missedBrief(new Date("2026-12-04T09:15:00Z"), brief, new Date("2026-12-03T18:07:00Z")),
+    ).toEqual(NINE);
+    // At 18:30 Paris the 19:00 brief is not due yet: the 09:00 one is the last that ended.
+    expect(missedBrief(new Date("2026-12-04T17:30:00Z"), brief, null)).toEqual(NINE);
+  });
+
+  test("none while a brief came at that hour, or while that hour still runs", () => {
+    expect(
+      missedBrief(new Date("2026-12-04T09:15:00Z"), brief, new Date("2026-12-04T08:07:00Z")),
+    ).toBeNull();
+    expect(
+      missedBrief(new Date("2026-12-04T08:40:00Z"), brief, new Date("2026-12-03T18:07:00Z")),
+    ).toBeNull();
+  });
+});
+
+describe("parseArgs", () => {
+  test("reads the repository, the owner and the base, and refuses anything else", () => {
+    expect(parseArgs(["--repo", "o/r", "--owner", "bengous", "--base", "dev"])).toEqual({
+      repo: "o/r",
+      owner: "bengous",
+      base: "dev",
+      brief: null,
+    });
+    const hours = ["--hours", "9,19", "--tz", "Europe/Paris"];
+
+    expect(
+      parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "on", ...hours]),
+    ).toMatchObject({ brief: { hours: [9, 19], tz: "Europe/Paris" } });
+    expect(
+      parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "off", ...hours]),
+    ).toMatchObject({ brief: null });
+    expect(
+      parseArgs(["--repo", "o/r", "--owner", "bengous", "--base", "dev", "--brief", "off"]),
+    ).toMatchObject({ brief: null });
+    // The brief on needs its hours, to tell when it was missed.
+    expect(
+      parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "on"]),
+    ).toBeNull();
+    expect(
+      parseArgs([
+        "--repo",
+        "o/r",
+        "--owner",
+        "b",
+        "--base",
+        "dev",
+        "--brief",
+        "on",
+        "--hours",
+        "25",
+        "--tz",
+        "Europe/Paris",
+      ]),
+    ).toBeNull();
+    expect(parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief"])).toBeNull();
+    expect(
+      parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "yes"]),
+    ).toBeNull();
+    expect(parseArgs(["--repo", "o/r"])).toBeNull();
+    expect(parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "extra"])).toBeNull();
+  });
+});
+
+interface Step {
+  readonly uses?: string;
+  readonly run?: string;
+  readonly with?: Readonly<Record<string, string | boolean>>;
+}
+
+interface Workflow {
+  readonly name: string;
+  readonly on: { readonly workflow_run?: { readonly workflows: readonly string[] } };
+  readonly concurrency?: { readonly group: string; readonly "cancel-in-progress": boolean };
+  readonly jobs: Readonly<
+    Record<
+      string,
+      {
+        readonly env?: Readonly<Record<string, string>>;
+        readonly permissions?: Readonly<Record<string, string>>;
+        readonly steps?: readonly Step[];
+      }
+    >
+  >;
+}
+
+async function workflowOf(file: string): Promise<Workflow> {
+  const workflow: Workflow = parse(
+    await Bun.file(join(import.meta.dir, "../../.github/workflows", file)).text(),
+  );
+
+  return workflow;
+}
+
+describe("owner-mention.yml", () => {
+  test("runs the script from dev when CI, the review or the owner gate ends, one run at a time", async () => {
+    const workflow = await workflowOf("owner-mention.yml");
+
+    const watched = await Promise.all(
+      ["ci.yml", "review.yml", "owner-gate.yml"].map(async (file) => (await workflowOf(file)).name),
+    );
+
+    expect(workflow.on).toMatchObject({
+      workflow_run: { workflows: watched, types: ["completed"] },
+    });
+    expect(workflow.concurrency).toEqual({ group: "owner-mention", "cancel-in-progress": false });
+
+    const job = workflow.jobs["mention"];
+
+    expect(job?.permissions).toMatchObject({
+      "pull-requests": "write",
+      issues: "write",
+      checks: "read",
+    });
+
+    const steps = job?.steps ?? [];
+
+    expect(steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with).toMatchObject({
+      ref: "dev",
+      "sparse-checkout": "scripts/ci/owner-mention.ts",
+    });
+    expect(steps.at(-1)?.run).toBe(
+      'bun ./scripts/ci/owner-mention.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --brief "$BRIEF" --hours "$HOURS" --tz "$ZONE"',
+    );
+    // The one setting: OWNER_BRIEF set to off brings the label's mention back.
+    expect(workflow.jobs["mention"]?.env?.["BRIEF"]).toBe(
+      "${{ vars.OWNER_BRIEF == 'off' && 'off' || 'on' }}",
+    );
+    // The brief's hours, read as owner-brief.yml reads them, tell when the brief was missed.
+    expect(workflow.jobs["mention"]?.env?.["HOURS"]).toBe(
+      "${{ vars.OWNER_BRIEF_HOURS || '9,19' }}",
+    );
+    expect(workflow.jobs["mention"]?.env?.["ZONE"]).toBe(
+      "${{ vars.OWNER_BRIEF_TZ || 'Europe/Paris' }}",
+    );
+  });
+});
