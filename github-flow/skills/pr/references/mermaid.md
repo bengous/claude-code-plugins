@@ -7,6 +7,7 @@ GitHub draws a ` ```mermaid ` block of a PR body in a frame as wide as the PR co
 - **`flowchart TB` for a graph wider than a short chain.** An architecture graph drawn `LR` was scaled down to 180 px high, its labels unreadable. Its readable version, `TB` with none of the two traps below, rendered 1,270 px high. `LR` suits a short chain, and #76 kept its eight-node After architecture in `LR`; the length where `LR` stops reading is not measured.
 - **No `subgraph`.** A `TB` graph with one subgraph for the scripts and one for the data files rendered, but its edges crossed the whole drawing.
 - **No edge drawn only to say who reads what.** Five dotted edges into one node made the same drawing unreadable. The readers of a module go in a line under the view.
+- **A flow is two diagrams, Before then After,** of the same nodes in the same order, so the eye finds the delta: a `stateDiagram-v2` (with `direction TB` past a short chain) for states, a `sequenceDiagram` for who acts at each step.
 - **A data model goes `TB`.** Eight edges crossed one another in `LR` and read cleanly in `TB`.
 
 ## Encoding
@@ -34,4 +35,4 @@ The parser fails on these, and GitHub then shows an error box instead of the dia
 
 ## Checking the render
 
-Only a browser shows the drawing. On a private repository, only the user's logged-in browser session can open the PR. Each diagram is a frame served from another origin: a full-page screenshot leaves the ones outside the viewport blank. Scroll each into view and screenshot the viewport. Each fix is an edit of the body, a reload and a screenshot; after two rounds, *Left open* names the diagram that still does not read.
+Only a browser shows the drawing. On a private repository, only the user's logged-in browser session can open the PR. Each diagram is a frame served from another origin: a full-page screenshot leaves the ones outside the viewport blank. Scroll each into view and screenshot the viewport. Each fix is an edit of the body, a reload and a screenshot; after two rounds, a diagram that still does not read is replaced by a text view of the same nodes.

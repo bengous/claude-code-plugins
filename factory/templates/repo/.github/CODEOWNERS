@@ -1,0 +1,6 @@
+# Files only the owner approves: the judge and the rights. Every workflow, the tier rules and the review under
+# .github/; the session's settings, hooks, commands and skills under .claude/. owner-gate reads each path as a
+# prefix from the root, a test file of tier.json aside. CLAUDE.md goes to the classifier, which holds a line that
+# loosens a guard.
+/.github/ @{{OWNER}}
+/.claude/ @{{OWNER}}

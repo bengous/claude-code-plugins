@@ -49,6 +49,7 @@ const BAND = {
   component: "AbovePrompt",
   props: {
     hasSurvey: false,
+    isCollapsed: false,
     isWorking: false,
     maxRows: 40,
     bodyColumns: 80,
@@ -171,6 +172,7 @@ async function started(
   });
   on("clock.sleep", () => ({ value: undefined }));
   on("ui.focus", () => ({}));
+  on("ui.focus", { plugin: "*" }, () => ({}));
   on("ui.render", (engine, e) => {
     drawn.push(e.props);
     const { Box } = engine.ui.resolve(e);

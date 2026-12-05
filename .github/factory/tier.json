@@ -1,0 +1,29 @@
+{
+  "lineCap": 400,
+  "humanPaths": [
+    "**/.claude/**",
+    ".claude-plugin/marketplace.json",
+    "*/.claude-plugin/plugin.json",
+    "*/hooks/hooks.json",
+    "package.json",
+    "bun.lock",
+    "github-flow/skills/pr/**",
+    "github-flow/skills/dispatch/**",
+    "github-flow/skills/shift/**",
+    "scripts/release.ts",
+    "scripts/releasing/**",
+    "scripts/gates/**",
+    "scripts/ci/**",
+    "lefthook.yml",
+    ".lefthook/**",
+    "oxlint.config.ts",
+    ".oxfmtrc.json",
+    "tools/oxlint/**",
+    "tsconfig.json",
+    "bunfig.toml",
+    "stryker.config.ts",
+    "mise.toml",
+    "renovate.json"
+  ],
+  "tests": ["**/*.test.ts", "**/*.test.tsx"]
+}

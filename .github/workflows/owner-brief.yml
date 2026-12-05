@@ -1,0 +1,46 @@
+name: Owner brief
+# At the hours the owner chose, one issue from github-actions[bot] lists the pull requests that wait on his
+# human-approved label, what merged without him since the previous brief, and his issues that wait on his ready label:
+# he looks once per brief, and owner-mention.yml no longer mentions him on each pull request that waits on his label.
+# A schedule's cron is in UTC and cannot read a variable, and GitHub may delay or drop a scheduled run, so this runs
+# twice an hour and scripts/ci/owner-brief.ts, from dev, posts once, at one of the owner's hours. Repository
+# variables: OWNER_BRIEF set to off turns the brief off and brings the per-PR mention back; OWNER_BRIEF_HOURS
+# (default 9,19) and OWNER_BRIEF_TZ (default Europe/Paris). A run started by hand (workflow_dispatch) decides as a
+# scheduled one, so it tells a schedule that never fires from a job that fails. When no brief came at the owner's
+# last hour, owner-mention.yml mentions him again on each pull request that waits on his label.
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+# One run at a time: two runs in the same hour would both find no brief of that hour and post two.
+concurrency:
+  group: owner-brief
+  cancel-in-progress: false
+jobs:
+  brief:
+    if: vars.OWNER_BRIEF != 'off'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BRANCH: dev
+      OWNER: bengous
+      HOURS: ${{ vars.OWNER_BRIEF_HOURS || '9,19' }}
+      ZONE: ${{ vars.OWNER_BRIEF_TZ || 'Europe/Paris' }}
+    steps:
+      # The scripts alone, from dev: no code of a pull request is checked out, and no file of the root configures bun.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: dev
+          sparse-checkout: |
+            scripts/ci/owner-brief.ts
+            scripts/ci/owner-mention.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@v2.2.0
+      - name: Post the owner's brief when one of his hours has come
+        run: bun ./scripts/ci/owner-brief.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --hours "$HOURS" --tz "$ZONE"

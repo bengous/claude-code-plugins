@@ -66,6 +66,12 @@
   leads nowhere resolves, with `isLink` and no `realPath`. Measured on Linux
   in a live session: in the kit nothing beneath the plugins answers
   `fs.stat`, and a test answers it with `on("fs.stat", ...)`.
+- With `{ resolve: true }`, a look the engine's rules refuse resolves as
+  unknown, `{ kind: "other", size: 0, mtimeMs: 0, isLink: true }` with no
+  `realPath`, never as missing; `$.fs.exists` rejects it. The engine refuses a
+  plugin's own look only through another mod's `tool.check` hook whose matcher
+  names `op`, under a managed deny rule. Read in `claude-code.d.ts`, not
+  measured; a guard that denies without `realPath` holds either way.
 - The network refusal is decided where a path lands, not on its
   spelling: on Linux `//host/share/x.md` reaches the hooks resolved as
   `/host/share/x.md` (POSIX folds `//`), a local path, while `/net/host/share/x.md`
@@ -95,16 +101,25 @@ line says otherwise.
   the turn ends, never cutting a call in flight. A reload that does not
   compile keeps the old environment, its timers and its children.
 
-- A hook answers within its dispatch's budget, about ten seconds, and the
+- A hook answers within its dispatch's budget, about ten seconds, forty in a
+  build with no JIT (`HookBudget.ms` in the types, not measured), and the
   clock stops while one of its `$` calls is in flight: a loop of 25 s
   `$.http.fetch` long-polls held a `tool.call` for 30 minutes. A promise
   awaited with no `$` call in flight overruns the budget; raced against a
-  request in flight, it holds. Each `$.http.fetch` is cut at 30 s
-  (`aborted: no complete answer within 30000ms`), which the types do not
-  declare.
+  request in flight, it holds. On `tool.call`, `tool.check`, `tool.judge`,
+  `tool.run` and `classic.PreToolUse` the `$` calls themselves hold the hook
+  for 20 minutes in all, then fail it (`HookBudget` in the types, not
+  measured): `next(e)`, `$.ui.ask`, `$.tool.call`, `$.agent.call`,
+  `$.agent.spawn` and `$.mcp.call` do not count, and a `tool.call` or
+  `tool.run` hook on a tool its own plugin registered has no such bound. A
+  wait for a person past that belongs in a tool of the plugin's own. Each `$.http.fetch` is cut at 30 s
+  (`aborted: no complete answer within 30000ms`): `HttpInit.timeoutMs`'s
+  default, which a plugin's own fetch may raise to ten minutes.
 
 - What must wait for a person (a browser decision) is handed to the session by
-  `$.prompt.submit`, which runs once the session is idle. The prompt shows as
+  `$.prompt.submit`, which runs once the session is idle; `wait: false` lets it
+  enter the running turn after the tool calls under way instead
+  (`PromptSubmitInput.wait`, not measured). The prompt shows as
   `Prompt from the <plugin> plugin`, framed by Claude Code as a message to
   address; a text that points at a file the session can read works
   (`spike-results.md` in `plans/2026-09-15/plan-review-rewrite/`). Called
@@ -194,7 +209,11 @@ line says otherwise.
   process set within a second. Measured on Linux, with two `claude -p` sessions of a probe module, one reading
   every second, the other writing once. `$.store.set` and `$.store.delete`
   take `<store file>.lock` and rewrite the whole file; `get` and `keys` read
-  it afresh on every call (read in the engine's bundle).
+  it afresh on every call (read in the engine's bundle). A `set` or `delete`
+  given `{ ifVersion }` is decided under that lock, across sessions:
+  `ifVersion: 0` lands only while the key is unset, so one session alone
+  claims it, and `get(key, { isVersioned: true })` reads the version to hand
+  back. Read in `claude-code.d.ts` (`StoreCondition`), not measured.
 
 - Saving a file under `--plugin-dir` prints `<plugin>: reloaded (N hooks: …)`
   and raises `session.start` again for that plugin alone, so a mode kept in
@@ -215,6 +234,13 @@ line says otherwise.
   `startup`) runs while `session.start`'s `next(e)` is pending. Measured on
   Linux, with a probe module logging each event in an
   interactive `--plugin-dir` session.
+
+- Turning a plugin off, or uninstalling it, raises `session.end` with reason
+  `unload` for that plugin's hooks alone, the session going on without it;
+  Claude Code restarting itself raises it with `other`. A module that ends
+  its children and drops its store record on any reason but `clear` and
+  `resume` (`atlas/hooks/register.ts`) does so on both. Read in
+  `claude-code.d.ts` (`SessionEndReason`), not measured.
 
 ## Tools, commands and modes
 
@@ -297,22 +323,23 @@ line says otherwise.
   the main loop. Not measured in a live session: that an isolated subagent's
   `pwd` stays in its worktree with the variable set.
 
-- A subagent a plugin spawns with `$.agent.spawn` steps past every hook of
-  that plugin but `turn.complete`: its tool calls reach none of the plugin's
-  `tool.call` or `tool.check` hooks (the debug log reads `tool.call skipped:
-  re-entry`), and a plugin tool it calls falls to the engine's permission
-  path, denied since a background agent cannot ask. Its `turn.complete`
-  reaches the plugin with `agentId` set and its final text in `answer`. The
-  same agent spawned by the model through the Agent tool reaches the plugin's
-  `tool.call`. `$.agent.spawn` from a timer resolved at once with
-  `{ model, agentId }`. Measured in `claude -p` sessions.
+- A subagent a plugin spawns with `$.agent.spawn` reaches that plugin's hooks
+  as any agent does: its `turn.start`, `tool.call` and `tool.check` carry its
+  `agentId`, and its `turn.complete` its final text in `answer` too. The spawn
+  itself raises `tool.call` and `tool.check` of `Agent` in the main loop, and
+  from a timer it resolves with the `agentId`. Once the agent ends, its report
+  reaches the idle main loop as a prompt, `<agent-message …>` with `origin`
+  `{ kind: "peer" }`, and starts a turn. Measured in `claude -p` sessions.
+
+- `$.tool.call` reaches the calling plugin's `tool.call` and `tool.check`
+  hooks, from a hook of another event and from a timer alike; only the hook
+  making the call is skipped. Measured in a `claude -p` session, with `Read`.
 
 - `$.tool.call({ tool: "TaskStop", task_id })` stops an agent the plugin
   spawned, `task_id` being the `agentId` `$.agent.spawn` answered. The tool is
   not deferred: it answered at once with `result.message` `Successfully
-  stopped task: <id> (<description>)` and no `isError`, asked no permission in
-  `default` mode, and stepped past the calling
-  plugin's own `tool.check` (`tool.check skipped: re-entry`). The agent's
+  stopped task: <id> (<description>)` and no `isError`, and asked no permission
+  in `default` mode. The agent's
   `turn.complete` reached the plugin with `reason: "aborted"` and an empty
   `answer` right after the result, and `$.agent.list()` then lists it `killed`.
   A second stop answers `isError: true`, `Task <id> is not running (status:
@@ -390,10 +417,11 @@ cover mods too, and say to trust the `.d.ts` where the two disagree.
   so registering there lists them by turn one (`'session.start'`). `/clear`
   does not raise `session.start` again.
 - `$.prompt.submit` (`PromptSubmitInput`, `PromptSubmitResult`) runs when the
-  session is idle; its promise resolves once the prompt entered or was queued
+  session is idle, unless it says `wait: false`; its promise resolves once the prompt entered or was queued
   behind the running turn, not when it is delivered. A prompt queued mid-turn
   lands at the next idle, however far away.
-- A hook's budget is about ten seconds of real time (`Mock.clock`); the
+- A hook's budget is about ten seconds of real time, forty in a build with
+  no JIT (`HookBudget.ms`, which `Mock.clock` follows); the
   engine skips a hook that overruns it and runs what is beneath in its place.
 - Bash's built-in read-only set runs without a prompt "in every mode"
   (permissions § Read-only commands), and plan mode adds nothing for Bash:
