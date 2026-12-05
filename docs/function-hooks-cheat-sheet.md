@@ -98,7 +98,7 @@ One fold for every event: on the way down each link may refine e (append is last
 | | `.invalidate` | re-run a cached event: ui.render, prompt.section, tool.describe |
 | | `.resolve` | the element constructors for e.surface |
 | `$.fs` | `.read` · `write` · `list` | the host filesystem, with the process's reach |
-| | `.stat` · `exists` | kind/size/mtime · never rejects |
+| | `.stat` · `exists` | kind/size/mtime · whether it exists, rejecting a look the rules refuse and a network location |
 | | `.ancestors` | named instruction files above cwd |
 | `$.settings` | `.read` | the resolved settings, or one source's layer: `{ source: "policy" }` |
 | `$.config` | `.set` · `list` | change a /config row through the menu's own door · the rows |
