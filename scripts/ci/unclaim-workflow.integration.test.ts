@@ -58,7 +58,9 @@ test("it runs when an issue closes, on an issue that carries in-progress, with t
   const job = workflow.jobs["unclaim"];
 
   expect(workflow.on.issues?.types).toEqual(["closed"]);
-  expect(job?.if).toBe("contains(github.event.issue.labels.*.name, 'in-progress')");
+  expect(job?.if).toBe(
+    "github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'in-progress')",
+  );
   expect(job?.permissions).toEqual({ issues: "write" });
 });
 

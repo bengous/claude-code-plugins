@@ -108,7 +108,17 @@ function brief(fields: Partial<ApiBrief> = {}): ApiBrief {
       labels: [{ name: "brief" }],
       user: { login: "github-actions[bot]" },
     }),
-    body: render({ waiting: pulls, merged: [], unready }, "bengous", new Date(BEFORE)),
+    body: render(
+      // A report listed beside them, which no comment approves (`report-hold.ts`).
+      {
+        waiting: pulls,
+        merged: [],
+        unready,
+        reports: [{ number: 12, title: "Report", url: "u12" }],
+      },
+      "bengous",
+      new Date(BEFORE),
+    ),
     ...fields,
   };
 }
