@@ -414,7 +414,7 @@ cmd_schema_extract() {
 
   if [[ -f "$cache_file" ]]; then
     local file_mtime
-    if stat --version 2>/dev/null | grep -q GNU; then
+    if grep -q GNU < <(stat --version 2>/dev/null); then
       file_mtime=$(stat -c %Y "$cache_file")
     else
       file_mtime=$(stat -f %m "$cache_file")

@@ -5,7 +5,7 @@ A cloud session of this repository, the factory's Worker among them, runs in the
 | What a session gets | Declared in | Reaches a session |
 |---|---|---|
 | Hosts it may reach, variables | `.github/factory/environment.json` | once the owner applied it to the environment on claude.ai |
-| System packages, mise | `.github/factory/setup.sh` | once the owner loaded the file again in the environment's settings, under Setup script |
+| System packages, mise | `.github/factory/setup.sh` | through the clone: claude.ai runs `.github/factory/bootstrap.sh`, which runs the clone's `setup.sh`, when it builds the environment's cache; until the cache is rebuilt, `.claude/hooks/cloud-tools.sh` runs the new `setup.sh` at each session start |
 | Tools and their versions | `.github/factory/mise.toml`, locked by the `mise.lock` beside it | at each session start: `.claude/hooks/cloud-tools.sh` runs `mise install --locked` there and links their executables into `~/.local/bin` |
 | Instructions, skills, hooks, MCP servers | `CLAUDE.md`, `.claude/`, `.mcp.json` | with the clone |
 
@@ -15,6 +15,7 @@ Nothing of the owner's machine reaches a session: no user `CLAUDE.md`, skill, pl
 - A system package a session lacks goes in `PACKAGES` of `setup.sh`.
 - `.github/factory/mise.toml` names the tools of the root `mise.toml` but Claude Code, which the cloud image ships; a test of `cloud-tools.integration.test.ts` holds the two lists together. A tool added to one is added to the other, then locked: from `.github/factory/`, `mise lock bun lefthook shellcheck shfmt --platform linux-x64`, with `--bump` to move the versions.
 - The lockfile holds each tool's download URL and checksum, and the install is locked: the session's GitHub proxy refuses the API calls that would resolve a version. It stays out of the repository's root: the mise action of CI installs in locked mode once it finds a lockfile there, and fails on Claude Code, which CI pins by `MISE_CLAUDE_VERSION`. So the workstation and CI still resolve `latest` themselves, and a cloud session runs the locked versions until the lockfile moves.
-- `setup.sh` records its own digest in the environment. `cloud-tools.sh` compares it with the file in the clone and tells the session when the environment ran another script: the copy on claude.ai is behind, or the session runs in another environment. Any edit of `setup.sh`, a comment included, changes that digest: load the file again after it lands.
-- `setup.sh` always exits 0, since a failure there would keep every session from starting: after loading a new copy, read `~/.cloud-env-setup.log` in a session.
+- claude.ai keeps `bootstrap.sh`, loaded once under Setup script. claude.ai clones the repository into `/home/user/<repository>` before it runs it, so it runs the clone's `setup.sh` and never changes. claude.ai keeps the filesystem a setup leaves and skips the setup while that cache lasts, about seven days or until the environment's script or hosts change.
+- `setup.sh` records its own digest in the environment. `cloud-tools.sh` compares it with the file in the clone and, when the cache ran another revision, runs the clone's `setup.sh` before the session goes on, and says so. Any edit of `setup.sh`, a comment included, changes that digest.
+- `setup.sh` and `bootstrap.sh` always exit 0, since a failure there would keep every session from starting: read `~/.cloud-env-setup.log` in a session.
 - A change to the hosts or the variables reaches a session once the owner edited the environment on claude.ai: nothing applies `environment.json` by itself.

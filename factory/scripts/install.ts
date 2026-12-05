@@ -24,7 +24,7 @@ const USAGE = `Usage: install.ts environment [--target <dir>] [--force]
                          --dir <routine dir> [--force]
 
   environment  writes the declaration of the repository's cloud environment,
-               .github/factory/environment.json and .github/factory/setup.sh, into
+               .github/factory/environment.json, bootstrap.sh and setup.sh, into
                the working tree of --target, this directory by default.
   repo         writes the factory's workflows, tier files, the Worker's instructions,
                CODEOWNERS, deep-review-paths, review command and hooks into the working tree of --target, and merges

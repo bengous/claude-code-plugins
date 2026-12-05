@@ -106,9 +106,9 @@ fi
 
 # Check 6: SSH key or HTTPS credential helper
 printf 'Checking GitHub access method... ' >&2
-if gh auth status 2>&1 | grep -q "Token:"; then
+if grep -q "Token:" < <(gh auth status 2>&1); then
   print_status "${GREEN}" "OK" "using token"
-elif timeout 5 ssh -T git@github.com 2>&1 | grep -q "successfully authenticated"; then
+elif grep -q "successfully authenticated" < <(timeout 5 ssh -T git@github.com 2>&1); then
   print_status "${GREEN}" "OK" "using SSH"
 else
   print_status "${YELLOW}" "UNKNOWN"
