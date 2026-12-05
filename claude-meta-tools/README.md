@@ -9,6 +9,8 @@ Since 5.0.0 this plugin is prompt-focused. Instruction-file maintenance moved to
 moved to [understanding](../understanding/), `/prompt-health` is covered by the native
 `/claude-api prompt-audit`, `/prompt-coach` and `/dump-system-prompt` were dropped (the npm
 package ships a native binary since Claude Code 2.1.113, so there is no `cli.js` to parse).
+The release after 7.1.0 replaced `/ambition`'s three directions (altitude, depth, range) with
+the 2x–100x ladder: the checks to build first, and the prompt that runs the scaled task.
 
 ## Skills
 
@@ -29,19 +31,19 @@ the whole response; for a subagent, it is the input of the Agent call.
 
 ### `/ambition`
 
-Show higher, deeper or wider versions of a request before it is briefed or started, along
-the three directions of Felix Rieseberg's
-[How to be more ambitious](https://felixrieseberg.com/how-to-be-more-ambitious-a-tutorial-for-humans-with-models/):
-altitude (the goal beyond the goal), depth (the method a field-leading expert would use) and
-range (a field that already solved the hard part). Each version names what it would take,
-marked present, missing or unverified, what would check it outside the model, and a first
-step. It recommends the version with an outside check whose missing pieces the user can
-supply, and changes nothing: the user picks, and `/meta-prompt` briefs the pick. User-invoked
-only, since it widens scope on purpose.
+Scale a task, plan, roadmap or backlog to 10x–100x, only as fast as its checks can follow.
+It places the request on a 2x / 5x / 10x / 100x ladder, divides the estimate by about thirty
+to sort the blockers into real, inherited and missing checks, picks a play (end-to-end by
+default), names the checks to build first, and writes the prompt that runs it, for an agent
+that has not seen the session. It runs nothing until the user confirms. `log` records a run
+that failed its checks in `IMPOSSIBLE.md` with its cause; `rerun` re-tests an open entry.
+User-invoked only, since it widens scope on purpose.
 
 ```bash
 /ambition add an index to the orders query
 /ambition               # no arguments: the task discussed in this session
+/ambition log           # record a failed run in IMPOSSIBLE.md
+/ambition rerun         # list the open IMPOSSIBLE.md entries and re-test one
 ```
 
 ## Which brief
