@@ -7,10 +7,10 @@ COMMIT_MSG=$(cat "$COMMIT_MSG_FILE")
 
 has_ai_signature() {
   local msg="$1"
-  echo "$msg" | grep -qE "Co-Authored-By:.*(<[^>]*@(anthropic|openai)\.com>|.*(Claude|ChatGPT|Copilot|Codex|Gemini|Tabnine|Codeium))" 2>/dev/null && return 0
-  echo "$msg" | grep -qE "(🤖|🤯).*(Generated|Written|Powered|Created) with" 2>/dev/null && return 0
-  echo "$msg" | grep -qE "(Generated|Written|Powered|Created) with \[.*\]" 2>/dev/null && return 0
-  echo "$msg" | grep -qE "^[[:space:]]*AI-?generated[[:space:]]*$" 2>/dev/null && return 0
+  grep -qE "Co-Authored-By:.*(<[^>]*@(anthropic|openai)\.com>|.*(Claude|ChatGPT|Copilot|Codex|Gemini|Tabnine|Codeium))" <<<"$msg" 2>/dev/null && return 0
+  grep -qE "(🤖|🤯).*(Generated|Written|Powered|Created) with" <<<"$msg" 2>/dev/null && return 0
+  grep -qE "(Generated|Written|Powered|Created) with \[.*\]" <<<"$msg" 2>/dev/null && return 0
+  grep -qE "^[[:space:]]*AI-?generated[[:space:]]*$" <<<"$msg" 2>/dev/null && return 0
   return 1
 }
 
