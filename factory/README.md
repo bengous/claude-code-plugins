@@ -53,6 +53,8 @@ The owner decides a whole brief with one comment on it. Its first word is one of
 
 The merge closes the issue through its pull request's `Closes #N`, which wakes no session: `unclaim.yml`, on the issue's close, removes `in-progress`.
 
+An issue the owner labels `exploratory` asks for a report, not a change. Its pull request is held before any tier: `scripts/ci/report-hold.ts`, the owner gate's first step, fails the gate on a pull request that was ever labelled `exploratory`, or whose body closes an issue that ever was, whoever removed the label since. It labels it `exploratory`, which says why, and takes its tier label off: no review, classifier or approval on his brief lands it. His brief lists it under *Reports to read*, apart from what waits on his `human-approved`. He reads it and closes it: `unclaim.yml`, on a pull request closed without a merge, closes the issue a held one answers and removes its `in-progress`. Or he adds `merge-report` himself, without an app: the gate then judges and merges it from its tier, like any pull request. This repository runs it first; the templates take it once a trial repository ran it.
+
 GitHub offers the merge queue in a public repository of an organization, and in a private one under GitHub Enterprise Cloud. The factory runs without one: the factory's App cannot sign the owner gate of a merge group, whose branch the environment that holds its key refuses, and `check.ts` reports a merge queue as missing its removal.
 
 The factory's pull requests target the repository's default branch. A repository whose working trunk is not its default branch is not supported.
@@ -84,6 +86,8 @@ Each repository has its own environment on claude.ai, which keeps its own copy o
 | `tier:low`, `tier:human` | pull request | the owner gate | Shows the tier of the head commit; no check reads it |
 | `human-approved` | pull request | the owner, without an app | Approval of the head commit; removed by any push |
 | `brief-approved` | pull request | the factory's App, from the owner's comment on his brief | Starts the owner gate, which reads that comment; removed by any push |
+| `exploratory` | issue and pull request | the owner on an issue; the owner gate on the pull request that answers it | A report to read: the owner gate holds its pull request, whoever removes the label since |
+| `merge-report` | pull request | the owner, without an app | Lifts a report's hold: the tier judges it |
 | `floor-lifted` | pull request | the owner, without an app | On a `tier:low` pull request a revert undid: what it touched passes the floor again |
 
 ## Skill
