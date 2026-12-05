@@ -10,6 +10,7 @@ import {
   type ApiCheckRunPage,
   type ApiComment,
   type ApiPull,
+  type ApiThreadPage,
   decide,
   type Gh,
   markerOf,
@@ -282,7 +283,21 @@ type Page =
   | readonly ApiPull[]
   | ApiBriefIssue
   | (ApiCheckRunPage & { readonly total_count: number })
-  | readonly ApiComment[];
+  | readonly ApiComment[]
+  | ApiThreadPage;
+
+/** A page of a pull request's review threads, resolved or not, as GraphQL returns it. */
+function threadPage(...resolved: readonly boolean[]): ApiThreadPage {
+  return {
+    data: {
+      repository: {
+        pullRequest: {
+          reviewThreads: { nodes: resolved.map((isResolved) => ({ isResolved })) },
+        },
+      },
+    },
+  };
+}
 
 /** What a fake `gh` answers: the raw pages of each read, by the start of its path. */
 type Answers = Readonly<Record<string, readonly Page[]>>;
@@ -309,6 +324,52 @@ function fakeGh(answers: Answers): FakeGh {
 
   return { gh, calls };
 }
+
+describe("decide with review threads open", () => {
+  test("a green tier:human pull request with an open thread waits on its author, not on the label", () => {
+    const decision = decide(pull(7, ["tier:human"]), green(), [], "bengous", "off", 2);
+
+    expect(decision.kind).toBe("mention");
+
+    if (decision.kind !== "mention") return;
+
+    expect(decision.body).toContain("has 2 review thread(s) still open");
+    expect(decision.body).toContain("GitHub merges it only once each is resolved");
+    expect(decision.body).toContain(markerOf(HEAD, "threads"));
+    expect(decision.body).not.toContain("`human-approved` label alone");
+  });
+
+  test("an approved pull request with auto-merge armed, green, held by an open thread, is not silent", () => {
+    const approved = pull(7, ["tier:human", "human-approved"], armed);
+
+    expect(decide(approved, allGreen(), [], "bengous").kind).toBe("skip");
+    expect(decide(approved, allGreen(), [], "bengous", "off", 1).kind).toBe("mention");
+  });
+
+  test("with the brief on, an open thread still gets its mention: the brief lists label waits alone", () => {
+    expect(decide(pull(7, ["tier:human"]), green(), [], "bengous", "listed", 1).kind).toBe(
+      "mention",
+    );
+  });
+
+  test("an open thread on a pull request whose review is not green yet: no mention", () => {
+    const runs = [run("test", "success"), run("review", null), run("owner-gate", "failure")];
+
+    expect(decide(pull(7, ["tier:human"]), runs, [], "bengous", "off", 1).kind).toBe("skip");
+  });
+
+  test("the threads' mention on this head: no second one, and the label's comes once they are resolved", () => {
+    const comments = [bot(`@bengous … open.\n\n${markerOf(HEAD, "threads")}`)];
+
+    expect(decide(pull(7, ["tier:human"]), green(), comments, "bengous", "off", 1)).toEqual({
+      kind: "skip",
+      why: `bengous was already mentioned on ${HEAD}`,
+    });
+    expect(decide(pull(7, ["tier:human"]), green(), comments, "bengous", "off", 0).kind).toBe(
+      "mention",
+    );
+  });
+});
 
 describe("mention", () => {
   test("reads the API's raw pages and posts on the one pull request that waits on the owner", async () => {
@@ -368,6 +429,30 @@ describe("mention", () => {
     expect(await mention(missed.gh, "o/r", "bengous", "dev", brief, now)).toEqual([
       `#7: mentioned bengous on ${HEAD}`,
     ]);
+  });
+
+  test("counts the unresolved threads of each ready pull request through GraphQL, across its pages", async () => {
+    const { gh, calls } = fakeGh({
+      "repos/o/r/pulls?state=open&base=dev": [[pull(7, ["tier:human"])]],
+      [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: green() }],
+      "query=": [threadPage(true, false), threadPage(false)],
+    });
+
+    expect(await mention(gh, "o/r", "bengous", "dev")).toEqual([
+      `#7: mentioned bengous on ${HEAD}`,
+    ]);
+
+    const query = calls.find((call) => call.includes("graphql"));
+
+    expect(query).toEqual(
+      expect.arrayContaining(["--paginate", "--slurp", "-F", "pr=7", "owner=o"]),
+    );
+
+    const body = calls
+      .find((call) => call.includes("POST"))
+      ?.find((arg) => arg.startsWith("body="));
+
+    expect(body).toContain("has 2 review thread(s) still open");
   });
 
   test("no open pull request against the base: one call, no post", async () => {
@@ -490,6 +575,7 @@ describe("owner-mention.yml", () => {
 
     expect(workflow.on).toMatchObject({
       workflow_run: { workflows: watched, types: ["completed"] },
+      pull_request_review_thread: { types: ["resolved"] },
     });
     expect(workflow.concurrency).toEqual({ group: "owner-mention", "cancel-in-progress": false });
 

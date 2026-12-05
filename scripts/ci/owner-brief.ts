@@ -41,6 +41,7 @@ import {
   previousBriefOf,
   RELEASE_LABEL,
   REPORT_LABEL,
+  openThreadsOf,
   waitsOnLabel,
 } from "./owner-mention.ts";
 
@@ -430,7 +431,8 @@ export async function gather(
       )
     ).flatMap((page) => page.check_runs);
 
-    if (!waitsOnLabel(pull, runs)) continue;
+    // An open review thread holds the merge after his label: the pull request waits on its author first.
+    if (!waitsOnLabel(pull, runs) || (await openThreadsOf(gh, repo, pull.number)) > 0) continue;
 
     const gate = gateRunOf(runs);
 

@@ -465,8 +465,14 @@ jobs:
           elif [ "$findings" -gt 0 ]; then
             state=blocked
           fi
+          # A Nit blocks no check, but its thread does: GitHub merges once every review thread is resolved, and the
+          # owner's label then waits on the author's answers. So a round with Nits says what still holds the merge.
+          ready="Ready to merge."
+          if [ "$nits" -gt 0 ]; then
+            ready="$nits Nit(s): reply in each thread in one line and resolve it. GitHub merges only once every thread is resolved."
+          fi
           case "$state" in
-            clean) text="Tour $round/3: no blocking finding. Ready to merge." ;;
+            clean) text="Tour $round/3: no blocking finding. $ready" ;;
             blocked) text="Tour $round/3: $findings Important finding(s), $nits Nit(s). Fix the Important ones, answer every thread, then mark it ready: that starts round $((round + 1))." ;;
             rethink) text="$rethink Tour $round/3: $findings Important finding(s), $nits Nit(s), and fixing finding after finding has not converged. Rethink the approach once: say on this pull request what you change and why, push it, then mark it ready. The next failed round goes to the owner." ;;
             stopped) text="<!-- factory:stopped --> Tour $round/3: \`review\` or \`test\` failed on $rounds commits of this pull request, after the new approach the third round asked for; $findings Important finding(s) in this one. The factory stops here: a ready of the worker's is refused. @$OWNER: comment on this pull request what to do; a ready after your comment runs a round with a fresh count of three." ;;

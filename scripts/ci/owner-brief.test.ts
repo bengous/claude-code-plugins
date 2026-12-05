@@ -24,7 +24,7 @@ import {
   reportsOf,
   unreadyOf,
 } from "./owner-brief.ts";
-import { type ApiCheckRun, type Gh, waitsOnLabel } from "./owner-mention.ts";
+import { type ApiCheckRun, type ApiThreadPage, type Gh, waitsOnLabel } from "./owner-mention.ts";
 
 const HEAD = "abc1230000000000000000000000000000000000";
 
@@ -389,7 +389,8 @@ type Answer =
   | readonly ApiAnnotation[]
   | readonly (readonly ApiOpenPull[])[]
   | readonly (readonly ApiIssue[])[]
-  | readonly { readonly total_count: number; readonly check_runs: readonly ApiCheckRun[] }[];
+  | readonly { readonly total_count: number; readonly check_runs: readonly ApiCheckRun[] }[]
+  | readonly ApiThreadPage[];
 
 /** What a fake `gh` answers: the JSON of each read, by the start of its path. */
 type Answers = Readonly<Record<string, Answer>>;
@@ -480,6 +481,25 @@ describe("brief", () => {
       "-f",
       "state=closed",
     ]);
+  });
+
+  test("leaves out a pull request whose review thread is open: it waits on its author first", async () => {
+    const { gh } = fakeGh({
+      "repos/o/r/issues?state=all&labels=brief": [previousBrief],
+      "repos/o/r/pulls?state=open&base=dev": [[open(7, ["tier:human"])]],
+      [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: green() }],
+      "query=": [
+        {
+          data: {
+            repository: { pullRequest: { reviewThreads: { nodes: [{ isResolved: false }] } } },
+          },
+        },
+      ],
+    });
+
+    expect(await brief(gh, ARGS, AT_NINE)).toBe(
+      "nothing to list since 2026-12-02T18:07:00.000Z: no brief",
+    );
   });
 
   test("a brief with nothing to list is not posted", async () => {
