@@ -20,7 +20,6 @@ A curated marketplace of Claude Code plugins for development workflow automation
 
 | Plugin | Version | Description |
 |--------|---------|-------------|
-| [claude-orchestration](orchestration/) | 2.8.4 | Parallel multi-agent orchestration for complex features with Task-based coordination and git-wt --stack worktree isolation |
 | [git](git/) | 1.2.1 | Local history without an editor: commit with an optional issue-closing trailer, interactive rebase, squash by pattern or hash, GPG re-signing of past commits |
 | [github-flow](github-flow/) | 3.1.2 | GitHub lifecycle through gh: agent-ready issues, review-ready PRs that show the change in diagrams, images and video, issue and PR triage, commit-push-PR in one step, and stacked PRs with gh stack |
 | [repo-bootstrap](repo-bootstrap/) | 1.0.5 | One-shot repo setup: the dev-trunk/main-release linear model, branches migrated to submodules with GitHub Actions sync |

@@ -6,27 +6,6 @@
   },
   "plugins": [
     {
-      "name": "claude-orchestration",
-      "description": "Parallel multi-agent orchestration for complex features with Task-based coordination and git-wt --stack worktree isolation",
-      "version": "2.8.4",
-      "author": {
-        "name": "Augustin BENGOLEA",
-        "email": "bengous@protonmail.com"
-      },
-      "homepage": "https://github.com/bengous/claude-code-plugins",
-      "license": "MIT",
-      "keywords": [
-        "orchestration",
-        "workflow",
-        "automation",
-        "multi-agent",
-        "delegation",
-        "git-worktree",
-        "stack"
-      ],
-      "source": "./orchestration"
-    },
-    {
       "name": "git",
       "description": "Local history without an editor: commit with an optional issue-closing trailer, interactive rebase, squash by pattern or hash, GPG re-signing of past commits",
       "version": "1.2.1",
