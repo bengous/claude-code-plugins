@@ -117,7 +117,9 @@ line says otherwise.
   default, which a plugin's own fetch may raise to ten minutes.
 
 - What must wait for a person (a browser decision) is handed to the session by
-  `$.prompt.submit`, which runs once the session is idle. The prompt shows as
+  `$.prompt.submit`, which runs once the session is idle; `wait: false` lets it
+  enter the running turn after the tool calls under way instead
+  (`PromptSubmitInput.wait`, not measured). The prompt shows as
   `Prompt from the <plugin> plugin`, framed by Claude Code as a message to
   address; a text that points at a file the session can read works
   (`spike-results.md` in `plans/2026-09-15/plan-review-rewrite/`). Called
@@ -415,7 +417,7 @@ cover mods too, and say to trust the `.d.ts` where the two disagree.
   so registering there lists them by turn one (`'session.start'`). `/clear`
   does not raise `session.start` again.
 - `$.prompt.submit` (`PromptSubmitInput`, `PromptSubmitResult`) runs when the
-  session is idle; its promise resolves once the prompt entered or was queued
+  session is idle, unless it says `wait: false`; its promise resolves once the prompt entered or was queued
   behind the running turn, not when it is delivered. A prompt queued mid-turn
   lands at the next idle, however far away.
 - A hook's budget is about ten seconds of real time, forty in a build with
