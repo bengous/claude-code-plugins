@@ -101,7 +101,8 @@ line says otherwise.
   the turn ends, never cutting a call in flight. A reload that does not
   compile keeps the old environment, its timers and its children.
 
-- A hook answers within its dispatch's budget, about ten seconds, and the
+- A hook answers within its dispatch's budget, about ten seconds, forty in a
+  build with no JIT (`HookBudget.ms` in the types, not measured), and the
   clock stops while one of its `$` calls is in flight: a loop of 25 s
   `$.http.fetch` long-polls held a `tool.call` for 30 minutes. A promise
   awaited with no `$` call in flight overruns the budget; raced against a
@@ -417,7 +418,8 @@ cover mods too, and say to trust the `.d.ts` where the two disagree.
   session is idle; its promise resolves once the prompt entered or was queued
   behind the running turn, not when it is delivered. A prompt queued mid-turn
   lands at the next idle, however far away.
-- A hook's budget is about ten seconds of real time (`Mock.clock`); the
+- A hook's budget is about ten seconds of real time, forty in a build with
+  no JIT (`HookBudget.ms`, which `Mock.clock` follows); the
   engine skips a hook that overruns it and runs what is beneath in its place.
 - Bash's built-in read-only set runs without a prompt "in every mode"
   (permissions § Read-only commands), and plan mode adds nothing for Bash:
