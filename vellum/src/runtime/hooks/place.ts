@@ -94,7 +94,7 @@ export async function landed(
 
   if (project === undefined) {
     throw new Error(
-      `the project ${session.project} lands nowhere: \`$.fs.stat\` answered no \`realPath\`, as an engine older than the one \`types/claude-code.d.ts\` was written by does`,
+      `the project ${session.project} lands nowhere: \`$.fs.stat\` answered no \`realPath\`: the engine's rules refused the look, or the engine is older than the one \`types/claude-code.d.ts\` was written by`,
     );
   }
 
