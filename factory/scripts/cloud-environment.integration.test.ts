@@ -24,7 +24,17 @@ const SETUP_TEMPLATE = readFileSync(join(TEMPLATES_DIR, REPO_PREFIX, SETUP_SCRIP
 const TOOLS = ".github/factory";
 
 /** Every program the hook starts but `mise`, so a test chooses whether the session has one. */
-const HOOK_PROGRAMS = ["bash", "sha256sum", "cut", "cat", "tail", "mkdir", "ln"] as const;
+const HOOK_PROGRAMS = [
+  "bash",
+  "sha256sum",
+  "cut",
+  "cat",
+  "tail",
+  "mkdir",
+  "ln",
+  "grep",
+  "timeout",
+] as const;
 
 /** The programs the setup script starts beside the five each test stubs. */
 const SETUP_PROGRAMS = ["mktemp", "rm", "tee"] as const;
