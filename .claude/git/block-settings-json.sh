@@ -5,9 +5,9 @@ set -euo pipefail
 
 staged=$(git diff --cached --name-only)
 
-if echo "$staged" | grep -q "^\.claude/settings\.json$"; then
+if grep -q "^\.claude/settings\.json$" <<<"$staged"; then
   # Allow if __settings.jsonc is also staged (sync script ran)
-  echo "$staged" | grep -q "^\.claude/__settings\.jsonc$" && exit 0
+  grep -q "^\.claude/__settings\.jsonc$" <<<"$staged" && exit 0
 
   echo ""
   echo "ERROR: Direct edits to .claude/settings.json are blocked."
