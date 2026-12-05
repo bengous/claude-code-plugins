@@ -10,7 +10,13 @@ import {
   parseOwners,
   staleness,
 } from "../templates/repo/.github/factory/tier.ts";
-import { declarationProblems, ENVIRONMENT, REDACTED, SETUP_SCRIPT } from "./environment.ts";
+import {
+  DECLARED_SETUP,
+  declarationProblems,
+  ENVIRONMENT,
+  REDACTED,
+  SETUP_SCRIPT,
+} from "./environment.ts";
 import {
   type BranchRules,
   gh,
@@ -128,14 +134,22 @@ export const CONTENT_RULES: readonly ContentRule[] = [
     path: ENVIRONMENT,
     says: "declares the network, the variables and the setup script, with no value on a variable named like a secret",
     holds: (text) => declarationProblems(text).length === 0,
-    fix: `write it as the template holds it: a network, environment_variables and .github/factory/setup.sh as setup_script; a variable whose name has a word ending in secret, token, password, credential or key keeps the value ${REDACTED}, its real value stays on claude.ai`,
+    fix: `write it as the template holds it: a network, environment_variables and ${DECLARED_SETUP} as setup_script; a variable whose name has a word ending in secret, token, password, credential or key keeps the value ${REDACTED}, its real value stays on claude.ai`,
+  },
+  {
+    path: DECLARED_SETUP,
+    says: `runs the clone's ${SETUP_SCRIPT}`,
+    holds: (text) =>
+      text.includes(`exec bash "\${scripts[0]}"`) &&
+      text.includes(`"\${HOMES}"/*/*/${SETUP_SCRIPT}`),
+    fix: "remove it and run install.ts environment, which writes the template's, then load it once in the environment's settings, under Setup script",
   },
   {
     path: SETUP_SCRIPT,
     says: "installs the github-flow plugin, which a cloud session does not install from the settings",
     holds: (text) =>
       text.includes("claude plugin install") && text.includes("github-flow@bengous-plugins"),
-    fix: "add the template's install_plugin step to it, then load the file again in the environment's settings, under Setup script",
+    fix: "add the template's install_plugin step to it: the next session runs it",
   },
   {
     path: VERIFY_HOOK,

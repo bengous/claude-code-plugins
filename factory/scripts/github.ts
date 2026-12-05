@@ -463,7 +463,7 @@ export function gestures(
     {
       name: GESTURE.cloudEnvironment,
       link: "https://claude.ai/code",
-      value: `the environment selector, New environment: the name ${name}, no repository, Limited network with the hosts of .github/factory/environment.json, Setup script .github/factory/setup.sh, the variables of environment.json, a secret with its real value`,
+      value: `the environment selector, New environment: the name ${name}, no repository, Limited network with the hosts of .github/factory/environment.json, Setup script .github/factory/bootstrap.sh, the variables of environment.json, a secret with its real value`,
       why: "a cloud session gets nothing of your machine: what the Worker reaches and installs is that environment, which only you can edit",
       unlocks: "the routine, which runs in it",
     },

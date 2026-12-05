@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { declarationProblems, ENVIRONMENT, REDACTED, SETUP_SCRIPT } from "./environment.ts";
+import { DECLARED_SETUP, declarationProblems, ENVIRONMENT, REDACTED } from "./environment.ts";
 import { REPO_PREFIX, TEMPLATES_DIR } from "./templates.ts";
 
 const TEMPLATE = readFileSync(join(TEMPLATES_DIR, REPO_PREFIX, ENVIRONMENT), "utf8");
@@ -30,7 +30,7 @@ function declaration(overrides: Overrides = {}): string {
   return JSON.stringify({
     network: NETWORK,
     environment_variables: { LOG_LEVEL: "debug", API_SECRET: REDACTED },
-    setup_script: SETUP_SCRIPT,
+    setup_script: DECLARED_SETUP,
     ...overrides,
   });
 }
@@ -82,11 +82,11 @@ describe("declarationProblems", () => {
   });
 
   test("refuses another setup script than the one the install writes", () => {
-    expect(declarationProblems(declaration({ setup_script: "scripts/setup.sh" }))).toEqual([
-      `setup_script is not ${SETUP_SCRIPT}`,
+    expect(declarationProblems(declaration({ setup_script: ".github/factory/setup.sh" }))).toEqual([
+      `setup_script is not ${DECLARED_SETUP}`,
     ]);
     expect(declarationProblems(declaration({ setup_script: null }))).toEqual([
-      `setup_script is not ${SETUP_SCRIPT}`,
+      `setup_script is not ${DECLARED_SETUP}`,
     ]);
   });
 
@@ -115,7 +115,7 @@ describe("declarationProblems", () => {
   });
 
   test("names a missing key once, and refuses an access level written as a list", () => {
-    expect(declarationProblems(JSON.stringify({ setup_script: SETUP_SCRIPT }))).toEqual([
+    expect(declarationProblems(JSON.stringify({ setup_script: DECLARED_SETUP }))).toEqual([
       "network is missing",
       "environment_variables is missing",
     ]);
@@ -124,7 +124,7 @@ describe("declarationProblems", () => {
         JSON.stringify({
           network: { ...NETWORK, access: ["limited"] },
           environment_variables: {},
-          setup_script: SETUP_SCRIPT,
+          setup_script: DECLARED_SETUP,
         }),
       ),
     ).toEqual(["network.access is not one of limited, unrestricted"]);

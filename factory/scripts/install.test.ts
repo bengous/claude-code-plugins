@@ -129,7 +129,7 @@ describe("main", () => {
 
     expect(run("environment", "--target", root)).toBe(0);
     expect(out.join("\n")).toBe(
-      "wrote      .github/factory/environment.json\nwrote      .github/factory/setup.sh",
+      "wrote      .github/factory/bootstrap.sh\nwrote      .github/factory/environment.json\nwrote      .github/factory/setup.sh",
     );
   });
 

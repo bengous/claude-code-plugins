@@ -23,6 +23,12 @@ const REPOSITORY = join(import.meta.dir, "../..");
 
 const SETUP_TEXT = "#!/usr/bin/env bash\necho setup\n";
 
+/** A setup script that records its own revision, as setup.sh does once it ran. */
+const RECORDING_SETUP = `#!/usr/bin/env bash
+text=$(<"\${BASH_SOURCE[0]}")
+printf '%s' "\${text}" | sha256sum | cut -d ' ' -f 1 >"$HOME/.cloud-env-setup.revision"
+`;
+
 /** Every program the hook starts but `mise`, so a test chooses whether the session has one. */
 const PROGRAMS = ["bash", "sha256sum", "cut", "cat", "tail", "mkdir", "ln"] as const;
 
@@ -192,24 +198,30 @@ describe("cloud-tools.sh", () => {
     expect(existsSync(join(home, ".local/bin/LICENSE"))).toBe(false);
   });
 
-  test("names the setup script when the environment ran another one", async () => {
+  test("runs the clone's setup script when the environment's cache ran another one", async () => {
     installMise();
+    writeFileSync(join(project, SETUP), RECORDING_SETUP);
     writeFileSync(join(home, ".cloud-env-setup.revision"), "0000\n");
 
     const { exitCode, stdout } = await runHook();
 
     expect(exitCode).toBe(0);
-    expect(stdout).toContain(`did not run ${SETUP} as this clone holds it (ran: 0000)`);
+    expect(stdout).toContain(
+      `cache ran another ${SETUP} than this clone's (ran: 0000), so this session ran the clone's`,
+    );
+    expect(readFileSync(join(home, ".cloud-env-setup.revision"), "utf8").trim()).toBe(
+      revisionOf(RECORDING_SETUP),
+    );
     expect(calls()).toContain("install");
   });
 
-  test("names the setup script when the environment ran none", async () => {
+  test("says the clone's setup script did not finish when the environment ran none", async () => {
     installMise();
     rmSync(join(home, ".cloud-env-setup.revision"));
 
     const { stdout } = await runHook();
 
-    expect(stdout).toContain("(ran: none)");
+    expect(stdout).toContain("(ran: none), and running the clone's did not finish");
   });
 
   test("says so and lets the session start when the environment has no mise", async () => {

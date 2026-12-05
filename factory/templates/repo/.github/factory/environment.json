@@ -6,5 +6,5 @@
     "allow_mcp_servers": true
   },
   "environment_variables": {},
-  "setup_script": ".github/factory/setup.sh"
+  "setup_script": ".github/factory/bootstrap.sh"
 }
