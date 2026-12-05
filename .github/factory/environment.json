@@ -1,7 +1,20 @@
 {
   "network": {
-    "access": "unrestricted",
-    "allowed_hosts": [],
+    "access": "limited",
+    "allowed_hosts": [
+      "docs.github.com",
+      "github.blog",
+      "code.claude.com",
+      "platform.claude.com",
+      "docs.claude.com",
+      "docs.anthropic.com",
+      "claude.dev",
+      "claude.com",
+      "www.claude.com",
+      "www.anthropic.com",
+      "anthropic.com",
+      "support.claude.com"
+    ],
     "allow_package_managers": true,
     "allow_mcp_servers": true
   },
