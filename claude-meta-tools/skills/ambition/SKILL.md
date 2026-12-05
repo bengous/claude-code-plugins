@@ -1,88 +1,152 @@
 ---
 name: ambition
-description: Show higher, deeper or wider versions of a request, with what each would take, and recommend one.
-argument-hint: "<request, or nothing for the task discussed>"
+description: Scales a task, plan, roadmap or backlog to 10x–100x with the checks it needs, and writes the prompt that runs it.
+argument-hint: "<task, plan, roadmap or backlog> | log | rerun [entry]"
 disable-model-invocation: true
-allowed-tools: Read, Grep, Glob
 ---
 
 # Ambition
 
-A request is the user's best guess at how to reach what they want, sized by what they
-believe an agent can do, and that belief can lag behind what the agent can do. Show the user
-larger versions of the request, say what each would take, and recommend one. You propose
-and the user chooses: nothing here changes a file, starts the work or writes the brief.
+Users anchor on how long work took when people typed it. Models repeat the same cautious
+timelines and scopes. Plan the version of the task that a far more capable agent would run.
+Anything that makes good work cheap also makes bad work cheap, so scale ambition only as
+fast as the checks can follow.
 
-## Input
+## Modes
 
-**$ARGUMENTS**
+<input>$ARGUMENTS</input>
 
-No arguments: the request is the task discussed in this conversation.
+1. Upgrade (default): a task, plan, roadmap, backlog or estimate. No input: the latest plan
+   or task in this conversation. If there is none, ask for it in one line and stop.
+2. `log`: a run failed its check or hit a wall. Write the entry to `IMPOSSIBLE.md`.
+3. `rerun [entry]`: re-test an open entry of `IMPOSSIBLE.md`.
 
-## Start from the request
+In a codebase, read the relevant files, tests, CI and backlog first, so every constraint,
+check and path is real.
 
-Say in one sentence the outcome the request serves, as the user would recognise it. When the
-conversation implies that outcome without stating it, say the sentence is your reading.
+## Rules
 
-When neither the request nor the conversation yields an outcome someone could observe, even
-implied, stop there: versions built on a guess give concrete answers to the wrong question. Ask the user what they want to happen once
-it is done. When one answer will not settle it because the idea itself is still forming, say
-so and suggest working it out first, in an interview session or a few exchanges, then
-running `/ambition` on what comes out. The question or the suggestion is then the whole
-response.
+- Size the answer to what the agent can do, not to the current pace.
+- Change the plan, not only its speed. Ask: if building cost a tenth, would we still make
+  this plan?
+- Every speculative build gets a success threshold and a kill date before it starts. Code
+  is cheap; maintenance is not.
 
-Check what the request and the conversation name (files, tools, access this session has) so
-that what each version takes is concrete: present, missing or unverified. Past what they
-name, write "unverified" rather than exploring.
+## Upgrade mode
 
-## Three directions
+Write steps 1 to 4 as short lists, then the prompt.
 
-The frame is Felix Rieseberg's "How to be more ambitious".
+### 1. Place the rung
 
-Altitude is the goal beyond the goal. Say what the user would want to happen once the
-request is done, then the step after that, up to two or three rungs: from fixing a crash to
-keeping the apps crash-free. A higher rung can take the user out of the loop, and it holds
-only if the agent can work alone: the data, the environments, a way to reproduce and
-verify. Altitude fits a real end outcome, the kind people hold meetings about; it fits
-creative work less.
+- 2x, the same work faster. Bottleneck: review.
+- 5x, parallel streams without handoffs. Bottleneck: coordination.
+- 10x, different work; the plan changes. Bottleneck: automated checks.
+- 100x, different questions; experiments replace debates and the product changes.
+  Bottleneck: judgment, taste and killing.
 
-Depth is the same task done as a field-leading expert would, not a bigger one. Say what a
-top professional would do here that the request does not ask for, the rawest material they
-would start from instead of what was already digested, the methods and tools they would
-use, and what, other than the model or the user, would show the result is right. Where the
-request rests on a belief, propose testing it against the raw data.
+Say where the request sits, the user's human-speed anchor, and your own reflex to pad the
+timeline or soften the scope.
 
-Range is a field that already solved the hard part. Restate the request with a verb instead
-of a noun (not "a deck" but "getting busy people to believe a cause and decide in thirty
-minutes"), then name the fields that do that verb for a living and what they do. Take
-their methods, not their voice: what a short seller does to research a position, not how
-one writes.
+### 2. Why not tomorrow
 
-A direction with no worthwhile version for this request is left out; one that only makes
-the task bigger is not worthwhile. Depth and range rest on guesses too, such as the field the
-expert belongs to or the verb behind the noun: name the guess so the user can correct it.
+Divide the stated or implied duration by about thirty. This is a diagnostic, not a promise.
+Ask what would have to be true to hit that date, and sort each blocker:
 
-## Each version
+| Group | Examples | Action |
+| :--- | :--- | :--- |
+| Real | external reviews, migration runtime, notice windows, third parties | The real plan. Start them in parallel now, before any code. |
+| Inherited | multi-round design docs, fixed QA weeks, ceremonies, sequential handoffs, the agent's own estimate | Sized for human speed. Cut or bypass. |
+| Missing check | no way to know it worked, too much to review, no sandbox, no evals | Build first. This is the real ceiling. |
 
-For each version worth showing, give the outcome as something observable; what it takes
-(the access, tools, environments or data the agent would need, each present, missing or
-unverified, and any decision of the user's it would cross); what would check it outside the
-model; and the first small step that would show whether it holds.
+### 3. Pick the play
 
-Include one version you would not recommend yet, because something it needs is missing or
-unverified, with the cheapest step that settles it; leave it out when no such version is
-worth the user's time. Give no cost, duration or success figure you have not measured; say
-what would measure it.
+Pick the play that fits the scope, or combine two. Without a clear fit, use end-to-end.
 
-Recommend the version whose check exists outside the model and whose missing pieces the
-user can supply. A version with no outside check never leads, however large; when none has
-one, say that none is recommended yet.
+- End-to-end (single project or feature): give the agent the whole outcome, not a safe
+  slice. A working prototype in a sandbox replaces the spec or wireframe.
+- Risk × check sort (backlog): low-risk, easy-to-check items go to agents in batches,
+  gated by automated checks, behind flags. High-risk, hard-to-check items keep human
+  judgment.
+- Experiment funnel (open decision, when building costs less than the meeting): build
+  several working prototypes, dogfood and kill half, test the survivors with a few users,
+  then a small cohort or fake door, then an A/B test.
+- Build to learn (uncertain bet): ship a decent guess to a small cohort, with a success
+  threshold and a kill date agreed before launch.
+- New competitor (roadmap): what would a two-person team starting today with agents build
+  to take your users, what would it not build, and which pain would it remove?
 
-## Output
+### 4. Design the checks first
 
-In the user's language: the sentence with the outcome the request serves; a table, the
-recommended version first when there is one, with one row per version (direction, outcome,
-first step); under it, one line per version with what it takes, what checks it and the guess
-it rests on, if any; then two or three sentences on why the recommendation leads, or why
-none does, and what the user would have to provide. End with one line telling the user that
-`/meta-prompt` turns the version they pick into a brief for another agent.
+Before feature code, specify for this project, with real commands, files, flags or metrics:
+
+1. Definition of good: what separates a shippable result from plausible slop.
+2. Automated check: tests, evals, types, contract tests, visual diffs or budgets that
+   reject bad output without line-by-line review.
+3. Safe exposure: preview, feature flag, staged rollout, instant rollback or kill switch.
+4. Real signal: the metric that decides keep or kill, the success threshold and kill date
+   if experimental, and the health signals: revert rate (the slop signal), time from
+   evidence to decision, share of experiments killed on time.
+
+Name every missing check that must exist before the main build.
+
+### 5. Write the prompt and stop
+
+Write the prompt in one fenced block, as the user's instruction to an agent that has not
+seen this conversation and does not know this skill's terms:
+
+- the goal at the target rung, as the whole outcome, not a first safe slice; give the
+  goal, guardrails and definition of done, not implementation steps, because scripted
+  steps hold the agent to human pace;
+- first, the checks and sandboxes to build or confirm green before shipping;
+- guardrails: what must not break, flag or rollback, success threshold and kill date if
+  experimental, and which irreversible actions wait for the user's approval;
+- definition of done as objective evidence (tests, screenshots, benchmarks, telemetry),
+  kept as a checklist the agent updates;
+- persistence: do not end on a summary that announces the next step, an offer to wait, or
+  a milestone report; work through ordinary errors; stop when no step can advance without
+  the user's input or a blocker is deliberate;
+- the wall: after working through ordinary obstacles, if a part can pass only by
+  weakening, skipping, editing or re-baselining a check, or by hard-coding results, leave
+  it unshipped, log it to `IMPOSSIBLE.md` with its cause (underspecified, missing check or
+  model ceiling), and continue with the rest;
+- final report: each done criterion with its evidence, every change outside the goal, and
+  what remains.
+
+Then offer in one line to run it, starting with the missing checks, or to adjust the rung
+or constraints first. Run it only after the user confirms.
+
+## Log mode
+
+Diagnose the failure as one cause:
+
+- `underspecified`: the goal or the definition of good was vague, so the agent guessed.
+- `missing-check`: the agent had no runnable check, sandbox or feedback loop.
+- `model-ceiling`: goal and check were clear, and the model could not clear the bar.
+
+Create `IMPOSSIBLE.md` at the repo root if missing, then append:
+
+```markdown
+## <YYYY-MM-DD> <task>
+
+- Status: OPEN | SOLVED
+- Cause: underspecified | missing-check | model-ceiling
+- Model / harness: <if known>
+- Goal:
+- Prompt: <exact or condensed>
+- Context: <commit, key files, environment>
+- Failing check: <command or criterion, and the observed result>
+- Next time: <better input, tighter spec, or check to add>
+```
+
+Give the path written, and whether the fastest fix is the spec or check now, or the next
+model.
+
+## Rerun mode
+
+1. Read `IMPOSSIBLE.md`. If it does not exist, say so in one line.
+2. List the `OPEN` entries, or take the one named.
+3. From its cause and "Next time", sharpen the prompt, the check, or both. Show the rerun
+   prompt and wait for confirmation.
+4. After the run: on a pass, set `SOLVED` and add the date, the model and what unlocked it.
+   On a fail, add a dated note with the model and how the result differed from the last
+   attempt.
