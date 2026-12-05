@@ -1,7 +1,7 @@
 {
   "network": {
-    "access": "limited",
-    "allowed_hosts": ["docs.github.com", "github.blog"],
+    "access": "unrestricted",
+    "allowed_hosts": [],
     "allow_package_managers": true,
     "allow_mcp_servers": true
   },
