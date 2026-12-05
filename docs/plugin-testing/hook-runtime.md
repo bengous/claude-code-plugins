@@ -113,8 +113,8 @@ line says otherwise.
   `$.agent.spawn` and `$.mcp.call` do not count, and a `tool.call` or
   `tool.run` hook on a tool its own plugin registered has no such bound. A
   wait for a person past that belongs in a tool of the plugin's own. Each `$.http.fetch` is cut at 30 s
-  (`aborted: no complete answer within 30000ms`), which the types do not
-  declare.
+  (`aborted: no complete answer within 30000ms`): `HttpInit.timeoutMs`'s
+  default, which a plugin's own fetch may raise to ten minutes.
 
 - What must wait for a person (a browser decision) is handed to the session by
   `$.prompt.submit`, which runs once the session is idle. The prompt shows as
