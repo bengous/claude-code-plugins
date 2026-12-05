@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { parse } from "yaml";
 
 import {
+  APPROVAL,
+  type ApiBriefIssue,
   type ApiCheckRun,
   type ApiCheckRunPage,
   type ApiComment,
@@ -12,6 +14,7 @@ import {
   type Gh,
   markerOf,
   mention,
+  missedBrief,
   parseArgs,
 } from "./owner-mention.ts";
 
@@ -46,6 +49,8 @@ function run(
     status: conclusion === null ? "in_progress" : "completed",
     conclusion,
     app: { slug: "github-actions" },
+    // Each run its own workflow run, as a push or a ready starts one; a re-run passes the suite it re-runs.
+    check_suite: { id: nextId },
     ...fields,
   };
 }
@@ -77,6 +82,20 @@ describe("decide", () => {
     expect(decision.body).toStartWith("@bengous ");
     expect(decision.body).toContain("waits on your `human-approved` label alone");
     expect(decision.body).toContain(markerOf(HEAD));
+  });
+
+  test("a red review whose newest run is re-run green gets the mention", () => {
+    const red = run("review", "failure");
+
+    const runs = [
+      run("test", "success"),
+      run("review", "success"),
+      red,
+      run("review", "success", { check_suite: red.check_suite }),
+      run("owner-gate", "failure"),
+    ];
+
+    expect(decide(pull(7, ["tier:human"]), runs, [], "bengous").kind).toBe("mention");
   });
 
   test("a comment of github-actions[bot] with this head's marker: no second mention", () => {
@@ -125,6 +144,21 @@ describe("decide", () => {
     ["a newer red review behind an older green one", () => [...green(), run("review", "failure")]],
     ["a newer test run that started again", () => [...green(), run("test", null)]],
     [
+      "a green re-run of an older review run, while the newer run stays red (PR 663)",
+      () => {
+        const older = run("review", "cancelled");
+        const newer = run("review", "failure");
+
+        return [
+          run("test", "success"),
+          older,
+          newer,
+          run("review", "success", { check_suite: older.check_suite }),
+          run("owner-gate", "failure"),
+        ];
+      },
+    ],
+    [
       "a green review reported by another app alone",
       () => [
         run("test", "success"),
@@ -144,6 +178,17 @@ describe("decide", () => {
     ],
   ])("%s gets one mention that it waits on the owner's merge", (_, pr) => {
     const decision = decide(pr, allGreen(), [], "bengous");
+
+    expect(decision.kind).toBe("mention");
+
+    if (decision.kind !== "mention") return;
+
+    expect(decision.body).toContain("has no auto-merge armed, so it waits on your merge alone");
+  });
+
+  test("a tier:human pull request the owner approved on his brief waits on his merge, not on his label", () => {
+    const runs = [...allGreen(), run(APPROVAL, "success")];
+    const decision = decide(pull(7, ["tier:human"]), runs, [], "bengous");
 
     expect(decision.kind).toBe("mention");
 
@@ -203,6 +248,25 @@ describe("decide", () => {
     expect(decide(pr, runs(), [], "bengous").kind).toBe("skip");
   });
 
+  test("with the brief on, the label's wait is the brief's, and the merge's mention stays", () => {
+    expect(decide(pull(7, ["tier:human"]), green(), [], "bengous", "listed")).toEqual({
+      kind: "skip",
+      why: "waits on the label alone: the owner's brief lists it",
+    });
+    expect(decide(pull(7, ["tier:low"]), allGreen(), [], "bengous", "listed").kind).toBe("mention");
+  });
+
+  test("with the brief on but missed at its last hour, the label's mention comes back and names it", () => {
+    const missed = new Date("2026-12-04T08:00:00Z");
+    const decision = decide(pull(7, ["tier:human"]), green(), [], "bengous", { missed });
+
+    expect(decision.kind).toBe("mention");
+    expect(decision.kind === "mention" ? decision.body : "").toContain(
+      "no brief was posted since 2026-12-04T08:00:00.000Z",
+    );
+    expect(decision.kind === "mention" ? decision.body : "").toContain(markerOf(HEAD));
+  });
+
   test("the newest run of each check speaks, by id, whatever the order GitHub lists them in", () => {
     const older = run("review", "failure");
     const newer = run("review", "success");
@@ -213,9 +277,10 @@ describe("decide", () => {
   });
 });
 
-/** A page as GitHub's REST API returns it, for the listings read here. */
+/** A page as GitHub's REST API returns it, for the listings read here; the brief's lookup reads one page alone. */
 type Page =
   | readonly ApiPull[]
+  | ApiBriefIssue
   | (ApiCheckRunPage & { readonly total_count: number })
   | readonly ApiComment[];
 
@@ -280,11 +345,60 @@ describe("mention", () => {
     ]);
   });
 
+  test("with the brief on, it reads the newest brief and mentions only when that brief was missed", async () => {
+    const answers = (created: string) => ({
+      "repos/o/r/issues?state=all&labels=brief": [
+        { number: 3, state: "open", created_at: created, user: { login: "github-actions[bot]" } },
+      ],
+      "repos/o/r/pulls?state=open&base=dev": [[pull(7, ["tier:human"])]],
+      [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: green() }],
+    });
+
+    const brief = { hours: [9, 19], tz: "Europe/Paris" };
+    const now = new Date("2026-12-04T09:15:00Z");
+
+    const listed = fakeGh(answers("2026-12-04T08:07:00Z"));
+
+    expect(await mention(listed.gh, "o/r", "bengous", "dev", brief, now)).toEqual([
+      "#7: waits on the label alone: the owner's brief lists it",
+    ]);
+
+    const missed = fakeGh(answers("2026-12-03T18:07:00Z"));
+
+    expect(await mention(missed.gh, "o/r", "bengous", "dev", brief, now)).toEqual([
+      `#7: mentioned bengous on ${HEAD}`,
+    ]);
+  });
+
   test("no open pull request against the base: one call, no post", async () => {
     const { gh, calls } = fakeGh({});
 
     expect(await mention(gh, "o/r", "bengous", "dev")).toEqual([]);
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("missedBrief", () => {
+  const brief = { hours: [9, 19], tz: "Europe/Paris" };
+  // 09:00 in Paris on 4 Dec is 08:00 UTC.
+  const NINE = new Date("2026-12-04T08:00:00Z");
+
+  test("the owner's last hour that ended, when no brief came since it began", () => {
+    expect(missedBrief(new Date("2026-12-04T09:15:00Z"), brief, null)).toEqual(NINE);
+    expect(
+      missedBrief(new Date("2026-12-04T09:15:00Z"), brief, new Date("2026-12-03T18:07:00Z")),
+    ).toEqual(NINE);
+    // At 18:30 Paris the 19:00 brief is not due yet: the 09:00 one is the last that ended.
+    expect(missedBrief(new Date("2026-12-04T17:30:00Z"), brief, null)).toEqual(NINE);
+  });
+
+  test("none while a brief came at that hour, or while that hour still runs", () => {
+    expect(
+      missedBrief(new Date("2026-12-04T09:15:00Z"), brief, new Date("2026-12-04T08:07:00Z")),
+    ).toBeNull();
+    expect(
+      missedBrief(new Date("2026-12-04T08:40:00Z"), brief, new Date("2026-12-03T18:07:00Z")),
+    ).toBeNull();
   });
 });
 
@@ -294,7 +408,43 @@ describe("parseArgs", () => {
       repo: "o/r",
       owner: "bengous",
       base: "dev",
+      brief: null,
     });
+    const hours = ["--hours", "9,19", "--tz", "Europe/Paris"];
+
+    expect(
+      parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "on", ...hours]),
+    ).toMatchObject({ brief: { hours: [9, 19], tz: "Europe/Paris" } });
+    expect(
+      parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "off", ...hours]),
+    ).toMatchObject({ brief: null });
+    expect(
+      parseArgs(["--repo", "o/r", "--owner", "bengous", "--base", "dev", "--brief", "off"]),
+    ).toMatchObject({ brief: null });
+    // The brief on needs its hours, to tell when it was missed.
+    expect(
+      parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "on"]),
+    ).toBeNull();
+    expect(
+      parseArgs([
+        "--repo",
+        "o/r",
+        "--owner",
+        "b",
+        "--base",
+        "dev",
+        "--brief",
+        "on",
+        "--hours",
+        "25",
+        "--tz",
+        "Europe/Paris",
+      ]),
+    ).toBeNull();
+    expect(parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief"])).toBeNull();
+    expect(
+      parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "yes"]),
+    ).toBeNull();
     expect(parseArgs(["--repo", "o/r"])).toBeNull();
     expect(parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "extra"])).toBeNull();
   });
@@ -313,7 +463,11 @@ interface Workflow {
   readonly jobs: Readonly<
     Record<
       string,
-      { readonly permissions?: Readonly<Record<string, string>>; readonly steps?: readonly Step[] }
+      {
+        readonly env?: Readonly<Record<string, string>>;
+        readonly permissions?: Readonly<Record<string, string>>;
+        readonly steps?: readonly Step[];
+      }
     >
   >;
 }
@@ -354,7 +508,18 @@ describe("owner-mention.yml", () => {
       "sparse-checkout": "scripts/ci/owner-mention.ts",
     });
     expect(steps.at(-1)?.run).toBe(
-      'bun ./scripts/ci/owner-mention.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH"',
+      'bun ./scripts/ci/owner-mention.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --brief "$BRIEF" --hours "$HOURS" --tz "$ZONE"',
+    );
+    // The one setting: OWNER_BRIEF set to off brings the label's mention back.
+    expect(workflow.jobs["mention"]?.env?.["BRIEF"]).toBe(
+      "${{ vars.OWNER_BRIEF == 'off' && 'off' || 'on' }}",
+    );
+    // The brief's hours, read as owner-brief.yml reads them, tell when the brief was missed.
+    expect(workflow.jobs["mention"]?.env?.["HOURS"]).toBe(
+      "${{ vars.OWNER_BRIEF_HOURS || '9,19' }}",
+    );
+    expect(workflow.jobs["mention"]?.env?.["ZONE"]).toBe(
+      "${{ vars.OWNER_BRIEF_TZ || 'Europe/Paris' }}",
     );
   });
 });

@@ -4,8 +4,9 @@ name: Auto-merge
 # no push run of CI on dev. A draft cannot be armed, and an arm survives later pushes, so it runs when a pull request
 # becomes one that can be armed: opened, reopened or marked ready, its base changed to dev, as a stack's upper layer is,
 # or its needs-human label taken off. pull_request_target runs this file as dev holds it; no code of the pull request is
-# checked out. scripts/ci/arm-auto-merge.ts decides, from dev, and leaves a draft, Renovate's pull requests and a
-# needs-human one as they are. If the App fails, owner-mention.yml remains the net.
+# checked out. scripts/ci/arm-auto-merge.ts decides, from dev, and leaves a draft, Renovate's pull requests, a
+# needs-human one and one the factory stopped that the owner has not restarted with a comment of his as they are.
+# If the App fails, owner-mention.yml remains the net.
 on:
   pull_request_target:
     types: [opened, reopened, ready_for_review, edited, unlabeled]
@@ -17,13 +18,19 @@ jobs:
       (github.event.action == 'edited' && github.event.changes.base != null) ||
       (github.event.action == 'unlabeled' && github.event.label.name == 'needs-human')
     runs-on: ubuntu-latest
+    # The App's key, which only a run on dev reaches: a workflow a pull request adds runs on its merge ref.
+    environment:
+      name: factory
+      deployment: false
     permissions:
       contents: read
       pull-requests: read
+      issues: read
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       PR: ${{ github.event.pull_request.number }}
+      OWNER: bengous
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -35,4 +42,4 @@ jobs:
         env:
           APP_ID: ${{ secrets.AGENTS_APP_ID }}
           APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
-        run: bun ./scripts/ci/arm-auto-merge.ts --repo "$REPO" --pull "$PR"
+        run: bun ./scripts/ci/arm-auto-merge.ts --repo "$REPO" --pull "$PR" --owner "$OWNER"

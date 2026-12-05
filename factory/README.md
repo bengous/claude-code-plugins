@@ -2,6 +2,8 @@
 
 A native software factory for a GitHub repository: cloud Claude sessions take the owner's issues and ship pull requests that land with no human in the loop. It calls the owner only for a change a revert cannot undo, a sensitive path, or a bound it reached: three failed rounds, a third conflict, a force-push, or a trunk still red after two repairs.
 
+[ARCHITECTURE.md](ARCHITECTURE.md) maps how the factory is assembled, why each piece is there, and what this repository runs that the templates do not ship yet.
+
 ## The loop
 
 ```mermaid
@@ -21,7 +23,7 @@ sequenceDiagram
   alt low
     G->>G: auto-merge lands it once every check is green
   else human, or a sensitive path
-    O->>G: human-approved, for this commit only
+    O->>G: human-approved, or ok on his brief, for this commit only
     G->>G: auto-merge lands it
   end
 ```
@@ -30,7 +32,7 @@ sequenceDiagram
 2. The routine's cloud session, the Worker, reads its instructions, `.github/factory/worker.md` as it is on the default branch, then replaces `ready` with `in-progress`, implements the issue per `CLAUDE.md`, runs the repository's `verify` skill, and opens a pull request with auto-merge on. A hook keeps it from ending its turn on a working tree it has not verified.
 3. `review.yml` reviews each push and fails while it has a finding. A red `test` counts as a failed round only when the default branch was green as it ended: `review.yml` reads that from the default branch's own CI runs, the newest push whose run had ended by then, since a pull request's `test` runs on its merge with that branch; no comment, label or check of the Worker's changes it. At the third commit on which `review` or `test` failed, or at a force-push, which drops the commits the count reads, it labels the pull request and its issue `needs-human`, and the Worker stops until the owner comments what to do and removes the label.
 4. `owner-gate.yml` gives the head commit a tier. A floor decides first: a path of `CODEOWNERS` or of `humanPaths` in `tier.json`, a test file of its `tests` aside; a file such a path imports, which `tier.ts` follows through the default branch's tree; a path a reverted `tier:low` pull request touched, until the owner labels that pull request `floor-lifted`; the line cap of `tier.json`. `CLAUDE.md` and a skill's text pass it: the classifier holds a line that loosens a guard. Past it, Claude Haiku reads the diff alone and answers whether a revert undoes the change and a check catches a mistake in it. `tier:low` lands once `test`, `review` and `owner-gate` are green; `tier:human` waits for the owner's `human-approved` label, which any push removes. A pull request against another base than the default branch stays red on `owner-gate` and `review`; after its base is changed, a push runs them again.
-5. Auto-merge squashes the pull request, through the merge queue where the repository has one.
+5. Auto-merge squashes the pull request.
 
 Two cases have no event of their own on a pull request, and each has a workflow:
 
@@ -45,9 +47,13 @@ A Renovate update that turns `test` red gets a `renovate-red` issue from `renova
 
 A `tier:human` pull request whose `test` and `review` are green waits on the owner's `human-approved` alone, and no check that turns green tells him. `owner-mention.yml`, each time the `CI`, `Code Review` or `Owner gate` workflow ends, reads every ready pull request against `dev` at its head: one labelled `tier:human`, without `human-approved` or `needs-human`, whose latest `test` and `review` are green and whose `owner-gate` has ended on that head gets one comment from `github-actions[bot]` that mentions the owner, once per head commit, whoever opened it. A comment under his own login, as the Worker and his sessions write, would not notify him. `scripts/ci/owner-mention.ts`, from `dev`, reads GitHub's JSON and decides. This repository runs it, like `renovate-red.yml`.
 
+The owner's brief takes that mention's place: `owner-brief.yml` runs twice an hour, since GitHub may delay or drop a scheduled run, and, at the hours of the repository variable `OWNER_BRIEF_HOURS` (default `9,19`) in the time zone of `OWNER_BRIEF_TZ` (default `Europe/Paris`), opens one issue labelled `brief` from `github-actions[bot]` that mentions the owner once and closes the previous brief. It lists each ready pull request against `dev` that waits on his `human-approved` alone, as above, with its head commit, the reason the owner gate gave in its `Tier human` notice, and the diagrams of its body: the `**Before**` and `**After**` ones the `pr` skill writes, or else its first; each pull request merged into `dev` since the previous brief without his `human-approved`, a Renovate `major` he merged himself aside; and each open issue of his that no `ready` or `in-progress` label moves yet. Each item ends with `<!-- brief:pull|merged|issue <number> [<sha>] -->`, which `itemsOf` of `scripts/ci/owner-brief.ts` reads back. A brief with nothing to list is not posted. While the brief is on, `owner-mention.yml` passes `--brief on` with the brief's hours and mentions the owner only on a pull request that waits on his merge, unless no brief was posted since the start of his last hour that has ended: then the label's mention comes back, once per head, and says which brief is missing, so a pull request that waits on him never goes silent while the brief does not run. A `needs-human` label reaches him as before. `owner-brief.yml` can also be started by hand (`workflow_dispatch`), which decides as a scheduled run. The repository variable `OWNER_BRIEF` set to `off` turns the brief off and brings the per-PR mention back. This repository runs it first, like `owner-mention.yml`.
+
+The owner decides a whole brief with one comment on it. Its first word is one of `ok`, `oui` or `yes`, which the brief prints beside each item; each `#<number>` it names leaves that item waiting. `dispatch.yml`, on each comment on a brief, runs `scripts/ci/owner-decision.ts` from the default branch, which acts only on a comment the owner posted without an app, on a brief `github-actions[bot]` opened: the same words posted through the Claude GitHub App, as an agent writes with his account, do nothing. The brief's body can be edited, so an item counts only when GitHub, read at the comment's time, shows it as the brief would have listed it. A pull request listed at a head it still has, that waits on his `human-approved` alone and whose `test`, `review` and `owner-gate` had ended before the brief was posted, gets an `approved on the brief` check run on that head, from GitHub Actions, naming the comment, and the factory's App puts the label `brief-approved` on it, whose `labeled` event starts a new run of `owner-gate.yml` as the default branch holds it: a re-run of an earlier run would replay the workflow of the commit it started from. The gate reads the comment once more and passes, and auto-merge lands it once green. One whose gate does not start again is named in the brief's decision; one whose gate stays red is listed again in the next brief. The approval holds for that commit alone: a push leaves it on a commit that is no longer the head. An issue of his listed, opened before the brief, that waits on his `ready` alone is labelled `ready`, and `dispatch.yml` fires the routine on it. A pull request or an issue missing from the brief is never touched. The brief's body then ends with what the comment decided: approved, refused, or no longer waiting. The `human-approved` label keeps working beside it.
+
 The merge closes the issue through its pull request's `Closes #N`, which wakes no session: `unclaim.yml`, on the issue's close, removes `in-progress`.
 
-GitHub offers the merge queue in a public repository of an organization, and in a private one under GitHub Enterprise Cloud. Both workflows above are installed with or without it.
+GitHub offers the merge queue in a public repository of an organization, and in a private one under GitHub Enterprise Cloud. The factory runs without one: the factory's App cannot sign the owner gate of a merge group, whose branch the environment that holds its key refuses, and `check.ts` reports a merge queue as missing its removal.
 
 The factory's pull requests target the repository's default branch. A repository whose working trunk is not its default branch is not supported.
 
@@ -68,7 +74,7 @@ Each repository has its own environment on claude.ai, which keeps its own copy o
 
 | Label | On | Set by | Meaning |
 |-------|----|--------|---------|
-| `ready` | issue | the owner, without an app; `trunk-red.yml` and `renovate-red.yml` on their own issues; `trunk-red.yml` on an issue blocked by the trunk | Start a Worker on it |
+| `ready` | issue | the owner, without an app; `dispatch.yml` from his comment on his brief; `trunk-red.yml` and `renovate-red.yml` on their own issues; `trunk-red.yml` on an issue blocked by the trunk | Start a Worker on it |
 | `in-progress` | issue | the Worker; removed by `unclaim.yml` when the issue closes | Claimed |
 | `blocked` | issue | the Worker; removed by `trunk-red.yml` beside `blocked-by-trunk` | Something outside the issue stops it |
 | `blocked-by-trunk` | issue | the Worker; removed by `trunk-red.yml` | The block is the red default branch: the next green run restarts the issue |
@@ -77,13 +83,14 @@ Each repository has its own environment on claude.ai, which keeps its own copy o
 | `renovate-red` | issue | `renovate-red.yml` | The repair issue of a Renovate update that turned `test` red |
 | `tier:low`, `tier:human` | pull request | the owner gate | Shows the tier of the head commit; no check reads it |
 | `human-approved` | pull request | the owner, without an app | Approval of the head commit; removed by any push |
+| `brief-approved` | pull request | the factory's App, from the owner's comment on his brief | Starts the owner gate, which reads that comment; removed by any push |
 | `floor-lifted` | pull request | the owner, without an app | On a `tier:low` pull request a revert undid: what it touched passes the floor again |
 
 ## Skill
 
 | Skill | Invocation | What it does |
 |-------|------------|--------------|
-| `install` | `/factory:install [owner/name]` | Creates the routine and versions it where the owner keeps his routines, writes the declaration of its cloud environment and the factory's files into the current repository, records its `verify` recipe, writes its tier rules and validates its tier cases with the owner, and reports what the GitHub side still lacks. Asks the owner before every change outside the working tree. |
+| `install` | `/factory:install [owner/name]` | Creates the routine and versions it where the owner keeps his routines, writes the declaration of its cloud environment and the factory's files into the current repository, records its `verify` recipe, writes its tier rules and validates its tier cases with the owner, takes every GitHub step a script can (`github.ts apply`), guides the owner through each gesture only he can make, with its link and its reason (`github.ts guide`), and ends with `check.ts`, which says what is still missing. Asks the owner before every change outside the working tree. |
 
 ## Templates
 
@@ -107,11 +114,13 @@ templates/
 │   │   │   ├── environment.json   the cloud environment's network, variables and setup script
 │   │   │   ├── setup.sh           what the environment installs before Claude Code starts
 │   │   │   ├── tier.ts            the floor, the Renovate update rule, the call to the classifier, the replay of the cases
+│   │   │   ├── signed-check.ts    signs the owner gate's verdict as the factory's App: `owner-gate (signed)`
+│   │   │   ├── review-relaunch.ts runs again, as the factory's App, a review that failed before its verdict
 │   │   │   ├── tier.json          the line cap, the paths that always wait for the owner, the tests that do not
 │   │   │   ├── tier-prompt.md     the classifier's question
 │   │   │   ├── tier-cases.json    the cases, and the model and prompt they validated
 │   │   │   └── worker.md          the Worker's instructions, which the routine reads on the default branch
-│   │   └── workflows/             dispatch, review, owner-gate, conflict, trunk-red, unclaim
+│   │   └── workflows/             dispatch, review, review-relaunch, owner-gate, conflict, trunk-red, unclaim
 │   └── .claude/
 │       ├── commands/pr-review.md
 │       └── hooks/
@@ -121,6 +130,8 @@ templates/
 ├── routine/prompt.md              the routine's prompt: read worker.md on the default branch, follow it
 └── claude-md-sections.md          the CLAUDE.md sections the session and the review follow
 ```
+
+`owner-gate.yml` signs its verdict as the factory's App. GitHub Actions writes `owner-gate`, and so does any workflow a pull request adds, under the same name: its job, given `actions: write`, can delete the run of the real gate, whose check run goes with it, and leave a green one of its own (proven on a trial repository, `bengous-labs/factory-native-trial#115`). So the gate's job opens `owner-gate (signed)` as the App first, with `.github/factory/signed-check.ts`, and closes it with the job's status; the ruleset requires that check pinned to the App, which no workflow of a pull request can write. The App's key lives in the environment `factory`, whose deployment branch is the default branch alone: a `pull_request_target` run, on the default branch, reads it, and a pull request's own workflow, on `refs/pull/<n>/merge`, does not. The job names the environment with `deployment: false`, so no deployment lands on the pull request. The key is never a repository secret, which every workflow reads. A merge group runs on its own branch, which the environment refuses: the factory runs with no merge queue.
 
 `review.yml` runs on `pull_request_target`, as the default branch holds it: a pull request that changes `review.yml` is judged by the default branch's review, like any other, and stays one pull request. The default branch is checked out at the root and runs; the pull request's head is checked out in `pr-head/`, with no credential, as text the reviewer reads: nothing of it runs, its `CLAUDE.md` and rules load as no instruction, and its `.claude/` skills, commands and agents stay out of the checkout, read in the diff alone. claude-code-action gets the job's own token, since Anthropic's token exchange refuses the OIDC token of a `pull_request_target` run, so the reviewer's inline comments are `github-actions[bot]`'s. The job that holds the token runs for a pull request of the repository alone; one from a fork stays red, unreviewed. The cost: a broken `review.yml` on the default branch judges its own fix, so repairing it can need the owner to lift the ruleset for one merge, as for `owner-gate.yml`. From 2026-12-02 GitHub blocks `pull_request_target` in a public repository unless an Actions policy of the repository or its owner allows it (Settings → Actions → General); `review.yml`, `owner-gate.yml` and `conflict.yml` need it.
 
@@ -141,7 +152,8 @@ A template changes only after the same change has run in a trial repository. A p
 | `scripts/install.ts environment [--target] [--force]` | Writes the declaration of the repository's cloud environment, `.github/factory/environment.json` and `.github/factory/setup.sh`, into a working tree: the environment exists before the routine that runs in it. |
 | `scripts/install.ts repo --owner --repo --routine --branch --ci [--target] [--force]` | Renders `templates/repo/` into a working tree, but for the declaration `environment` writes, and merges the factory's hooks into its `.claude/settings.json`, keeping what the file holds. Refuses to overwrite a file that differs unless `--force`; prints `wrote`, `identical`, `overwrote` or `refused` per file, `merged`, `identical` or `refused` for the settings. No GitHub call, no commit. |
 | `scripts/install.ts prompt --repo --branch --dir [--force]` | Renders the routine's `prompt.md` into a directory: the fixed prompt that has the Worker read `.github/factory/worker.md` on the branch and follow it. |
-| `scripts/check.ts --repo <owner/name>` | Reads, through `gh`, the labels, the files on the default branch and what the gate, the review, `CODEOWNERS`, the verify skill, `CLAUDE.md` and the environment's declaration say, the hooks of its `.claude/settings.json`, the CI workflow `trunk-red.yml` names (a job that reports the check `test` on pull requests and on pushes to the default branch, with no paths filter), the ruleset (required checks, resolved threads, merge queue, no bypass actor), the auto-merge and squash merge settings, whether GitHub Actions runs the workflows' actions, and the secret names; one line per item, `ok` or `missing` with its fix, an item the token cannot read marked `not visible`. Exit 1 while one is missing. On a private repository it prints what a workflow's token may do by default. Never reads a secret's value. |
+| `scripts/github.ts plan\|apply\|guide --repo <owner/name> [--app-id <id>]` | `plan` reads, through `gh`, what the factory sets on GitHub by itself and prints each step it would take; `apply` takes them: the labels, auto-merge and squash merge, one ruleset on the default branch (the checks `test`, `review`, `owner-gate`, resolved threads, squash, no bypass actor), created or completed in place with every rule it holds kept, and the protected environment `factory` whose deployment branch is the default one alone. With `--app-id`, once that environment holds `AGENTS_APP_ID` and `AGENTS_APP_KEY`, it adds to the ruleset the check `owner-gate (signed)` from that App alone. A step in place prints `identical`: a second run writes nothing. `guide` prints each gesture only the owner can make, with a link that opens the page, the value to type, why it matters and what it unlocks: the Claude GitHub App, the factory's App through GitHub's registration form filled by URL parameters, its id and key into the environment `factory`, `CLAUDE_CODE_OAUTH_TOKEN`, the cloud environment, the routine's trigger and `ROUTINE_FIRE_TOKEN`, and on a public repository the Actions policy for `pull_request_target`. No secret's value passes through it. |
+| `scripts/check.ts --repo <owner/name>` | Reads, through `gh`, the labels, the files on the default branch and what the gate, the review, `CODEOWNERS`, the verify skill, `CLAUDE.md` and the environment's declaration say, the hooks of its `.claude/settings.json`, the CI workflow `trunk-red.yml` names (a job that reports the check `test` on pull requests and on pushes to the default branch, with no paths filter), the ruleset (required checks, `owner-gate (signed)` from the factory's App, resolved threads, merge queue, no bypass actor), the environment `factory` and its deployment branches, the auto-merge and squash merge settings, whether GitHub Actions runs the workflows' actions, and the secret names, the repository's and the environment's: `AGENTS_APP_KEY` as a repository secret is reported, since any workflow a pull request adds reads one; one line per item, `ok` or `missing` with its fix, an item the token cannot read marked `not visible`, and a last line that counts the items by kind: automatic (`github.ts apply`), guided (`github.ts guide`) and owner's (what the install writes and he lands). Exit 1 while one is missing. On a private repository it prints what a workflow's token may do by default. Never reads a secret's value. |
 
 In the target repository:
 
@@ -149,6 +161,7 @@ In the target repository:
 |--------|--------------|
 | `.github/factory/tier.ts gate --repo --pr --head [--owner] [--ask] [--renovate]` | The tier of a pull request's head commit, run by `owner-gate.yml` from the base branch. Reads the change through GitHub's API, never from a checkout, and the base branch's tree through git, for the files a sensitive file imports. Any failure answers `human`. `--owner` names the login whose `floor-lifted` label lifts a reverted `tier:low` pull request off the floor: without it, none does. `--renovate`, which the workflow passes for a dependency update it vouches for, makes a change past the floor `low` with no classifier. |
 | `.github/factory/tier.ts replay --repo [--record]` | Judges each case of `tier-cases.json` three times and reports agreement and every false `low`. `--record` writes the model and the prompt a clean run validated. |
+| `.github/factory/review-relaunch.ts --repo <owner/name> --base <branch>` | Run by `review-relaunch.yml` from the default branch once a review run ends green or `review.yml` changes there. Each ready pull request against `--base` whose newest `review` is red without the `::error::` line of a verdict (a finding, the third round, a stop, `needs-human`) or of a hold failed before its verdict: the factory's App turns it into a draft and marks it ready again, which starts a run of `review.yml` as the default branch holds it. Such a failure counts no round. |
 
 Each subject of `install.ts` takes exactly the parameter flags its templates name and refuses any other, and an empty path.
 
@@ -156,7 +169,8 @@ Each subject of `install.ts` takes exactly the parameter flags its templates nam
 
 - `bun`
 - `gh`, signed in as the owner
-- The Claude GitHub App on the repository, a claude.ai routine with an API trigger, and the secrets `CLAUDE_CODE_OAUTH_TOKEN` and `ROUTINE_FIRE_TOKEN`, and the factory's GitHub App with its secrets `AGENTS_APP_ID` and `AGENTS_APP_KEY`
+- The Claude GitHub App on the repository, a claude.ai routine with an API trigger, and the secrets `CLAUDE_CODE_OAUTH_TOKEN` and `ROUTINE_FIRE_TOKEN`, and the factory's GitHub App, with *Checks* and *Pull requests* on *Read and write*, the second to turn a pull request into a draft and back, and its secrets `AGENTS_APP_ID` and `AGENTS_APP_KEY` in the environment `factory`, whose deployment branch is the default branch alone: `github.ts guide` gives each gesture
+- No merge queue: the App's key is out of reach of a merge group's branch, so `owner-gate (signed)` never reports there
 - A CI workflow with a job that reports the check `test` (its id `test` with no `name:`, or its `name:` `test`; no matrix), with no `paths` filter, that runs on `pull_request`, on `push` to the default branch, and on `merge_group` where the repository has a merge queue
 - On a public repository, a GitHub Actions policy that allows the `pull_request_target` event, which `owner-gate.yml` and `conflict.yml` run on: GitHub blocks it there by default since 2026-12-02. The install skill gives the steps; a private repository needs none
 - A place where the owner versions his routines, if he does. The install skill gives one convention as an example to adapt: each routine in `~/dotfiles/cloud/routines/<name>/` (`routine.json`, `prompt.md`), and `bun run routines:check` in `~/dotfiles` exits 0

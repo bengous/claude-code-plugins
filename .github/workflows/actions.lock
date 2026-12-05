@@ -13,7 +13,12 @@ workflows:
         - 'jdx/mise-action@v5.4.0'
     '.github/workflows/conflict.yml':
         - 'actions/checkout@v7.0.1'
-    '.github/workflows/dispatch.yml': []
+    '.github/workflows/dispatch.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'oven-sh/setup-bun@v2.2.0'
+    '.github/workflows/owner-brief.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'oven-sh/setup-bun@v2.2.0'
     '.github/workflows/owner-gate.yml':
         - 'actions/checkout@v7.0.1'
         - 'oven-sh/setup-bun@v2.2.0'
@@ -21,6 +26,9 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'oven-sh/setup-bun@v2.2.0'
     '.github/workflows/renovate-red.yml': []
+    '.github/workflows/review-relaunch.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'oven-sh/setup-bun@v2.2.0'
     '.github/workflows/review.yml':
         - 'actions/checkout@v7.0.1'
         - 'anthropics/claude-code-action@v1.0.290'

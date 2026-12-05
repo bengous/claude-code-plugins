@@ -3,15 +3,20 @@
 /**
  * The release's pull request on GitHub, read and driven through `gh`: found by its branch, opened,
  * waited on until GitHub calls it mergeable, and squash-merged on the one head commit the release
- * pushed. A re-run check shows beside its earlier runs, so each check is judged by its latest run,
- * ordered by `startedAt`; `owner-gate` is never a reason to stop, since it stays red until the
- * owner adds his label.
+ * pushed. A re-run check shows beside its earlier runs, so each check is judged as GitHub's merge
+ * gate judges it: by its newest workflow run, whatever a re-run of an older one says, then by
+ * `startedAt`; `owner-gate` and the App's `owner-gate (signed)` are never a reason to stop, since
+ * both stay red until the owner adds his label.
  */
 
 import { isRecord, stringField } from "../../agent-hooks/core/util/json.ts";
+import { signedName } from "../ci/signed-check.ts";
 import { type Clock, type Gh, SYSTEM_CLOCK, type WaitLimits } from "./ci-wait.ts";
 
 const OWNER_GATE = "owner-gate";
+
+/** The checks red until the owner's label: the gate, and its verdict the factory's App signs. */
+const HELD_FOR_OWNER: ReadonlySet<string> = new Set([OWNER_GATE, signedName(OWNER_GATE)]);
 
 const PULL_URL = /\/pull\/(\d+)$/u;
 
@@ -215,11 +220,27 @@ export async function viewOf(gh: Gh, pr: PullRequest): Promise<PullView> {
   };
 }
 
+const WORKFLOW_RUN = /\/actions\/runs\/(\d+)\//u;
+
+/** The workflow run of GitHub Actions a check's URL names, `null` for another check. */
+function workflowRunOf(check: PullCheck): number | null {
+  const id = WORKFLOW_RUN.exec(check.url)?.[1];
+
+  return id === undefined ? null : Number(id);
+}
+
 /**
- * Whether `a` started after `b`. A run not started yet is the newest, a re-run just queued; between
- * two of them, or two runs started at the same instant, the one listed later.
+ * Whether `a` is newer than `b`. Of two workflow runs of GitHub Actions, the newer run, as GitHub's
+ * merge gate holds it: a re-run of an older run that ends green does not hide a newer red one. Else
+ * the one started after: a run not started yet is the newest, a re-run just queued; between two of
+ * them, or two runs started at the same instant, the one listed later.
  */
 function startedAfter(a: PullCheck, b: PullCheck): boolean {
+  const runA = workflowRunOf(a);
+  const runB = workflowRunOf(b);
+
+  if (runA !== null && runB !== null && runA !== runB) return runA > runB;
+
   if (a.startedAt === null) return true;
 
   if (b.startedAt === null) return false;
@@ -227,7 +248,7 @@ function startedAfter(a: PullCheck, b: PullCheck): boolean {
   return a.startedAt >= b.startedAt;
 }
 
-/** The checks whose latest run is red, `owner-gate` aside, each named once. */
+/** The checks whose latest run is red, those held for the owner aside, each named once. */
 function redChecks(checks: readonly PullCheck[]): readonly PullCheck[] {
   const latest = new Map<string, PullCheck>();
 
@@ -238,7 +259,7 @@ function redChecks(checks: readonly PullCheck[]): readonly PullCheck[] {
   }
 
   return [...latest.values()].filter(
-    ({ name, verdict }) => name !== OWNER_GATE && verdict === "red",
+    ({ name, verdict }) => !HELD_FOR_OWNER.has(name) && verdict === "red",
   );
 }
 

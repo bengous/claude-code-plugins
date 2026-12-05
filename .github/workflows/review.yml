@@ -19,7 +19,7 @@ jobs:
   # stopped it and the owner has not restarted it: he restarts it with a comment of his own since the stop, after
   # which a ready runs a round with a fresh count.
   turn:
-    if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false && github.event.pull_request.base.ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'needs-human')
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == 'dev'
     runs-on: ubuntu-latest
     # GitHub refuses this token a flip between draft and ready without contents: write. The job runs only the
     # script below: no checkout, no code of the pull request, no model.
@@ -28,6 +28,7 @@ jobs:
       pull-requests: write
       issues: write
     outputs:
+      draft: ${{ steps.turn.outputs.draft }}
       go: ${{ steps.turn.outputs.go }}
       why: ${{ steps.turn.outputs.why }}
       restarted: ${{ steps.turn.outputs.restarted }}
@@ -42,6 +43,27 @@ jobs:
         id: turn
         run: |
           set -euo pipefail
+          # The event can reach this run minutes late, when GitHub delays its webhooks, and describe the pull
+          # request as it was when it was sent: a draft since marked ready, labels since changed. Its run then
+          # cancels the round the ready started. So the draft state and the stop label are read as they are now.
+          live=$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.draft) \(any(.labels[]; .name == "needs-human"))"')
+          read -r draft held <<<"$live"
+          echo "draft=$draft" >> "$GITHUB_OUTPUT"
+          # The label off, a stop holds until the owner's comment since it, as the verdict job's hold reads it.
+          if [ "$held" = false ] && [ "$draft" = false ]; then
+            labeled=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" \
+              --jq '.[] | select(.event == "labeled" and .label.name == "needs-human") | .created_at' | tail -n1)
+            if [ -n "$labeled" ]; then
+              said=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+                --jq ".[] | select(.user.login == \"$OWNER\" and .performed_via_github_app == null and .created_at > \"$labeled\") | .created_at" | tail -n1)
+              if [ -z "$said" ]; then held=true; fi
+            fi
+          fi
+          # A draft is held by the verdict job, and a pull request the factory stopped too: no round, no flip.
+          if [ "$draft" = true ] || [ "$held" = true ]; then
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # A stop is the recap of the round that stopped the pull request, a review of this workflow that carries
           # the marker. GitHub records no app behind a ready: the worker's, made under the owner's login through
           # the Claude app, reads as his. It records one behind a comment, so the owner restarts a stopped pull
@@ -249,7 +271,7 @@ jobs:
           echo "::error::A pull request from a fork is not reviewed: the review runs on pull requests from this repository only."
           exit 1
       - name: Hold a draft, which no round reads
-        if: github.event.pull_request.draft == true
+        if: needs.turn.outputs.draft == 'true'
         run: |
           echo "::error::A draft is not reviewed. Mark it ready: the review then reads it."
           exit 1
@@ -263,11 +285,20 @@ jobs:
             echo "::error::This pull request's base is not dev: the factory judges pull requests against dev only."
             exit 1
           fi
+      # A stopped pull request goes on once the label is off and the owner has commented on it, with no app
+      # behind his comment, since the factory last put the label on. The label's removal alone restarts nothing.
       - name: Hold a pull request the factory stopped
         run: |
           set -euo pipefail
           labels=$(gh api "repos/$REPO/issues/$PR/labels" --paginate --jq '.[].name')
-          if grep -qx needs-human <<<"$labels"; then
+          stopped=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" \
+            --jq '.[] | select(.event == "labeled" and .label.name == "needs-human") | .created_at' | tail -n1)
+          said=""
+          if [ -n "$stopped" ]; then
+            said=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+              --jq ".[] | select(.user.login == \"$OWNER\" and .performed_via_github_app == null and .created_at > \"$stopped\") | .created_at" | tail -n1)
+          fi
+          if grep -qx needs-human <<<"$labels" || { [ -n "$stopped" ] && [ -z "$said" ]; }; then
             echo "::error::needs-human: the factory stopped this pull request. $OWNER comments what to do and removes the label."
             exit 1
           fi
@@ -361,16 +392,26 @@ jobs:
             # back, and against another base, this job fails with `review (read)` skipped: no round judged that
             # head. A workflow run is one check suite, which keeps every attempt of a job: the last attempt
             # speaks, so a red job re-run green is no round.
-            red=$(gh api --paginate --slurp "repos/$REPO/commits/$sha/check-runs?filter=all&per_page=100" \
-              | jq --arg since "$since" 'def own: .completed_at as $at | ([env.TRUNK // "[]" | fromjson | .[] | select(.ended <= $at)] | max_by(.created_at)) as $dev
+            pages=$(gh api --paginate --slurp "repos/$REPO/commits/$sha/check-runs?filter=all&per_page=100")
+            # A red review counts when its verdict job wrote a verdict, the ::error:: line of a finding, of the third
+            # round, of a stop or of needs-human. A review that failed before it, on a token refused, the model's API
+            # down or a step broken on the trunk, judged nothing: review-relaunch.yml runs it again, and no round counts.
+            verdicts='[]'
+            for id in $(jq -r '[.[].check_runs[] | select(.name == "review" and .conclusion == "failure") | .id] | unique | .[]' <<<"$pages"); do
+              said=$(gh api --paginate "repos/$REPO/check-runs/$id/annotations?per_page=100" --jq '.[].message')
+              if grep -qE '^(The review found|Third failed round|Stopped:|needs-human:)' <<<"$said"; then
+                verdicts=$(jq -c --argjson id "$id" '. + [$id]' <<<"$verdicts")
+              fi
+            done
+            red=$(jq --arg since "$since" --argjson verdicts "$verdicts" 'def own: .completed_at as $at | ([env.TRUNK // "[]" | fromjson | .[] | select(.ended <= $at)] | max_by(.created_at)) as $dev
                   | $dev == null or ($dev.conclusion != "failure" and $dev.conclusion != "timed_out");
                 [.[].check_runs[] | select(.completed_at != null)] as $runs
                 | def ended($name):
                     [$runs[] | select(.name == $name)] | group_by(.check_suite.id) | map(max_by(.completed_at));
                   [ended("review (read)")[] | select(.conclusion == "success") | .check_suite.id] as $read
-                | [(ended("test")[] | select(own)), (ended("review")[] | select(.check_suite.id as $suite | any($read[]; . == $suite)))]
+                | [(ended("test")[] | select(own)), (ended("review")[] | select(.check_suite.id as $suite | any($read[]; . == $suite)) | select(.id as $id | any($verdicts[]; . == $id)))]
                 | map(select(.conclusion == "failure" and .completed_at > $since))
-                | length')
+                | length' <<<"$pages")
             if [ "$red" -gt 0 ]; then rounds=$((rounds + 1)); fi
           done <<<"$commits"
           # The round's number: the failed rounds before it, plus this one.

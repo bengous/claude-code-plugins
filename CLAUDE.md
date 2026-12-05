@@ -28,6 +28,8 @@ On the owner's machine, the `pr` skill of `github-flow` writes it; in a cloud se
 
 A pull request that adds a hook, a script or a plugin carries a line `Native checked:` naming the Claude Code doc page or the Claude Code version you read to verify that Claude Code does not already ship it; the review sends it back without one.
 
+A pull request that changes how this repository's factory is assembled, its workflows, `.github/factory/`, the review, the hooks of its loop or the sections of this file from *The factory* to *Waiting*, carries the lesson into the install in the same change, in `factory/ARCHITECTURE.md`, `factory/templates/` or the install's scripts; or a line `Stays here:` in its body, giving the reason the piece belongs to this repository alone. The review sends it back without one.
+
 ## Review comments
 
 Each finding of the review starts with `**Important**` or `**Nit**`.
@@ -70,3 +72,5 @@ A red `owner-gate` is the owner's to clear: push nothing for it, and never add `
 ## Waiting
 
 A check that turns green wakes no one. So a session the owner talks to, on his machine or in a conversation, keeps each pull request it opened in sight while it waits on its checks or its review: it subscribes to its activity, or looks every five minutes, until it merges or waits on the owner alone. Then it tells him at once, in that conversation: that it merged, or the one thing he has to do, such as adding `human-approved` or answering a `needs-human`. He never has to come back and ask. The session a `ready` issue started sends him nothing: its routine prompt says so.
+
+A pull request that does not merge though its checks look green, or though the owner's label is on: read GitHub's own verdict first, before any other cause. `gh api repos/<owner>/<repo>/pulls/<n>` gives its `mergeable_state`, and `gh api repos/<owner>/<repo>/rules/branches/dev` each rule it must meet: the required checks, the code owner's review, every thread resolved. GitHub judges a required check by its newest workflow run, and a re-run of an older run changes nothing: `gh api "repos/<owner>/<repo>/commits/<head>/check-runs?check_name=<check>&filter=all" --jq '.check_runs | max_by([.check_suite.id, .id]) | .conclusion'` reads the one it holds. Re-run that run, never an older one.

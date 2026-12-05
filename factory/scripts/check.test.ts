@@ -9,17 +9,19 @@ import {
   evaluate,
   type Facts,
   format,
-  LABELS,
   parseRepositoryLines,
-  parseRuleLines,
   parseWorkflow,
   repoArgument,
   requiredFiles,
+  SECRETS,
+  tally,
   tierStalenessOf,
   VERIFY_HOOK,
   VERIFY_SKILL,
 } from "./check.ts";
 import { ENVIRONMENT, SETUP_SCRIPT } from "./environment.ts";
+import { type GhAnswer, LABELS, parseRuleLines } from "./gh.ts";
+import { APP_SECRETS, type AppEnvironment, appEnvironmentOf } from "./github.ts";
 import { CLAUDE_MD_SECTIONS, readTemplates, REPO_PREFIX } from "./templates.ts";
 
 const CI_WORKFLOW = `name: CI
@@ -79,25 +81,25 @@ const COMPLETE: Facts = {
       "check test",
       "check review",
       "check owner-gate",
-      "ruleset 7",
-      "applies 7",
-      "queue",
+      "check owner-gate (signed)",
+      "pinned 5595908 owner-gate (signed)",
       "ruleset 7",
       "applies 7",
     ].join("\n"),
   ),
   bypass: { kind: "read", rulesets: [] },
   actions: { kind: "read", enabled: true, allowed: "all" },
-  secrets: {
-    kind: "listed",
-    names: new Set([
-      "CLAUDE_CODE_OAUTH_TOKEN",
-      "ROUTINE_FIRE_TOKEN",
-      "AGENTS_APP_ID",
-      "AGENTS_APP_KEY",
-    ]),
+  secrets: { kind: "listed", names: new Set(["CLAUDE_CODE_OAUTH_TOKEN", "ROUTINE_FIRE_TOKEN"]) },
+  environment: {
+    kind: "read",
+    policies: ["branch main"],
+    secrets: { kind: "listed", names: new Set(["AGENTS_APP_ID", "AGENTS_APP_KEY"]) },
   },
 };
+
+const QUEUE = parseRuleLines(
+  "ruleset 7\nthreads\ncheck test\ncheck review\ncheck owner-gate\npinned 5595908 owner-gate (signed)\nqueue\n",
+);
 
 const withFile = (path: string, text: string): Facts => ({
   ...COMPLETE,
@@ -130,7 +132,7 @@ describe("evaluate", () => {
       "label floor-lifted",
     ]);
     expect(format(evaluate({ ...COMPLETE, labels: new Set() }))).toContain(
-      "missing  label human-approved: gh label create human-approved --repo o/r --description 'The owner approves this pull request'\\''s head commit'",
+      "missing  label human-approved: github.ts apply --repo o/r",
     );
   });
 
@@ -198,17 +200,21 @@ describe("evaluate", () => {
   });
 
   test("a repository without a merge queue is all ok, and its line says what stands in for it", () => {
-    const rules = parseRuleLines(
-      "ruleset 7\nthreads\ncheck test\ncheck review\ncheck owner-gate\n",
-    );
-
-    const items = evaluate({ ...COMPLETE, rules });
-
-    expect(items.filter((item) => !item.ok)).toEqual([]);
-    expect(format(items)).toContain(
+    expect(format(evaluate(COMPLETE))).toContain(
       "ok       main has no merge queue: a pull request merges once its checks pass; conflict.yml marks one that conflicts, and trunk-red.yml has a red main repaired",
     );
-    expect(format(evaluate(COMPLETE))).toContain("ok       main has a merge queue\n");
+  });
+
+  test("a merge queue is missing its removal: the App cannot sign the owner-gate of a merge group", () => {
+    const items = evaluate({ ...COMPLETE, rules: QUEUE });
+
+    expect(missing({ ...COMPLETE, rules: QUEUE })).toEqual([
+      "main has no merge queue, on which owner-gate (signed) never reports",
+    ]);
+    expect(format(items)).toContain(
+      "remove the merge_queue rule from the ruleset at https://github.com/o/r/settings/rules",
+    );
+    expect(format(items)).toContain("ok       main has a merge queue\n");
   });
 
   test("a bare ruleset, no auto-merge and no secret are each missing with their fix", () => {
@@ -222,21 +228,20 @@ describe("evaluate", () => {
     const text = format(evaluate(bare));
 
     for (const line of [
-      "missing  main requires the check test: gh api -X POST repos/o/r/rulesets --input ruleset.json",
-      "missing  main requires the check review: gh api -X POST repos/o/r/rulesets --input ruleset.json",
-      "missing  main requires the check owner-gate: gh api -X POST repos/o/r/rulesets --input ruleset.json",
-      "missing  main requires resolved review threads: gh api -X POST repos/o/r/rulesets --input ruleset.json",
-      "missing  auto-merge allowed: gh repo edit o/r --enable-auto-merge",
-      "missing  secret CLAUDE_CODE_OAUTH_TOKEN: gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo o/r",
-      "missing  secret ROUTINE_FIRE_TOKEN: gh secret set ROUTINE_FIRE_TOKEN --repo o/r",
-      "missing  secret AGENTS_APP_ID: gh secret set AGENTS_APP_ID --repo o/r",
-      "missing  secret AGENTS_APP_KEY: gh secret set AGENTS_APP_KEY --repo o/r",
+      "missing  main requires the check test: github.ts apply --repo o/r",
+      "missing  main requires the check review: github.ts apply --repo o/r",
+      "missing  main requires the check owner-gate: github.ts apply --repo o/r",
+      "missing  main requires resolved review threads: github.ts apply --repo o/r",
+      "missing  auto-merge allowed: github.ts apply --repo o/r",
+      'missing  secret CLAUDE_CODE_OAUTH_TOKEN: the owner\'s gesture "the secret CLAUDE_CODE_OAUTH_TOKEN", which github.ts guide --repo o/r gives with its link',
+      "missing  secret ROUTINE_FIRE_TOKEN: the owner's gesture \"the routine's API trigger and ROUTINE_FIRE_TOKEN\", which github.ts guide --repo o/r gives with its link",
+      "missing  main requires the check owner-gate (signed) from the factory's App: github.ts apply --repo o/r --app-id <the App ID of the factory's App>, once the App's id and key are in the environment factory",
     ]) {
       expect(text).toContain(line);
     }
   });
 
-  test("an existing repository ruleset is updated in place", () => {
+  test("each missing rule of an existing ruleset is the automatic step's", () => {
     const items = evaluate({ ...COMPLETE, rules: parseRuleLines("ruleset 9\n") }).filter(
       (item) => !item.ok,
     );
@@ -246,9 +251,13 @@ describe("evaluate", () => {
       "main requires the check review",
       "main requires the check owner-gate",
       "main requires resolved review threads",
+      "main requires the check owner-gate (signed) from the factory's App",
     ]);
-    expect(new Set(items.map(({ fix }) => fix))).toEqual(
-      new Set(["gh api -X PUT repos/o/r/rulesets/9 --input ruleset.json"]),
+    expect(new Set(items.map(({ fix, kind }) => `${kind}: ${fix}`))).toEqual(
+      new Set([
+        "automatic: github.ts apply --repo o/r",
+        "automatic: github.ts apply --repo o/r --app-id <the App ID of the factory's App>, once the App's id and key are in the environment factory: a check any workflow writes, under the name owner-gate, a pull request's workflow can forge",
+      ]),
     );
   });
 
@@ -390,18 +399,18 @@ describe("what the required files say", () => {
 describe("the repository's settings", () => {
   test("squash merge disallowed, or not visible, is missing", () => {
     expect(format(evaluate({ ...COMPLETE, allowSquashMerge: false }))).toContain(
-      "missing  squash merge allowed: gh repo edit o/r --enable-squash-merge",
+      "missing  squash merge allowed: github.ts apply --repo o/r",
     );
     expect(missing({ ...COMPLETE, allowSquashMerge: null })).toEqual([
       "squash merge allowed (not visible to this token)",
     ]);
   });
 
-  test("a ruleset with a bypass actor is missing, and names each ruleset to update", () => {
+  test("a ruleset with a bypass actor is missing, and the automatic step empties it", () => {
     expect(
       format(evaluate({ ...COMPLETE, bypass: { kind: "read", rulesets: ["7", "9"] } })),
     ).toContain(
-      'missing  main\'s rulesets have no bypass actor: write "bypass_actors": [] in ruleset.json, then gh api -X PUT repos/o/r/rulesets/7 --input ruleset.json and gh api -X PUT repos/o/r/rulesets/9 --input ruleset.json',
+      "missing  main's rulesets have no bypass actor: github.ts apply --repo o/r, which empties those of the ruleset that targets main alone; another ruleset's, at https://github.com/o/r/settings/rules or in its organization's settings",
     );
   });
 
@@ -505,7 +514,6 @@ describe("the CI workflow", () => {
       'the CI workflow "CI" has a job that reports the check test',
       'the CI workflow "CI" runs on pull_request',
       'the CI workflow "CI" runs on push to main',
-      'the CI workflow "CI" runs on merge_group',
     ]);
   });
 
@@ -549,14 +557,10 @@ describe("the CI workflow", () => {
 
   test("merge_group is asked for only where the default branch has a merge queue", () => {
     const facts = withWorkflow("on: [push, pull_request]\njobs:\n  test: {}\n");
-
-    expect(missing(facts)).toEqual(['the CI workflow "CI" runs on merge_group']);
-    expect(
-      missing({
-        ...facts,
-        rules: parseRuleLines("threads\ncheck test\ncheck review\ncheck owner-gate\n"),
-      }),
-    ).toEqual([]);
+    expect(missing({ ...facts, rules: QUEUE })).toContain(
+      'the CI workflow "CI" runs on merge_group',
+    );
+    expect(missing(facts)).toEqual([]);
   });
 
   test("a trunk-red.yml that names no workflow, or one that does not exist, is reported", () => {
@@ -601,16 +605,23 @@ describe("tierStalenessOf", () => {
 });
 
 describe("parseRuleLines", () => {
-  test("keeps the first repository ruleset and every check", () => {
+  test("keeps every repository ruleset and every check", () => {
     expect(
       parseRuleLines("ruleset 3\napplies 3\ncheck a b\napplies 3\nruleset 4\nqueue\napplies 5\n"),
     ).toEqual({
       checks: new Set(["a b"]),
+      pinned: new Map(),
       threadsResolved: false,
       mergeQueue: true,
-      rulesetId: "3",
+      repositoryRulesetIds: new Set(["3", "4"]),
       rulesetIds: new Set(["3", "5"]),
     });
+  });
+
+  test("reads the App a check is pinned to, under a name with spaces", () => {
+    expect(parseRuleLines("pinned 5595908 owner-gate (signed)\n").pinned).toEqual(
+      new Map([["owner-gate (signed)", "5595908"]]),
+    );
   });
 
   test("refuses a line it does not know", () => {
@@ -650,9 +661,159 @@ describe("secrets the token cannot list", () => {
     ).toEqual([
       "secret CLAUDE_CODE_OAUTH_TOKEN (not visible: HTTP 403: Resource not accessible)",
       "secret ROUTINE_FIRE_TOKEN (not visible: HTTP 403: Resource not accessible)",
-      "secret AGENTS_APP_ID (not visible: HTTP 403: Resource not accessible)",
-      "secret AGENTS_APP_KEY (not visible: HTTP 403: Resource not accessible)",
+      "AGENTS_APP_KEY is no repository secret (not visible: HTTP 403: Resource not accessible)",
     ]);
+  });
+
+  test("the App's secrets are read in the environment factory, not the repository", () => {
+    expect(
+      missing({
+        ...COMPLETE,
+        secrets: {
+          kind: "listed",
+          names: new Set(["CLAUDE_CODE_OAUTH_TOKEN", "ROUTINE_FIRE_TOKEN", "AGENTS_APP_ID"]),
+        },
+        environment: {
+          kind: "read",
+          policies: ["branch main"],
+          secrets: { kind: "hidden", reason: "HTTP 403: Resource not accessible" },
+        },
+      }),
+    ).toEqual([
+      "secret AGENTS_APP_ID in the environment factory (not visible: HTTP 403: Resource not accessible)",
+      "secret AGENTS_APP_KEY in the environment factory (not visible: HTTP 403: Resource not accessible)",
+    ]);
+  });
+});
+
+describe("the environment factory", () => {
+  test("absent, it is the automatic step's, and its secrets the owner's guided gesture", () => {
+    const items = evaluate({ ...COMPLETE, environment: { kind: "absent" } }).filter(
+      (item) => !item.ok,
+    );
+
+    expect(items.map(({ name, kind, fix }) => `${kind}: ${name}: ${fix}`)).toEqual([
+      "automatic: environment factory, which holds the App's key and deploys from main alone: github.ts apply --repo o/r",
+      "guided: secret AGENTS_APP_ID in the environment factory: the owner's gesture \"the App's id and key in the environment factory\", which github.ts guide --repo o/r gives with its link",
+      "guided: secret AGENTS_APP_KEY in the environment factory: the owner's gesture \"the App's id and key in the environment factory\", which github.ts guide --repo o/r gives with its link",
+    ]);
+  });
+
+  test("another deployment policy is missing, and its fix names it", () => {
+    expect(
+      format(
+        evaluate({
+          ...COMPLETE,
+          environment: {
+            kind: "read",
+            policies: ["branch main", "branch dev"],
+            secrets: { kind: "listed", names: new Set(APP_SECRETS) },
+          },
+        }),
+      ),
+    ).toContain(
+      "missing  environment factory deploys from main alone: delete the deployment policies branch dev with gh api -X DELETE repos/o/r/environments/factory/deployment-branch-policies/<id>, or at https://github.com/o/r/settings/environments",
+    );
+  });
+
+  test("not visible, it is missing and says why", () => {
+    expect(
+      missing({ ...COMPLETE, environment: { kind: "hidden", reason: "HTTP 403: proxy" } }),
+    ).toEqual([
+      "environment factory deploys from main alone (not visible: HTTP 403: proxy)",
+      "secret AGENTS_APP_ID in the environment factory (not visible: HTTP 403: proxy)",
+      "secret AGENTS_APP_KEY in the environment factory (not visible: HTTP 403: proxy)",
+    ]);
+  });
+});
+
+describe("the report's count", () => {
+  test("a repository set up counts every kind ok", () => {
+    expect(tally(evaluate(COMPLETE))).toBe(
+      "gestures: automatic 19/19 ok, guided 5/5 ok, owner's 43/43 ok",
+    );
+  });
+
+  test("the last line of the report counts the kinds, each missing item in its own", () => {
+    const report = format(
+      evaluate({ ...COMPLETE, labels: new Set(), secrets: { kind: "listed", names: new Set() } }),
+    );
+
+    expect(report.split("\n").at(-1)).toBe(
+      "gestures: automatic 9/19 ok, guided 3/5 ok, owner's 43/43 ok",
+    );
+  });
+});
+
+const ok = (stdout: string): GhAnswer => ({ kind: "ok", stdout });
+
+describe("the owner gate a pull request cannot forge", () => {
+  test("the App's key as a repository secret is named, with where it belongs", () => {
+    const facts: Facts = {
+      ...COMPLETE,
+      secrets: { kind: "listed", names: new Set([...SECRETS.keys(), ...APP_SECRETS]) },
+    };
+
+    expect(missing(facts)).toEqual(["AGENTS_APP_KEY is no repository secret"]);
+    expect(format(evaluate(facts))).toContain(
+      "missing  AGENTS_APP_KEY is no repository secret: gh secret delete AGENTS_APP_KEY --repo o/r, once it is set in the environment factory",
+    );
+  });
+
+  test("a ruleset whose signed check any App may write, or that lacks it, names the missing rule", () => {
+    for (const pin of ["check owner-gate (signed)\n", "pinned 15368 owner-gate (signed)\n", ""]) {
+      const rules = parseRuleLines(
+        `ruleset 7\nthreads\ncheck test\ncheck review\ncheck owner-gate\n${pin}`,
+      );
+
+      expect(missing({ ...COMPLETE, rules })).toEqual([
+        "main requires the check owner-gate (signed) from the factory's App",
+      ]);
+    }
+  });
+
+  test("no environment, or one another ref deploys from, is missing with its fix", () => {
+    const absent = evaluate({ ...COMPLETE, environment: { kind: "absent" } });
+
+    expect(absent.filter((item) => !item.ok).map(({ name }) => name)).toEqual([
+      "environment factory, which holds the App's key and deploys from main alone",
+      "secret AGENTS_APP_ID in the environment factory",
+      "secret AGENTS_APP_KEY in the environment factory",
+    ]);
+    expect(format(absent)).toContain(
+      "missing  environment factory, which holds the App's key and deploys from main alone: github.ts apply --repo o/r",
+    );
+
+    for (const policies of [null, ["branch main", "branch feature/*"], ["tag main"]]) {
+      const environment: AppEnvironment = {
+        kind: "read",
+        policies,
+        secrets: { kind: "listed", names: new Set(APP_SECRETS) },
+      };
+
+      expect(missing({ ...COMPLETE, environment })).toEqual([
+        "environment factory deploys from main alone",
+      ]);
+    }
+  });
+
+  test("appEnvironmentOf reads GitHub's answers", () => {
+    expect(appEnvironmentOf({ kind: "failed", reason: "HTTP 404: Not Found" }, null, null)).toEqual(
+      {
+        kind: "absent",
+      },
+    );
+    expect(appEnvironmentOf({ kind: "failed", reason: "HTTP 403: no" }, null, null)).toEqual({
+      kind: "hidden",
+      reason: "HTTP 403: no",
+    });
+    expect(appEnvironmentOf(ok("custom\n"), ok("branch main\n"), ok("AGENTS_APP_KEY\n"))).toEqual({
+      kind: "read",
+      policies: ["branch main"],
+      secrets: { kind: "listed", names: new Set(["AGENTS_APP_KEY"]) },
+    });
+    expect(appEnvironmentOf(ok("any\n"), null, ok(""))).toMatchObject({ policies: null });
+    expect(() => appEnvironmentOf(ok("other\n"), null, null)).toThrow("environment query");
   });
 });
 

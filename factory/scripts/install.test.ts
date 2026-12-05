@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { writeAtomicSync } from "../lib/platform/fs.ts";
+import { parseRuleLines } from "./gh.ts";
+import { formatGuide, gestures, plan } from "./github.ts";
 import { decide, flagErrors, main, placements, report } from "./install.ts";
+import { readTemplates } from "./templates.ts";
 
 const FILES = [
   { path: "repo/.github/CODEOWNERS", content: "owners" },
@@ -229,6 +232,7 @@ describe("main", () => {
 
     for (const path of [
       ".github/factory/tier.ts",
+      ".github/factory/signed-check.ts",
       ".github/factory/tier.json",
       ".github/factory/tier-prompt.md",
       ".github/factory/tier-cases.json",
@@ -286,5 +290,48 @@ describe("main", () => {
       "refused    .claude/settings.json: .claude/settings.json is not JSON",
     );
     expect(readFileSync(settings, "utf8")).toBe("{ not json");
+  });
+});
+
+describe("what the install writes", () => {
+  /** The marketplace the github-flow plugin installs from is named on purpose, in these lines alone. */
+  const MARKETPLACE =
+    /"repo": "bengous\/claude-code-plugins"|MARKETPLACE="bengous\/claude-code-plugins#main"|bengous-plugins/u;
+
+  test("carries no identifier of the repository the factory was learned on", () => {
+    const named = readTemplates().flatMap(({ path, content }) =>
+      content
+        .split("\n")
+        .filter(
+          (line) =>
+            /bengous|claude-code-plugins|factory-native-trial|trig_\w+/iu.test(line) &&
+            !MARKETPLACE.test(line),
+        )
+        .map((line) => `${path}: ${line.trim()}`),
+    );
+
+    expect(named).toEqual([]);
+  });
+
+  test("names the owner's GitHub side by what the script reads, never by this repository", () => {
+    const guide = formatGuide(gestures("o/r", false, false));
+
+    const steps = JSON.stringify(
+      plan({
+        repo: "o/r",
+        defaultBranch: "trunk",
+        labels: new Set(),
+        allowAutoMerge: false,
+        allowSquashMerge: false,
+        rules: parseRuleLines(""),
+        ruleset: null,
+        environment: { kind: "absent" },
+        appId: null,
+      }),
+    );
+
+    for (const text of [guide, steps]) {
+      expect(text).not.toMatch(/bengous|claude-code-plugins|\bdev\b/iu);
+    }
   });
 });
