@@ -30,7 +30,17 @@ printf '%s' "\${text}" | sha256sum | cut -d ' ' -f 1 >"$HOME/.cloud-env-setup.re
 `;
 
 /** Every program the hook starts but `mise`, so a test chooses whether the session has one. */
-const PROGRAMS = ["bash", "sha256sum", "cut", "cat", "tail", "mkdir", "ln"] as const;
+const PROGRAMS = [
+  "bash",
+  "sha256sum",
+  "cut",
+  "cat",
+  "tail",
+  "mkdir",
+  "ln",
+  "grep",
+  "timeout",
+] as const;
 
 /** Records each call with its directory, fails `install` on demand, and answers `bin-paths` with the directory `installMise` fills. */
 const FAKE_MISE = `printf '%s %s\\n' "$PWD" "$*" >>"$HOME/mise.calls"
@@ -212,6 +222,36 @@ describe("cloud-tools.sh", () => {
     expect(readFileSync(join(home, ".cloud-env-setup.revision"), "utf8").trim()).toBe(
       revisionOf(RECORDING_SETUP),
     );
+    expect(calls()).toContain("install");
+  });
+
+  test("names the steps of the clone's setup script that failed, though it recorded its revision", async () => {
+    installMise();
+    writeFileSync(
+      join(project, SETUP),
+      `${RECORDING_SETUP}echo '[cloud-setup] FAILED  apt-get install openssh-client' >"$HOME/.cloud-env-setup.log"\n`,
+    );
+    writeFileSync(join(home, ".cloud-env-setup.revision"), "0000\n");
+
+    const { exitCode, stdout } = await runHook();
+
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain("so this session ran the clone's, and a step of it failed");
+    expect(stdout).toContain("[cloud-setup] FAILED  apt-get install openssh-client");
+    expect(calls()).toContain("install");
+  });
+
+  test("says the clone's setup script was stopped at its time limit, and still installs the tools", async () => {
+    installMise();
+    writeFileSync(join(home, ".cloud-env-setup.revision"), "0000\n");
+    // The link to this machine's timeout goes first: a write through it would replace the program itself.
+    rmSync(join(bin, "timeout"));
+    stub("timeout", "exit 124");
+
+    const { exitCode, stdout } = await runHook();
+
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain("running the clone's was stopped after 120 s");
     expect(calls()).toContain("install");
   });
 

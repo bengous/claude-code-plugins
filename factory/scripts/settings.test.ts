@@ -55,7 +55,7 @@ describe("mergeSettings", () => {
 
     expect(settings.hooks["SessionStart"]).toEqual([
       { hooks: [{ type: "command", command: START }] },
-      { hooks: [{ type: "command", command: CLOUD_TOOLS, timeout: 120 }] },
+      { hooks: [{ type: "command", command: CLOUD_TOOLS, timeout: 240 }] },
     ]);
     expect(settings.hooks["PostToolUse"]).toEqual([
       { matcher: "Skill", hooks: [{ type: "command", command: RECORD }] },

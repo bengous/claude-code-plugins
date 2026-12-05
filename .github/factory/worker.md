@@ -35,7 +35,7 @@ When something outside the issue stops you, such as a test that already fails on
 
 When what blocks you is a test that fails on `dev` itself while its CI is red there, add the label `blocked-by-trunk` beside `blocked`. Once the CI of `dev` is green again, `trunk-red.yml` labels the issue `ready`, takes `blocked` and `blocked-by-trunk` off and fires the routine on it, with no action from the owner. Add it for no other block.
 
-When what stops you is a host this session cannot reach or a system package it lacks, name it in that comment, and commit, on a branch of its own from `dev` and verified with the `verify` skill, a change that adds it to `.github/factory/environment.json` or to `PACKAGES` in `.github/factory/setup.sh` and changes nothing else: it waits for the owner's `human-approved`. The owner then applies it to the cloud environment, which a session cannot change.
+When what stops you is a host this session cannot reach or a system package it lacks, name it in that comment, and commit, on a branch of its own from `dev` and verified with the `verify` skill, a change that adds it to `.github/factory/environment.json` or to `PACKAGES` in `.github/factory/setup.sh` and changes nothing else: it waits for the owner's `human-approved`. Once it lands, a change to `setup.sh` reaches the next session through the clone; the owner applies a change to `environment.json` to the cloud environment, which a session cannot change.
 
 ## 6. Owner
 
