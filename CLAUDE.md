@@ -38,7 +38,7 @@ Each finding of the review starts with `**Important**` or `**Nit**`.
 - A Nit: reply in its thread with your reason in one line, resolve the thread and push nothing for it.
 - A style preference: decline it in one line in its thread and resolve the thread.
 
-Each round ends with one review of the factory whose body reads `Tour n/3`, its findings in threads under it. A round with an Important finding turns the pull request back into a draft: fix it, resolve its thread, then mark the pull request ready again. A round with none says it is ready to merge, and the pull request stays ready.
+Each round ends with one review of the factory whose body reads `Tour n/3`, its findings in threads under it. A round with an Important finding turns the pull request back into a draft: fix it, resolve its thread, then mark the pull request ready again. A round with none leaves the pull request ready: its recap says it is ready to merge, or, when it posted Nits, asks you to reply in and resolve each thread, since GitHub merges only once every thread is resolved.
 
 The `review` check fails while the review has an Important finding, and only the next review clears it: push a fix. If you think an Important finding is wrong, reply in its thread with your reason, leave the thread open and mark the pull request ready, with no push for it: the review then counts it again only when the code shows your reason wrong.
 

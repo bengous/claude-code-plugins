@@ -177,11 +177,64 @@ export type Decision =
 
 export type Gh = (args: readonly string[]) => Promise<string>;
 
-/** What the owner's move is that the pull request waits on: his `human-approved` label, or his merge. */
-export type Wait = "label" | "merge";
+/**
+ * What the pull request waits on: the owner's `human-approved` label, his merge, or the answers of its author to the
+ * review threads still open, which GitHub requires resolved before any merge.
+ */
+export type Wait = "label" | "merge" | "threads";
+
+const MARKERS: Readonly<Record<Wait, string>> = {
+  label: "owner-waits",
+  merge: "owner-merge",
+  threads: "threads-open",
+};
 
 export function markerOf(head: string, wait: Wait = "label"): string {
-  return `<!-- factory:${wait === "label" ? "owner-waits" : "owner-merge"} ${head} -->`;
+  return `<!-- factory:${MARKERS[wait]} ${head} -->`;
+}
+
+/** The review threads of one pull request, a page of `THREADS_QUERY` as `gh api graphql --paginate --slurp` gives it. */
+export interface ApiThreadPage {
+  readonly data: {
+    readonly repository: {
+      readonly pullRequest: {
+        readonly reviewThreads: { readonly nodes: readonly { readonly isResolved: boolean }[] };
+      };
+    };
+  };
+}
+
+/** REST names no review thread nor whether it is resolved: GraphQL does, for the job's own token. */
+export const THREADS_QUERY = `query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+    reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { isResolved } }
+  } } }`;
+
+/** How many review threads of the pull request are not resolved: each one holds its merge, whatever its checks say. */
+export async function openThreadsOf(gh: Gh, repo: string, pull: number): Promise<number> {
+  const [owner, name] = repo.split("/");
+
+  // SAFETY: `--slurp` wraps the pages of `THREADS_QUERY` in one array, each in the shape `ApiThreadPage` names.
+  const pages = JSON.parse(
+    await gh([
+      "api",
+      "graphql",
+      "--paginate",
+      "--slurp",
+      "-F",
+      `owner=${owner ?? ""}`,
+      "-F",
+      `name=${name ?? ""}`,
+      "-F",
+      `pr=${pull}`,
+      "-f",
+      `query=${THREADS_QUERY}`,
+    ]),
+  ) as ApiThreadPage[];
+
+  return pages
+    .flatMap((page) => page.data.repository.pullRequest.reviewThreads.nodes)
+    .filter((thread) => !thread.isResolved).length;
 }
 
 /** Whether `a` is newer than `b` for GitHub's merge gate: the newer workflow run's suite, then its latest attempt. */
@@ -222,7 +275,7 @@ export function approvedOnBrief(runs: readonly ApiCheckRun[]): boolean {
 
 /**
  * Whether the pull request, at its head, waits on the owner's `human-approved` label alone: ready, `tier:human`
- * without `human-approved` or `needs-human` nor his approval on the brief, `test` and `review` green, and its
+ * without `human-approved` or `needs-human` nor his approval on the brief, `test` and `review` green, its
  * owner gate ended on that head.
  * `decide` and the owner's brief share it, so a pull request the brief leaves out keeps its mention.
  */
@@ -247,13 +300,17 @@ export function waitsOnLabel(
   );
 }
 
-/** Whether the pull request at its head waits on the owner alone, for his label or his merge, and the comment that says so. */
+/**
+ * Whether the pull request at its head waits on the owner alone, for his label or his merge, or, green, on the
+ * answers to its `threads` open review threads, and the comment that says so.
+ */
 export function decide(
   pull: ApiPull,
   runs: readonly ApiCheckRun[],
   comments: readonly ApiComment[],
   owner: string,
   brief: BriefState = "off",
+  threads = 0,
 ): Decision {
   if (pull.draft) return { kind: "skip", why: "a draft" };
 
@@ -273,7 +330,36 @@ export function decide(
   let waits: string;
   let wait: Wait;
 
-  if (
+  if (threads > 0) {
+    // A green pull request whose threads are open merges neither on his label nor on its auto-merge until its
+    // author answers them. GitHub merges an armed one as the last thread is resolved, so his label need not wait.
+    if (!green || !gate.startsWith("completed/")) {
+      return { kind: "skip", why: `${checks}: ${threads} thread(s) open, not green yet` };
+    }
+
+    // A report held for him to read waits on his merge-report, which no resolution brings.
+    if (labels.includes(REPORT_LABEL) && !labels.includes(RELEASE_LABEL)) {
+      return {
+        kind: "skip",
+        why: `${threads} thread(s) open on a report held for ${RELEASE_LABEL}`,
+      };
+    }
+
+    const label =
+      labels.includes("tier:human") && !labels.includes("human-approved") && !approvedOnBrief(runs);
+
+    const then =
+      pull.auto_merge === null
+        ? "it waits on your merge after that, since nothing armed its auto-merge"
+        : "its auto-merge is armed, so the last resolution merges it";
+
+    const after = label
+      ? `Your \`human-approved\` can come now: ${then}`
+      : `${then.charAt(0).toUpperCase()}${then.slice(1)}`;
+
+    waits = `has ${threads} review thread(s) still open, and GitHub merges it only once each is resolved: its author replies in each in one line and resolves it. ${after}`;
+    wait = "threads";
+  } else if (
     labels.includes("tier:human") &&
     !labels.includes("human-approved") &&
     !approvedOnBrief(runs)
@@ -388,7 +474,9 @@ export async function mention(
       await pagesOf<ApiComment[]>(gh, `repos/${repo}/issues/${pull.number}/comments?per_page=100`)
     ).flat();
 
-    const decision = decide(pull, runs, comments, owner, state);
+    const threads = pull.draft ? 0 : await openThreadsOf(gh, repo, pull.number);
+
+    const decision = decide(pull, runs, comments, owner, state, threads);
 
     if (decision.kind === "mention") {
       await gh([
