@@ -359,6 +359,7 @@ describe("labelSpots", () => {
     expect(hits(second?.spot ?? obstacle, obstacle)).toBe(false);
 
     const [crowded] = labelSpots(routes, sizes, [obstacle]);
+
     expect(crowded?.spot).not.toEqual({ x: 130, y: 87, w: 40, h: 10 });
   });
 

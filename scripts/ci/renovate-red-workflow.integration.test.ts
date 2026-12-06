@@ -246,7 +246,9 @@ test("a first failure opens a ready repair issue named after the update, which r
   const { code, calls } = await runStep({});
 
   expect(code).toBe(0);
+
   const post = opened(calls);
+
   expect(post).toContain(`-f title=${KEY}`);
   expect(post).toContain(`at ${HEAD}: https://ci/1`);
   expect(post).toContain("error: yaml.parse is not a function");

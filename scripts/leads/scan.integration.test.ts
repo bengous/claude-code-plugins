@@ -142,6 +142,7 @@ describe("claim", () => {
     const { ctx, printed } = world();
 
     await claim(ctx, "minor", scan.number, NOW);
+
     expect(printed).toContain(
       "- drop-the-server-snapshot-memo — lead(zustand): refused earlier (closed)",
     );
@@ -391,6 +392,7 @@ describe("release", () => {
     const file = `.leads/${scan.number}-release.json`;
 
     writeFileSync(join(box.root, file), "{}");
+
     expect(release(world().ctx, scan.number, file)).toBe(1);
     expect(scan.labels).toContain("lead:in-progress");
   });

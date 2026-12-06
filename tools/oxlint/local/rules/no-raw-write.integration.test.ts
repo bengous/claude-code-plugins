@@ -181,6 +181,7 @@ beforeAll(async () => {
 
   for (const diagnostic of report.diagnostics) {
     expect(diagnostic.code).toBe("local(no-raw-write)");
+
     const name = diagnostic.filename.replaceAll("\\", "/");
     reported.set(name, [...(reported.get(name) ?? []), diagnostic.labels[0]?.span.line ?? 0]);
     messages.add(diagnostic.message);

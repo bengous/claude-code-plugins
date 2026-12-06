@@ -24,6 +24,19 @@
   "overrides": [
     {
       "files": [
+        "**/*.test.ts",
+        "**/*.spec.ts",
+        "**/*.e2e.ts"
+      ],
+      "plugins": [
+        "jest"
+      ],
+      "rules": {
+        "jest/padding-around-all": "error"
+      }
+    },
+    {
+      "files": [
         "vellum/src/**/*.ts",
         "vellum/src/**/*.tsx"
       ],

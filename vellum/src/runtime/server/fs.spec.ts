@@ -83,8 +83,11 @@ describe("readWorkspace", () => {
     const from = parseWipDir(WIP);
 
     if (!from.ok) throw new Error(from.error);
+
     expect(await readWorkspace(root, from.value)).toMatchObject({ value: { kind: "inReview" } });
+
     const empty = mkdtempSync(join(tmpdir(), "vellum-empty-"));
+
     expect(await readWorkspace(empty, from.value)).toMatchObject({ value: { kind: "drafting" } });
   });
 });
@@ -94,8 +97,11 @@ describe("readTextIfAny and removeFile", () => {
 
   test("a file reads as its text, and as null once removed", async () => {
     const root = fixture();
+
     expect(await readTextIfAny(root, mockup)).toBe(`<img src="${WIP}shot.png">`);
+
     await removeFile(root, mockup);
+
     expect(await readTextIfAny(root, mockup)).toBeNull();
     expect(existsSync(join(root, WIP, "mockup.html"))).toBe(false);
   });
@@ -103,6 +109,7 @@ describe("readTextIfAny and removeFile", () => {
   test("removing a file that is not there is no error", async () => {
     const root = fixture();
     await removeFile(root, `${WIP}nope.json` as never);
+
     expect(existsSync(join(root, WIP, "shot.png"))).toBe(true);
   });
 });
@@ -134,6 +141,7 @@ describe("listFiles", () => {
   test("each file carries its mtime, so the page sees a rewrite", async () => {
     const root = fixture();
     const [mockup] = await listFiles(root, wip());
+
     expect(mockup).toEqual({
       path: `${WIP}mockup.html` as never,
       mediaType: "text/html",
@@ -143,6 +151,7 @@ describe("listFiles", () => {
 
   test("a directory that cannot be read is an error, not an empty list", async () => {
     const root = mkdtempSync(join(tmpdir(), "vellum-nodir-"));
+
     await expect(listFiles(root, wip())).rejects.toThrow("ENOENT");
   });
 });
@@ -174,8 +183,11 @@ describe("finalize", () => {
   test("renames to the slug and rewrites links in text files, binaries intact", async () => {
     const root = fixture();
     const result = await run(root);
+
     expect(result).toEqual({ ok: true, value: "plans/2026-09-15/notification/" as never });
+
     const to = join(root, "plans/2026-09-15/notification");
+
     expect(existsSync(join(root, WIP))).toBe(false);
     expect(readFileSync(join(to, ".review/v1.md"), "utf8")).toContain(
       "plans/2026-09-15/notification/shot.png",
@@ -191,6 +203,7 @@ describe("finalize", () => {
     mkdirSync(join(root, "plans/2026-09-15/notification"));
     mkdirSync(join(root, "plans/2026-09-15/notification-2"));
     const result = await run(root);
+
     expect(result).toEqual({ ok: true, value: "plans/2026-09-15/notification-3/" as never });
   });
 
@@ -198,6 +211,7 @@ describe("finalize", () => {
     const root = fixture();
     chmodSync(join(root, WIP, "mockup.html"), 0o444);
     const result = await run(root);
+
     expect(result.ok).toBe(false);
     expect(existsSync(join(root, WIP))).toBe(true);
     expect(existsSync(join(root, "plans/2026-09-15/notification"))).toBe(false);
@@ -206,6 +220,7 @@ describe("finalize", () => {
   test("a missing working directory is an error, not a throw", async () => {
     const root = mkdtempSync(join(tmpdir(), "vellum-finalize-"));
     const result = await run(root);
+
     expect(result.ok).toBe(false);
   });
 });

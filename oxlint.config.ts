@@ -91,6 +91,12 @@ export default defineConfig({
   },
   overrides: [
     {
+      // bun:test and Playwright share Jest's `describe`, `test` and `expect`, which the plugin reads.
+      files: ["**/*.test.ts", "**/*.spec.ts", "**/*.e2e.ts"],
+      plugins: ["jest"],
+      rules: { "jest/padding-around-all": "error" },
+    },
+    {
       // A file of vellum holds one notion; past this size it holds two, and an agent reads the
       // whole of it to change one.
       files: ["vellum/src/**/*.ts", "vellum/src/**/*.tsx"],

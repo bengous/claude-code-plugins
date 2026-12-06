@@ -458,7 +458,9 @@ describe("git-clean-audit", () => {
 
     expect(exitCode).toBe(0);
     expect(result.ok).toBe(true);
+
     const categories = result.categories as Record<string, unknown[]>;
+
     expect(categories.merged_local).toHaveLength(0);
     expect(categories.orphaned_worktree).toHaveLength(0);
     expect(categories.content_merged).toHaveLength(0);
@@ -607,7 +609,9 @@ describe("git-clean-audit", () => {
     const { result } = await runAudit(repo);
 
     expect(keptNames(result)).toContain("feature/in-worktree");
+
     const entry = keptEntry(result, "feature/in-worktree");
+
     expect(entry?.reason).toBe("worktree");
     expect(entry?.detail).toBe(`${wtDir} (1 commit(s) not proven to be in main)`);
 
@@ -619,6 +623,7 @@ describe("git-clean-audit", () => {
     const repo = await makeRepo("no-base");
 
     const { exitCode, result } = await runAudit(repo, "--base", "nonexistent");
+
     expect(exitCode).toBe(1);
     expect(result.ok).toBe(false);
     expect(result.error).toContain("nonexistent");
@@ -672,6 +677,7 @@ describe("git-clean-audit", () => {
       .stale_remote;
 
     const entry = stale?.find((b) => b.name === "origin/feature/remote-squashed");
+
     expect(entry?.proof).toBe("no-merge-delta");
   });
 
@@ -737,6 +743,7 @@ describe("git-clean-audit", () => {
     ).merged_local;
 
     const entry = merged?.find((b) => b.name === "feature/ahead-of-upstream");
+
     expect(entry).toBeDefined();
     expect(entry?.d_refusal).toBe("origin/feature/ahead-of-upstream");
   });
@@ -818,8 +825,10 @@ describe("git-clean-audit", () => {
     const categories = result.categories as Record<string, unknown[]>;
 
     expect(categories.stale_tracking).toContain("origin/feature/gone");
+
     // Non-destructive audit: the tracking ref must still be present afterwards
     const remoteRefs = await git(repo, "branch", "-r", "--format=%(refname:short)");
+
     expect(remoteRefs.split("\n")).toContain("origin/feature/gone");
   });
 
@@ -1225,6 +1234,7 @@ describe("git-clean-audit", () => {
     >;
 
     const removable = categories.removable_worktrees?.find((w) => w.path === wtDir);
+
     expect(removable?.branch).toBe("feature/agent-done");
     expect(removable?.proof).toBe("ancestry");
     // The branch must flow into deletion in the SAME pass, not sit in kept.
@@ -1302,7 +1312,9 @@ describe("git-clean-audit", () => {
     const categories = result.categories as Record<string, { path?: string }[]>;
 
     expect(categories.removable_worktrees).toHaveLength(0);
+
     const entry = keptEntry(result, "feature/agent-dirty");
+
     expect(entry?.reason).toBe("dirty-worktree");
     expect(entry?.detail).toBe(wtDir);
 
@@ -1342,7 +1354,9 @@ describe("git-clean-audit", () => {
     expect(categories.merged_local).toHaveLength(0);
     expect(categories.stale_remote).toHaveLength(0);
     expect(keptEntry(result, "main")?.reason).toBe("protected");
+
     const keptRemote = result.kept_remote as Kept[];
+
     expect(keptRemote.find((k) => k.name === "origin/main")?.reason).toBe("protected");
   });
 
@@ -1463,6 +1477,7 @@ describe("git-clean-audit", () => {
 
     for (const target of ["HEAD", "v1"]) {
       const { exitCode, result } = await runAudit(repo, "--base", target);
+
       expect(exitCode).toBe(1);
       expect(result.error).toContain(`base branch '${target}' not found`);
     }
@@ -1473,6 +1488,7 @@ describe("git-clean-audit", () => {
     await git(repo, "branch", "master");
 
     const withDefault = await runAudit(repo);
+
     expect(keptEntry(withDefault.result, "master")?.reason).toBe("protected");
 
     await git(repo, "config", "sweep.unprotect", "master");
@@ -1526,7 +1542,9 @@ describe("git-clean-audit", () => {
 
     expect(exitCode).toBe(0);
     expect(out.ok).toBe(true);
+
     const saved = JSON.parse(await Bun.file(join(gitDir, "git-sweep-manifest.json")).text());
+
     expect(saved.manifest.branches[0].name).toBe("feature/x");
     expect(saved.kept).toEqual(kept);
   });
@@ -1701,6 +1719,7 @@ describe("git-clean-audit", () => {
     };
 
     const before = await runAuditWithGh(repo, fixtures, "--include-remote");
+
     expect(keptEntry(before.result, MERGED_BRANCH)?.reason).toBe("unproven");
 
     await git(repo, "merge", "--ff-only", "feature/lower");
@@ -2107,6 +2126,7 @@ describe("git-clean-audit", () => {
     const winning = [listedPull(3, tip, await git(repo, "rev-parse", "main~1"))];
 
     const noBinary = await runAuditWithGh(repo, null, "--include-remote");
+
     expect(keptEntry(noBinary.result, MERGED_BRANCH)?.reason).toBe("unproven");
 
     const noRepoView = await runAuditWithGh(

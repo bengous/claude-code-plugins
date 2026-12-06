@@ -55,6 +55,7 @@ describe("noticesOf", () => {
 
   test("the connection lost comes first, and names the new link past the hint's delay", () => {
     const down = { ...quiet, connection: "down" as const, downSince: 0 };
+
     expect(keys({ ...down, failures: [{ op: "decision", text: "x" }] })).toEqual([
       "connection",
       "failure:decision",
@@ -67,6 +68,7 @@ describe("noticesOf", () => {
 
   test("while the connection is down the draft's failure is folded into the connection's", () => {
     const down = { ...quiet, connection: "down" as const, downSince: 0 };
+
     expect(keys({ ...down, failures: [{ op: "draft", text: "x" }] })).toEqual(["connection"]);
     expect(text(down, "connection")).toContain("kept in this tab");
   });
@@ -94,8 +96,11 @@ describe("noticesOf", () => {
 
   test("the stale editor derives from the editor and the version, and says which case", () => {
     const editing = { version: 1 as never };
+
     expect(keys({ ...quiet, editing })).toEqual([]);
+
     const moved = { ...quiet, editing, workspace: { ...inReview, version: 2 as never } };
+
     expect(text(moved, "stale-editor")).toBe(
       "v2 arrived while you were editing v1. Copy what you need, then Cancel.",
     );
@@ -151,6 +156,7 @@ describe("noticesOf", () => {
   test("an undo is the last notice, with its action", () => {
     const undo = { label: "Undo", run: noop };
     const failed = { ...quiet, failures: [{ op: "decision" as const, text: "x" }], undo };
+
     expect(keys(failed)).toEqual(["failure:decision", "undo"]);
     expect(noticesOf(failed).at(-1)?.action).toBe(undo);
   });
@@ -251,6 +257,7 @@ describe("decisionsOf", () => {
 
   test("the connection lost greys all three, and says so", () => {
     const { approve, notes, send } = decisionsOf({ ...live, connection: "down" });
+
     expect([approve, notes, send].every((button) => button.disabled)).toBe(true);
     expect(approve.title).toMatch(/connection/iu);
     expect(send.title).toBe(approve.title);
@@ -262,6 +269,7 @@ describe("decisionsOf", () => {
 
   test("a Send in flight greys Send, and leaves the approval", () => {
     const { approve, send } = decisionsOf({ ...live, sending: true });
+
     expect(approve.disabled).toBe(false);
     expect(send).toEqual({ disabled: true, title: "Sending" });
   });

@@ -1697,6 +1697,7 @@ describe("a release with bumps", () => {
       expect(hub.asked.filter((line) => line.startsWith("pr view"))).toHaveLength(1);
 
       if (name.includes("review")) expect(reportOf(outcome).text).not.toMatch(/re-?run/iu);
+
       expect(git(origin, "rev-parse", "refs/heads/dev")).toBe(target);
       expect(git(origin, "rev-parse", "refs/heads/main")).toBe(shipped());
     },

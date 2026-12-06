@@ -200,6 +200,7 @@ test("a pass over another tree runs the tests that tree names, as a base before 
   expect(runOptions("agent-hooks/config.ts", tree).commandRunner.command).toBe(
     "bun test ./agent-hooks/config.test.ts",
   );
+
   rmSync(tree, { recursive: true, force: true });
 });
 
@@ -547,6 +548,7 @@ describe("changeSince", () => {
     const dir = await snapshotAt(root, at);
 
     expect(readFileSync(join(dir, "a/listed.ts"), "utf8")).toBe("one\ntwo\nthree\n");
+
     rmSync(dir, { recursive: true, force: true });
   });
 

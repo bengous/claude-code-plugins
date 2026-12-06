@@ -365,11 +365,13 @@ describe("buildBody", () => {
 
   test("a hoisted session line still opens a matching plan comment", () => {
     const body = buildBody(withSessionLine("# Plan", "abc123"));
+
     expect(findPlanComment(JSON.stringify({ id: 5, login: "me", body }), "me")).toBe(5);
   });
 
   test("its own output is recognised as a plan comment", () => {
     const body = buildBody("# Plan");
+
     expect(findPlanComment(JSON.stringify({ id: 1, login: "me", body }), "me")).toBe(1);
   });
 
@@ -393,6 +395,7 @@ describe("buildBody", () => {
 
   test("a two-line header still opens a matching plan comment", () => {
     const body = buildBody(withSessionLine("# Plan", "A"), "B");
+
     expect(findPlanComment(JSON.stringify({ id: 6, login: "me", body }), "me")).toBe(6);
   });
 });
@@ -416,6 +419,7 @@ describe("findPlanComment", () => {
 
   test("the marker must open the body", () => {
     const late = JSON.stringify({ id: 4, login: "me", body: `text\n${PLAN_MARKER}` });
+
     expect(findPlanComment(late, "me")).toBeNull();
   });
 });

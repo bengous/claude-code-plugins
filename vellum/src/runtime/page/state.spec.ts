@@ -1362,6 +1362,7 @@ describe("start", () => {
     await page.start();
 
     const opened = server.calls.indexOf("EventSource /t/tok/events");
+
     expect(opened).toBeGreaterThan(server.calls.indexOf("GET /api/review"));
     expect([...server.tokens]).toEqual(["tok"]);
   });
@@ -1696,6 +1697,7 @@ describe("the approval", () => {
     const [notice] = noticed(flow);
 
     expect([notice?.text, notice?.action?.label]).toEqual([[DRAFT], "Record, then approve"]);
+
     server.answer = { draft: null, review: versioned({ version: 2 }), decision: 200 };
     server.calls.length = 0;
     notice?.action?.run();
@@ -1887,7 +1889,9 @@ describe("send", () => {
     await page.start();
 
     expect(await all(page)).toEqual({ kind: "sent", editKept: null });
+
     const s = page.store.getState();
+
     expect([s.annotations, s.edited, s.typed]).toEqual([[], null, typed]);
   });
 
@@ -1986,6 +1990,7 @@ describe("send", () => {
     const waits = `Your edit waits: ${held}. Send it again once that ends.`;
 
     expect(texts(flow)).toContain(waits);
+
     flow.discardEdit();
     flow.finishEdit({ version: 1 as never, base: "", line: 1 }, "another\n");
 
@@ -2014,7 +2019,9 @@ describe("send", () => {
     };
 
     await reads(versioned({ version: 1, held }));
+
     expect(texts(flow)).toEqual([`Your edit waits: ${held}. Send it again once that ends.`]);
+
     await reads(versioned({ version: 1 }));
     await reads(versioned({ version: 1, held: "grill 2 is open" }));
 
@@ -2120,8 +2127,10 @@ describe("send", () => {
     await settled();
 
     expect(page.store.getState().sending).toBe(true);
+
     reread.resolve();
     await sending;
+
     expect([page.store.getState().sending, seen]).toEqual([false, ["sent"]]);
   });
 
@@ -2142,8 +2151,10 @@ describe("send", () => {
     await settled();
 
     expect(await all(page)).toEqual({ kind: "failed" });
+
     out.resolve();
     await first;
+
     expect(server.sends).toHaveLength(1);
   });
 
@@ -2260,7 +2271,9 @@ describe("a deleted card", () => {
 
     expect(store.getState().annotations).toEqual([a, c] as never);
     expect(noticed(flow).at(-1)?.key).toBe("undo");
+
     store.getState().undo?.run();
+
     expect(store.getState().annotations).toEqual([a, b, c] as never);
     expect(store.getState().undo).toBeNull();
   });

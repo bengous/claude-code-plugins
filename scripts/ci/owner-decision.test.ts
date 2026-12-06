@@ -423,6 +423,7 @@ describe("decide", () => {
       const { gh, calls } = fakeGh(answers);
 
       await decide(gh, refused, "o/r", "bengous", 4242);
+
       expect(writes(calls)).toEqual([]);
     }
   });

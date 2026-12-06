@@ -58,7 +58,9 @@ function registerImporting(...lines: string[]): void {
  */
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "sync-platform-"));
+
   expect(gitSync(["init", "-q"], { cwd: root, scrubGitEnv: true })).toMatchObject({ code: 0 });
+
   write(".gitignore", "*.tmp\n.DS_Store\n");
   write("tools/platform/pure.ts", "export const pure = 1;\n");
   write("tools/platform/fs.ts", 'import { pure } from "./pure.ts";\nexport const fs = pure;\n');
@@ -155,6 +157,7 @@ describe("the files of a copy", () => {
 
   test("a module nothing imports is not copied, and is refused while it lingers, its own imports counting for nothing", async () => {
     expect(await writeCopies(root, [PLUG])).toEqual(copied("pure.ts"));
+
     copyFileSync(join(root, "tools/platform/git.ts"), join(root, PLUG, "git.ts"));
 
     expect(await problems()).toEqual([

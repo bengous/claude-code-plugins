@@ -75,6 +75,7 @@ async function status(home: string, repository: string): Promise<string> {
   });
 
   const output = await new Response(child.stdout).text();
+
   expect(await child.exited).toBe(0);
 
   return output;
@@ -133,6 +134,7 @@ describe("plugin-cache-sync sync", () => {
 
     const registry = await readRegistry(fixture.home);
     const entry = registry.plugins[`demo@${basename(fixture.repository)}`][0];
+
     expect(entry.scope).toBe("user");
     expect(entry.installPath).toBe(fixture.cacheDirectory);
     expect(entry.version).toBe("1.0.0");
@@ -167,6 +169,7 @@ describe("plugin-cache-sync sync", () => {
     await sync(fixture.home, fixture.repository);
 
     const entry = (await readRegistry(fixture.home)).plugins[key][0];
+
     expect(entry.scope).toBe("user");
     expect(entry.installedAt).toBe("2026-01-01T00:00:00.000Z");
     expect(entry.lastUpdated).not.toBe("2026-01-01T00:00:00.000Z");

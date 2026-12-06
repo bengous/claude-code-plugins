@@ -126,6 +126,7 @@ describe("plan", () => {
   test("refuses to run outside a git repository", async () => {
     const dir = makeTmpDir("no-repo");
     const { exitCode, result } = await run(dir, ["plan", "1"]);
+
     expect(exitCode).toBe(1);
     expect(result.ok).toBe(false);
     expect(result.error).toBe("not-a-git-repo");
@@ -148,6 +149,7 @@ describe("plan", () => {
     await Bun.write(join(repo, "file-0.txt"), "edited\n");
 
     const { exitCode, result } = await run(repo, ["plan", "1"]);
+
     expect(exitCode).toBe(1);
     expect(result.error).toBe("dirty-worktree");
     expect(result.detail).toContain("file-0.txt");
@@ -157,12 +159,14 @@ describe("plan", () => {
     const repo = await makeRepo("count", ["initial commit", "feat: parser", "fix: typo"]);
 
     const { exitCode, result } = await run(repo, ["plan", "2"]);
+
     expect(exitCode).toBe(0);
     expect(result.ok).toBe(true);
     expect(result.branch).toBe("main");
     expect(result.base_short).toBe(await git(repo, "rev-parse", "--short", "HEAD~2"));
 
     const commits = result.commits as Record<string, unknown>[];
+
     expect(commits.map((commit) => commit.subject)).toEqual(["feat: parser", "fix: typo"]);
     expect(commits[0]?.files).toBe(1);
     expect(commits[0]?.insertions).toBe(1);
@@ -190,6 +194,7 @@ describe("plan", () => {
 
     const { result } = await run(repo, ["plan", "1"]);
     const commits = result.commits as Record<string, unknown>[];
+
     expect(commits[0]?.subject).toBe("feat: subject");
     expect(commits[0]?.body).toBe("The body explains why.");
   });
@@ -203,6 +208,7 @@ describe("plan", () => {
     await git(repo, "commit", "-m", "feat: the feature");
 
     const { result } = await run(repo, ["plan", "main"]);
+
     expect(result.base).toBe(mergeBase);
     expect((result.commits as unknown[]).length).toBe(1);
   });
@@ -210,6 +216,7 @@ describe("plan", () => {
   test("reports an empty range rather than failing", async () => {
     const repo = await makeRepo("empty", ["initial commit"]);
     const { exitCode, result } = await run(repo, ["plan", "0"]);
+
     expect(exitCode).toBe(0);
     expect(result.commits).toEqual([]);
   });
@@ -217,6 +224,7 @@ describe("plan", () => {
   test("rejects a revision that does not exist", async () => {
     const repo = await makeRepo("unknown", ["initial commit"]);
     const { exitCode, result } = await run(repo, ["plan", "no-such-ref"]);
+
     expect(exitCode).toBe(1);
     expect(result.error).toBe("invalid-range");
     expect(result.detail).toContain("no-such-ref");
@@ -225,6 +233,7 @@ describe("plan", () => {
   test("rejects a count deeper than the history", async () => {
     const repo = await makeRepo("too-deep", ["initial commit"]);
     const { result } = await run(repo, ["plan", "99"]);
+
     expect(result.error).toBe("invalid-range");
     expect(result.detail).toContain("fewer than 99");
   });
@@ -232,6 +241,7 @@ describe("plan", () => {
   test("warns that an X..Y range still rewrites through HEAD", async () => {
     const repo = await makeRepo("range", ["initial commit", "a", "b", "c"]);
     const { result } = await run(repo, ["plan", "HEAD~3..HEAD~1"]);
+
     expect(result.base).toBe(await git(repo, "rev-parse", "HEAD~3"));
     expect(result.note).toContain("HEAD");
     expect((result.commits as unknown[]).length).toBe(3);
@@ -260,6 +270,7 @@ describe("plan", () => {
     await run(repo, ["apply"], JSON.stringify(plan));
 
     const { result } = await run(repo, ["plan", "1"]);
+
     expect(result.error).toBe("rebase-already-in-progress");
   });
 });
@@ -272,6 +283,7 @@ describe("apply validation", () => {
   test("rejects a plan that is not valid JSON", async () => {
     const repo = await makeRepo("bad-json", ["initial commit", "second"]);
     const { exitCode, result } = await run(repo, ["apply"], "not json");
+
     expect(exitCode).toBe(1);
     expect(result.error).toBe("invalid-plan");
   });
@@ -286,6 +298,7 @@ describe("apply validation", () => {
     };
 
     const { result } = await run(repo, ["apply"], JSON.stringify(plan));
+
     expect(result.error).toBe("invalid-plan");
     expect(result.detail).toContain("action");
   });
@@ -301,6 +314,7 @@ describe("apply validation", () => {
     await git(repo, "commit", "-m", "a commit the plan never saw");
 
     const { exitCode, result } = await run(repo, ["apply"], JSON.stringify(plan));
+
     expect(exitCode).toBe(1);
     expect(result.error).toBe("plan-stale");
   });
@@ -315,6 +329,7 @@ describe("apply validation", () => {
     };
 
     const { result } = await run(repo, ["apply"], JSON.stringify(plan));
+
     expect(result.error).toBe("plan-invalid");
     expect(result.detail).toContain("cannot be squashed");
   });
@@ -329,6 +344,7 @@ describe("apply validation", () => {
     };
 
     const { result } = await run(repo, ["apply"], JSON.stringify(plan));
+
     expect(result.error).toBe("plan-invalid");
     expect(result.detail).toContain("rewords without a message");
   });
@@ -343,6 +359,7 @@ describe("apply validation", () => {
     };
 
     const { result } = await run(repo, ["apply"], JSON.stringify(plan));
+
     expect(result.error).toBe("plan-invalid");
     expect(result.detail).toContain("carries a message");
   });
@@ -357,6 +374,7 @@ describe("apply validation", () => {
     };
 
     const { exitCode, result } = await run(repo, ["apply"], JSON.stringify(plan));
+
     expect(exitCode).toBe(0);
     expect(result.step).toBe("applied");
     expect(await logSubjects(repo)).toEqual(["feat: a", "initial commit"]);
@@ -382,6 +400,7 @@ describe("apply validation", () => {
     const plan = { base: "main", steps: [step(list[0] ?? "", "pick")] };
 
     const { exitCode, result } = await run(repo, ["apply"], JSON.stringify(plan));
+
     expect(exitCode).toBe(1);
     expect(result.error).toBe("base-not-ancestor");
     expect(await git(repo, "rev-parse", "HEAD")).toBe(forked);
@@ -399,6 +418,7 @@ describe("apply validation", () => {
     };
 
     const { exitCode, result } = await run(repo, ["apply"], JSON.stringify(plan));
+
     expect(exitCode).toBe(0);
     expect(result.step).toBe("applied");
     expect(await Bun.file(join(repo, "scratch.json")).exists()).toBe(true);
@@ -415,6 +435,7 @@ describe("apply validation", () => {
     };
 
     const { result } = await run(repo, ["apply"], JSON.stringify(plan));
+
     expect(result.error).toBe("dirty-worktree");
     expect(result.detail).toContain("file-0.txt");
   });
@@ -439,10 +460,12 @@ describe("apply", () => {
     };
 
     const { exitCode, result } = await run(repo, ["apply", "--dry-run"], JSON.stringify(plan));
+
     expect(exitCode).toBe(0);
     expect(result.step).toBe("dry-run");
 
     const text = result.plan_text as string;
+
     expect(text).toContain("REWORD");
     expect(text).toContain("DROP");
     expect(text).toContain("feat(parser): add the parser");
@@ -486,6 +509,7 @@ describe("apply", () => {
     };
 
     const { exitCode, result } = await run(repo, ["apply"], JSON.stringify(plan));
+
     expect(exitCode).toBe(0);
     expect(result.step).toBe("applied");
     expect(result.commits).toBe(1);
@@ -494,6 +518,7 @@ describe("apply", () => {
     expect(await git(repo, "log", "-1", "--format=%b")).toBe("Folds the typo fix in.");
 
     const backup = result.backup_ref as string;
+
     expect(backup).toStartWith("rebase-backup-main-");
     expect(await git(repo, "rev-parse", backup)).toBe(before);
   });
@@ -508,6 +533,7 @@ describe("apply", () => {
     };
 
     const { result } = await run(repo, ["apply"], JSON.stringify(plan));
+
     expect(result.step).toBe("applied");
     expect(await logSubjects(repo)).toEqual(["b", "a", "initial commit"]);
   });
@@ -522,6 +548,7 @@ describe("apply", () => {
     };
 
     await run(repo, ["apply"], JSON.stringify(plan));
+
     expect(await Bun.file(join(repo, ".git", "claude-rebase", "todo")).exists()).toBe(false);
   });
 });
@@ -569,9 +596,12 @@ describe("conflicts", () => {
     expect(result.error).toBe("conflict");
 
     const state = result.state as Record<string, unknown>;
+
     expect(state.in_progress).toBe(true);
     expect(state.total).toBe(3);
+
     const conflicted = state.conflicted as Record<string, unknown>[];
+
     expect(conflicted.map((file) => file.path)).toEqual(["f.txt"]);
     expect(conflicted[0]?.markers).toBe(1);
 
@@ -583,13 +613,16 @@ describe("conflicts", () => {
     await startConflict(repo);
 
     const paused = await run(repo, ["status"]);
+
     expect((paused.result.state as Record<string, unknown>).in_progress).toBe(true);
 
     const aborted = await run(repo, ["abort"]);
+
     expect(aborted.result.step).toBe("aborted");
     expect(await logSubjects(repo)).toEqual(["C: three", "B: two", "A: one", "initial commit"]);
 
     const clean = await run(repo, ["status"]);
+
     expect((clean.result.state as Record<string, unknown>).in_progress).toBe(false);
   });
 
@@ -598,6 +631,7 @@ describe("conflicts", () => {
     await startConflict(repo);
 
     const refused = await run(repo, ["continue"]);
+
     expect(refused.exitCode).toBe(1);
     expect(refused.result.error).toBe("unresolved-conflicts");
 
@@ -605,6 +639,7 @@ describe("conflicts", () => {
     await git(repo, "add", "f.txt");
 
     const finished = await run(repo, ["continue"]);
+
     expect(finished.exitCode).toBe(0);
     expect(finished.result.step).toBe("completed");
     expect(await logSubjects(repo)).toEqual(["C: three", "A: one", "initial commit"]);
@@ -617,6 +652,7 @@ describe("conflicts", () => {
     await git(repo, "add", "f.txt");
 
     const { result } = await run(repo, ["continue"]);
+
     expect(result.error).toBe("conflict-markers-staged");
     expect(result.detail).toBe("f.txt");
   });
@@ -626,6 +662,7 @@ describe("conflicts", () => {
     await startConflict(repo);
 
     const { exitCode, result } = await run(repo, ["skip"]);
+
     expect(exitCode).toBe(0);
     expect(result.step).toBe("completed");
     expect(await logSubjects(repo)).toEqual(["A: one", "initial commit"]);
@@ -635,18 +672,21 @@ describe("conflicts", () => {
     const repo = await makeConflictRepo("backup-ref");
     const paused = await startConflict(repo);
     const backup = paused.backup_ref as string;
+
     expect(backup).toStartWith("rebase-backup-main-");
 
     await Bun.write(join(repo, "f.txt"), "three\n");
     await git(repo, "add", "f.txt");
 
     const { result } = await run(repo, ["continue"]);
+
     expect(result.step).toBe("completed");
     expect(result.backup_ref).toBe(backup);
   });
 
   test("continue and abort refuse when no rebase is running", async () => {
     const repo = await makeRepo("idle", ["initial commit"]);
+
     expect((await run(repo, ["continue"])).result.error).toBe("no-rebase-in-progress");
     expect((await run(repo, ["abort"])).result.error).toBe("no-rebase-in-progress");
   });
@@ -693,6 +733,7 @@ describe("failed exec", () => {
     expect(result.backup_ref).toStartWith("rebase-backup-main-");
 
     const state = result.state as Record<string, unknown>;
+
     expect(state.in_progress).toBe(true);
     expect(state.conflicted).toEqual([]);
   });
@@ -704,6 +745,7 @@ describe("failed exec", () => {
     await startRejectedReword(repo);
 
     const { exitCode, result } = await run(repo, ["continue"]);
+
     expect(exitCode).toBe(1);
     expect(result.error).toBe("exec-failed");
     expect(result.step).toBe("continue");
@@ -715,6 +757,7 @@ describe("failed exec", () => {
     await startRejectedReword(repo);
 
     const { exitCode, result } = await run(repo, ["skip"]);
+
     expect(exitCode).toBe(1);
     expect(result.error).toBe("exec-failed");
   });
@@ -724,6 +767,7 @@ describe("failed exec", () => {
     const failure = await startRejectedReword(repo);
 
     const { result } = await run(repo, ["abort"]);
+
     expect(result.step).toBe("aborted");
     expect(result.backup_ref).toBe(failure.backup_ref);
     expect(await logSubjects(repo)).toEqual(["old subject", "initial commit"]);
@@ -738,6 +782,7 @@ describe("routing", () => {
   test("prints usage with no arguments", async () => {
     const repo = await makeRepo("usage", ["initial commit"]);
     const { exitCode, result } = await run(repo, []);
+
     expect(exitCode).toBe(0);
     expect(result.step).toBe("usage");
     expect(result.usage).toContain("/git:rebase <branch|N|X..Y>");
@@ -746,6 +791,7 @@ describe("routing", () => {
   test("rejects an unknown mode", async () => {
     const repo = await makeRepo("unknown-mode", ["initial commit"]);
     const { exitCode, result } = await run(repo, ["frobnicate"]);
+
     expect(exitCode).toBe(1);
     expect(result.error).toBe("unknown-mode");
   });
@@ -753,6 +799,7 @@ describe("routing", () => {
   test("rejects plan with no range", async () => {
     const repo = await makeRepo("no-range", ["initial commit"]);
     const { result } = await run(repo, ["plan"]);
+
     expect(result.error).toBe("missing-range");
   });
 
@@ -767,6 +814,7 @@ describe("routing", () => {
     };
 
     const { exitCode, result } = await run(repo, ["apply", "--dryrun"], JSON.stringify(plan));
+
     expect(exitCode).toBe(1);
     expect(result.error).toBe("unknown-argument");
     expect(result.detail).toContain("--dryrun");
@@ -776,6 +824,7 @@ describe("routing", () => {
   test("rejects a stray argument on a follow-up mode", async () => {
     const repo = await makeRepo("stray-arg", ["initial commit"]);
     const { result } = await run(repo, ["status", "--verbose"]);
+
     expect(result.error).toBe("unknown-argument");
   });
 });

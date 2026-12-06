@@ -57,7 +57,9 @@ describe("propose", () => {
 
     expect(seen.tools).toContain("propose");
     expect(await $.tool.call({ tool: PROPOSE, ...PROPOSAL })).toEqual({ result: ACCEPTED });
+
     await seen.clock.settle();
+
     expect(seen.prompts).not.toContain(ACCEPTED);
     expect(step.posted).toEqual([
       ["propose", JSON.stringify(PROPOSAL)],
@@ -82,7 +84,9 @@ describe("propose", () => {
     await seen.clock.advance(500);
 
     expect(await proposing).toEqual({ result: ACCEPTED });
+
     await seen.clock.settle();
+
     expect(seen.prompts).not.toContain(ACCEPTED);
   });
 
@@ -111,7 +115,9 @@ describe("propose", () => {
     await $.skill.prompt(START_PROMPT);
 
     expect(await $.tool.call({ tool: PROPOSE, ...PROPOSAL })).toEqual({ result: ACCEPTED });
+
     await seen.clock.settle();
+
     expect(seen.prompts).toContain(`Reviewer sent: read ${BATCH}.`);
   });
 
@@ -224,7 +230,9 @@ describe("propose", () => {
     await seen.clock.advance(1_000);
 
     expect(await proposing).toEqual({ result: ACCEPTED });
+
     await seen.clock.settle();
+
     expect(seen.children).toHaveLength(2);
     expect(seen.prompts).not.toContain(ACCEPTED);
   });
@@ -258,7 +266,9 @@ describe("a turn cut short (A2)", () => {
     const step = turnsEnding(on, () => null);
     await $.skill.prompt(START_PROMPT);
     await $.tool.call({ tool: PROPOSE, ...PROPOSAL });
+
     expect(pauses(step)).toEqual([]);
+
     await $.turn.complete(TURN_ABORTED);
 
     expect(pauses(step)).toEqual([JSON.stringify({ id: PROPOSED_ID })]);
