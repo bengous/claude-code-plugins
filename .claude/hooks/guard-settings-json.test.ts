@@ -117,6 +117,7 @@ describe("checkCommand allows non-writes", () => {
 describe("blockMessage", () => {
   test("points at the JSONC source and names how it was caught", () => {
     const msg = blockMessage("sed -i");
+
     expect(msg).toContain(".claude/__settings.jsonc");
     expect(msg).toContain("sed -i");
   });

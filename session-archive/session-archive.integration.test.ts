@@ -169,6 +169,7 @@ describe("isSessionUuid", () => {
 describe("parseArgs", () => {
   test("empty args returns defaults", () => {
     const opts = parseArgs([]);
+
     expect(opts.days).toBe(90);
     expect(opts.hook).toBe(false);
     expect(opts.max).toBe(0);
@@ -179,27 +180,32 @@ describe("parseArgs", () => {
 
   test("--hook sets hook and max defaults to 20", () => {
     const opts = parseArgs(["--hook"]);
+
     expect(opts.hook).toBe(true);
     expect(opts.max).toBe(20);
   });
 
   test("--days 14 sets days", () => {
     const opts = parseArgs(["--days", "14"]);
+
     expect(opts.days).toBe(14);
   });
 
   test("--copy sets copy", () => {
     const opts = parseArgs(["--copy"]);
+
     expect(opts.copy).toBe(true);
   });
 
   test("--max 50 sets max", () => {
     const opts = parseArgs(["--max", "50"]);
+
     expect(opts.max).toBe(50);
   });
 
   test("combined flags work together", () => {
     const opts = parseArgs(["--hook", "--copy", "--days", "7", "--verbose"]);
+
     expect(opts.hook).toBe(true);
     expect(opts.copy).toBe(true);
     expect(opts.days).toBe(7);
@@ -209,6 +215,7 @@ describe("parseArgs", () => {
 
   test("--hook with explicit --max overrides default", () => {
     const opts = parseArgs(["--hook", "--max", "5"]);
+
     expect(opts.hook).toBe(true);
     expect(opts.max).toBe(5);
   });
@@ -299,6 +306,7 @@ describe("last message rule", () => {
     await Bun.write(file, `${messageLine(new Date("2024-01-01"))}${messageLine(last)}${bigLine}`);
 
     const found = await lastMessageTime(file, Bun.file(file).size);
+
     expect(found?.toISOString()).toBe(last.toISOString());
   });
 
@@ -307,6 +315,7 @@ describe("last message rule", () => {
     const dir = await projectWith(tmp.path, messageLine(daysAgo(10)), daysAgo(200));
 
     const [session] = await discoverSessions(dir);
+
     expect(session?.lastActivity.getTime()).toBeGreaterThan(daysAgo(11).getTime());
     expect(shouldArchive(session!, daysAgo(90), new Set())).toBe(false);
   });
@@ -321,6 +330,7 @@ describe("last message rule", () => {
     );
 
     const [session] = await discoverSessions(dir);
+
     expect(session?.lastActivity.getTime()).toBeLessThan(daysAgo(119).getTime());
     expect(shouldArchive(session!, daysAgo(90), new Set())).toBe(true);
   });
@@ -340,9 +350,13 @@ describe("last message rule", () => {
 
 describe("formatBytes", () => {
   test("0 bytes", () => expect(formatBytes(0)).toBe("0 B"));
+
   test("512 bytes", () => expect(formatBytes(512)).toBe("512 B"));
+
   test("1 KB", () => expect(formatBytes(1024)).toBe("1.0 KB"));
+
   test("1 MB", () => expect(formatBytes(1048576)).toBe("1.0 MB"));
+
   test("1 GB", () => expect(formatBytes(1073741824)).toBe("1.0 GB"));
 });
 
@@ -421,6 +435,7 @@ describe("compressSession", () => {
 
     const compressed = await Bun.file(f.dst).arrayBuffer();
     const decompressed = Bun.zstdDecompressSync(new Uint8Array(compressed));
+
     expect(new TextDecoder().decode(decompressed)).toBe(JSONL_CONTENT);
   });
 
@@ -636,6 +651,7 @@ describe("loadArchiveIndex / saveArchiveIndex", () => {
   test("returns empty index when file does not exist", async () => {
     using tmp = tempDir("index-missing");
     const index = await loadArchiveIndex(join(tmp.path, "nonexistent"));
+
     expect(index.version).toBe(1);
     expect(index.entries).toEqual([]);
   });
@@ -646,6 +662,7 @@ describe("loadArchiveIndex / saveArchiveIndex", () => {
     await Bun.write(join(tmp.path, "sessions-index.json"), "not json");
 
     const index = await loadArchiveIndex(tmp.path);
+
     expect(index.entries).toEqual([]);
   });
 
@@ -692,6 +709,7 @@ describe("loadArchiveIndex / saveArchiveIndex", () => {
     );
 
     const index = await loadArchiveIndex(tmp.path);
+
     expect(index.entries.length).toBe(1);
     expect(index.entries[0]?.sessionId).toBe(UUID_A);
   });
@@ -725,6 +743,7 @@ describe("archiveProjects", () => {
     expect(result.errors).toBe(0);
 
     const index = await loadArchiveIndex(join(dir, "archive"));
+
     expect(index.entries.length).toBe(result.archived);
   });
 
@@ -738,7 +757,9 @@ describe("archiveProjects", () => {
     expect(result.errors).toBe(1);
     expect(existsSync(join(dir, `${UUID_A}.jsonl`))).toBe(true);
     expect(existsSync(join(dir, "archive", `${UUID_A}.jsonl.zst`))).toBe(false);
+
     const index = await loadArchiveIndex(join(dir, "archive"));
+
     expect(index.entries.map((e) => e.sessionId).toSorted()).toEqual([UUID_B, UUID_C]);
   });
 
@@ -800,6 +821,7 @@ describe("archiveProjects", () => {
     expect(second.archived).toBe(0); // all already archived
 
     const index = await loadArchiveIndex(join(dir, "archive"));
+
     expect(index.entries.length).toBe(first.archived);
   });
 
@@ -812,6 +834,7 @@ describe("archiveProjects", () => {
 
     const index = await loadArchiveIndex(join(dir, "archive"));
     const archivedIds = index.entries.map((e) => e.sessionId);
+
     expect(archivedIds).not.toContain(uuids.withJsonl);
     expect(archivedIds).not.toContain(uuids.withJsonlAndDir);
   });
@@ -847,11 +870,14 @@ describe("unarchiveSession", () => {
 
     // Restored
     expect(existsSync(join(dir, `${UUID_A}.jsonl`))).toBe(true);
+
     const content = await Bun.file(join(dir, `${UUID_A}.jsonl`)).text();
+
     expect(content).toBe(JSONL_CONTENT);
 
     // Index updated
     const index = await loadArchiveIndex(archiveDir);
+
     expect(index.entries.length).toBe(0);
   });
 
@@ -883,6 +909,7 @@ describe("unarchiveSession", () => {
     await unarchiveSession(UUID_C, dir);
 
     const content = await Bun.file(join(dir, `${UUID_C}.jsonl`)).text();
+
     expect(content).toBe(JSONL_CONTENT);
     expect(existsSync(join(archiveDir, `${UUID_C}.jsonl.gz`))).toBe(false);
   });
@@ -925,10 +952,12 @@ describe("acquireLock / releaseLock", () => {
     const lockfile = join(tmp.path, "test.lock");
 
     const acquired = await acquireLock(lockfile, 1_000);
+
     expect(acquired).toBe(true);
     expect(existsSync(lockfile)).toBe(true);
 
     await releaseLock(lockfile);
+
     expect(existsSync(lockfile)).toBe(false);
   });
 
@@ -940,6 +969,7 @@ describe("acquireLock / releaseLock", () => {
     await writeFile(lockfile, "99999999");
 
     const acquired = await acquireLock(lockfile, 2_000);
+
     expect(acquired).toBe(true);
 
     await releaseLock(lockfile);
@@ -980,6 +1010,7 @@ describe("hook mode (subprocess)", () => {
     });
 
     const exitCode = await proc.exited;
+
     expect(exitCode).toBe(0);
   });
 });
@@ -1064,7 +1095,9 @@ describe("profile", () => {
     expect(existsSync(archivable)).toBe(false);
     expect(existsSync(join(other, "archive", `${UUID_A}.jsonl.zst`))).toBe(true);
     expect(existsSync(unmirrored)).toBe(true);
+
     const errorLog = await Bun.file(join(home, ".claude", ".session-archive-errors.log")).text();
+
     expect(errorLog).toContain(UUID_C);
     expect(errorLog).toContain("no vault copy");
   });

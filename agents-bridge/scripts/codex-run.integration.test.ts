@@ -581,8 +581,11 @@ describe("codex-run CLI", () => {
       existsSync(join(turnDir, "ready")) && existsSync(`${h.log}.pid`);
 
     await cli(h, ["start", h.runDir, "--prompt-file", h.prompt, "--wait", "0"]);
+
     expect(await waitUntil(codexRecorded)).toBe(true);
+
     process.kill(Number(readFileSync(supervisorPid, "utf8")), "SIGKILL");
+
     expect(await waitUntil(() => !alive(supervisorPid))).toBe(true);
 
     const out = await cli(h, ["status", h.runDir]);
@@ -599,11 +602,15 @@ describe("codex-run CLI", () => {
     const supervisorPid = join(turnDir, "supervisor.pid");
 
     await cli(h, ["start", h.runDir, "--prompt-file", h.prompt, "--wait", "0"]);
+
     expect(
       await waitUntil(() => existsSync(join(turnDir, "ready")) && existsSync(`${h.log}.pid`)),
     ).toBe(true);
+
     process.kill(Number(readFileSync(supervisorPid, "utf8")), "SIGKILL");
+
     expect(await waitUntil(() => !alive(supervisorPid))).toBe(true);
+
     rmSync(join(turnDir, "codex.pid"));
     rmSync(join(turnDir, "ready"));
 
@@ -736,11 +743,15 @@ describe("codex-run CLI", () => {
 
     symlinkSync(h.runDir, link);
     await cli(h, ["start", link, "--prompt-file", h.prompt, "--wait", "0"]);
+
     expect(
       await waitUntil(() => existsSync(join(turnDir, "ready")) && existsSync(`${h.log}.pid`)),
     ).toBe(true);
+
     process.kill(Number(readFileSync(supervisorPid, "utf8")), "SIGKILL");
+
     expect(await waitUntil(() => !alive(supervisorPid))).toBe(true);
+
     rmSync(join(turnDir, "codex.pid"));
 
     const out = await cli(h, ["status", h.runDir]);
@@ -836,12 +847,15 @@ describe("codex-run CLI", () => {
 
     await cli(h, ["start", h.runDir, "--prompt-file", h.prompt, "--wait", "0"]);
     await Bun.sleep(800);
+
     expect(alive(`${h.log}.child`)).toBe(true);
 
     const out = await cli(h, ["cancel", h.runDir]);
 
     expect(out.code).toBe(130);
+
     await Bun.sleep(200);
+
     expect(alive(`${h.log}.child`)).toBe(false);
   });
 

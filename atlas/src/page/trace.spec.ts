@@ -56,6 +56,7 @@ describe("curveOf and pointAt", () => {
 
     expect(curve.p0).toEqual([100, 20]);
     expect(curve.p1).toEqual([400, 20]);
+
     close(pointAt(curve, 0), curve.p0);
     close(pointAt(curve, 1), curve.p1);
   });
@@ -235,12 +236,15 @@ describe("frameOf", () => {
     const near = frameOf([dot], [], SCREEN, 1, 60, FIT);
 
     expect(near.w).toBeCloseTo(FIT.w / MAX_ZOOM);
+
     close(center(near), [1000.5, 1000.5]);
 
     const wide: Rect = { x: -1000, y: -1000, w: 9000, h: 9000 };
+
     expect(frameOf([wide], [], SCREEN, 1, 60, FIT)).toEqual(FIT);
 
     const corner = frameOf([{ x: -500, y: -500, w: 10, h: 10 }], [], SCREEN, 1, 60, FIT);
+
     expect(corner.x).toBe(FIT.x);
     expect(corner.y).toBe(FIT.y);
   });

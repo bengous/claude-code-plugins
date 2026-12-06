@@ -672,6 +672,7 @@ describe("parseArgs", () => {
       base: "dev",
       brief: null,
     });
+
     const hours = ["--hours", "9,19", "--tz", "Europe/Paris"];
 
     expect(

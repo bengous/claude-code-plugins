@@ -123,6 +123,7 @@ describe("coalesced", () => {
     });
 
     await expect(request()).rejects.toThrow("the build broke");
+
     await request();
 
     expect(calls).toBe(2);

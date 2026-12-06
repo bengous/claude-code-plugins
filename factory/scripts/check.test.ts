@@ -567,6 +567,7 @@ describe("the CI workflow", () => {
 
   test("merge_group is asked for only where the default branch has a merge queue", () => {
     const facts = withWorkflow("on: [push, pull_request]\njobs:\n  test: {}\n");
+
     expect(missing({ ...facts, rules: QUEUE })).toContain(
       'the CI workflow "CI" runs on merge_group',
     );

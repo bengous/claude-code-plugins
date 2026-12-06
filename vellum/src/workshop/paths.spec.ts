@@ -30,6 +30,7 @@ describe("parseVersion", () => {
 describe("parseProjectPath", () => {
   test("keeps a relative path, normalized", () => {
     const parsed = parseProjectPath("./plans//x/./a.md");
+
     expect(parsed).toEqual({ ok: true, value: "plans/x/a.md" as never });
   });
 

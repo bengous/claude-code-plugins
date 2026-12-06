@@ -22,6 +22,7 @@ describe("orphaned ┐", () => {
     // ┐ at col 10, │ below at col 11
     const diagram = [atCol(10, "┐"), atCol(11, "│")].join("\n");
     const issues = verticalIssues(diagram);
+
     expect(issues.some((m) => m.includes("┐"))).toBe(true);
   });
 
@@ -29,6 +30,7 @@ describe("orphaned ┐", () => {
     const diagram = [atCol(10, "┐"), atCol(10, "│")].join("\n");
     const issues = verticalIssues(diagram);
     const cornerIssues = issues.filter((m) => m.includes("┐"));
+
     expect(cornerIssues).toEqual([]);
   });
 
@@ -36,18 +38,21 @@ describe("orphaned ┐", () => {
     const diagram = [atCol(10, "┐"), atCol(10, "┘")].join("\n");
     const issues = verticalIssues(diagram);
     const cornerIssues = issues.filter((m) => m.includes("┐"));
+
     expect(cornerIssues).toEqual([]);
   });
 
   test("detects ┐ at end of block (no line below)", () => {
     const diagram = atCol(10, "┐");
     const issues = verticalIssues(diagram);
+
     expect(issues.some((m) => m.includes("┐"))).toBe(true);
   });
 
   test("detects ┐ when line below is too short", () => {
     const diagram = [atCol(20, "┐"), "short"].join("\n");
     const issues = verticalIssues(diagram);
+
     expect(issues.some((m) => m.includes("┐"))).toBe(true);
   });
 });
@@ -59,6 +64,7 @@ describe("orphaned ┘", () => {
     // │ at col 16, ┘ at col 15
     const diagram = [atCol(16, "│"), atCol(15, "┘")].join("\n");
     const issues = verticalIssues(diagram);
+
     expect(issues.some((m) => m.includes("┘"))).toBe(true);
   });
 
@@ -66,12 +72,14 @@ describe("orphaned ┘", () => {
     const diagram = [atCol(10, "│"), atCol(10, "┘")].join("\n");
     const issues = verticalIssues(diagram);
     const cornerIssues = issues.filter((m) => m.includes("┘"));
+
     expect(cornerIssues).toEqual([]);
   });
 
   test("detects ┘ at start of block (no line above)", () => {
     const diagram = atCol(10, "┘");
     const issues = verticalIssues(diagram);
+
     expect(issues.some((m) => m.includes("┘"))).toBe(true);
   });
 });
@@ -95,6 +103,7 @@ describe("vertical run gaps", () => {
     ].join("\n");
 
     const issues = verticalIssues(diagram);
+
     expect(issues.some((m) => m.includes("gap"))).toBe(true);
   });
 
@@ -118,18 +127,21 @@ describe("vertical run gaps", () => {
 
     const issues = verticalIssues(diagram);
     const gapIssues = issues.filter((m) => m.includes("gap"));
+
     expect(gapIssues).toEqual([]);
   });
 
   test("passes when vertical run is continuous", () => {
     const diagram = [atCol(50, "│"), atCol(50, "│"), atCol(50, "│")].join("\n");
     const issues = verticalIssues(diagram);
+
     expect(issues).toEqual([]);
   });
 
   test("does not flag short vertical (2 lines) as having a gap", () => {
     const diagram = [atCol(5, "│"), atCol(5, "▼")].join("\n");
     const issues = verticalIssues(diagram);
+
     expect(issues).toEqual([]);
   });
 
@@ -144,6 +156,7 @@ describe("vertical run gaps", () => {
 
     const issues = verticalIssues(diagram);
     const gapIssues = issues.filter((m) => m.includes("gap"));
+
     expect(gapIssues).toEqual([]);
   });
 
@@ -157,6 +170,7 @@ describe("vertical run gaps", () => {
     ].join("\n");
 
     const issues = verticalIssues(diagram);
+
     expect(issues.some((m) => m.includes("gap"))).toBe(true);
   });
 });
@@ -167,6 +181,7 @@ describe("box corners are not orphaned", () => {
   test("┐ in a box is not flagged as orphaned", () => {
     const diagram = ["┌────┐", "│ hi │", "└────┘"].join("\n");
     const issues = verticalIssues(diagram);
+
     expect(issues).toEqual([]);
   });
 
@@ -178,6 +193,7 @@ describe("box corners are not orphaned", () => {
     ].join("\n");
 
     const issues = verticalIssues(diagram);
+
     expect(issues.some((m) => m.includes("┐") && m.includes("col 20"))).toBe(true);
   });
 });
@@ -203,6 +219,7 @@ describe("real-world: agentic-loop diagram", () => {
     ].join("\n");
 
     const issues = verticalIssues(broken);
+
     // Should detect: ┐ at col 54 has no vertical below (│ is at 56)
     expect(issues.length).toBeGreaterThan(0);
     expect(issues.some((m) => m.includes("┐"))).toBe(true);
@@ -229,6 +246,7 @@ describe("real-world: agentic-loop diagram", () => {
     ].join("\n");
 
     const issues = verticalIssues(fixed);
+
     expect(issues).toEqual([]);
   });
 });

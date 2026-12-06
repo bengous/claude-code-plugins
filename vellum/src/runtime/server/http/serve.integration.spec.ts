@@ -78,6 +78,7 @@ describe("the watchdog", () => {
     await checkedAt(120);
 
     expect(Bun.peek.status(expired.promise), "a tab listens, past the grace").toBe("pending");
+
     tab.abort();
     await expired.promise;
     started.stop();
@@ -97,6 +98,7 @@ describe("a server its module left", () => {
     await checkedAt(60);
 
     expect(Bun.peek.status(expired.promise), "past the grace, the tab holds").toBe("pending");
+
     await checkedAt(180);
     tab.abort();
     started.stop();

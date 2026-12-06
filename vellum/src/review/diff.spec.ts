@@ -120,6 +120,7 @@ function firstEdit(edited: string): Parameters<typeof shiftAnnotations>[2] {
 describe("shiftAnnotations", () => {
   test("the document's passages move, and the mark rides along", () => {
     const edit = firstEdit(`n1\nn2\n${VERSION}`);
+
     expect(shiftAnnotations([deleteAt(PLAN, [41, 41])], PLAN, edit)).toEqual([
       deleteAt(PLAN, [43, 43]),
     ]);
@@ -127,6 +128,7 @@ describe("shiftAnnotations", () => {
 
   test("a passage whose lines the edit removed keeps its lines and is marked removed", () => {
     const edit = firstEdit(`n1\nn2\n${VERSION.replace("l11\n", "")}`);
+
     expect(shiftAnnotations([deleteAt(PLAN, [11, 11])], PLAN, edit)).toEqual([
       deleteAt(PLAN, [11, 11], true),
     ]);
@@ -134,6 +136,7 @@ describe("shiftAnnotations", () => {
 
   test("a passage that ends on a removed line is removed too, its lines kept", () => {
     const edit = firstEdit(`n1\nn2\n${VERSION.replace("l11\n", "")}`);
+
     expect(shiftAnnotations([deleteAt(PLAN, [10, 11])], PLAN, edit)).toEqual([
       deleteAt(PLAN, [10, 11], true),
     ]);
@@ -141,6 +144,7 @@ describe("shiftAnnotations", () => {
 
   test("a passage on a line the edit replaced follows the replacement", () => {
     const edit = firstEdit(VERSION.replace("l11\n", "L11\n"));
+
     expect(shiftAnnotations([deleteAt(PLAN, [11, 11])], PLAN, edit)).toEqual([
       deleteAt(PLAN, [11, 11]),
     ]);
@@ -149,6 +153,7 @@ describe("shiftAnnotations", () => {
   test("a passage removed on a second edit takes the version's lines, not the first edit's", () => {
     const base = `n1\nn2\nn3\n${VERSION}`;
     const edit = { version: VERSION, base, text: base.replace("l11\n", "") };
+
     expect(shiftAnnotations([deleteAt(PLAN, [14, 14])], PLAN, edit)).toEqual([
       deleteAt(PLAN, [11, 11], true),
     ]);
@@ -157,6 +162,7 @@ describe("shiftAnnotations", () => {
   test("a passage already removed keeps its lines while its text stays out", () => {
     const base = VERSION.replace("l11\n", "");
     const edit = { version: VERSION, base, text: `n1\nn2\n${base}` };
+
     expect(shiftAnnotations([deleteAt(PLAN, [11, 11], true)], PLAN, edit)).toEqual([
       deleteAt(PLAN, [11, 11], true),
     ]);
@@ -165,6 +171,7 @@ describe("shiftAnnotations", () => {
   test("a passage already removed is removed no more once an edit puts its text back, on its new line", () => {
     const base = VERSION.replace("l11\n", "");
     const edit = { version: VERSION, base, text: `n1\nn2\n${VERSION}` };
+
     expect(shiftAnnotations([deleteAt(PLAN, [11, 11], true)], PLAN, edit)).toEqual([
       deleteAt(PLAN, [13, 13]),
     ]);
@@ -172,26 +179,31 @@ describe("shiftAnnotations", () => {
 
   test("a passage on a line only an earlier edit added goes with the Done that removes it", () => {
     const edit = { version: "a\nb\nc\n", base: "a\nNEW\nb\nc\n", text: "a\nb\nc\nZ\n" };
+
     expect(shiftAnnotations([deleteAt(PLAN, [2, 2])], PLAN, edit)).toEqual([]);
   });
 
   test("a Done that types the version's text back drops a passage on a line only the edit held", () => {
     const edit = { version: "a\nb\nc\n", base: "a\nNEW\nb\nc\n", text: "a\nb\nc\n" };
+
     expect(shiftAnnotations([deleteAt(PLAN, [2, 2])], PLAN, edit)).toEqual([]);
   });
 
   test("a passage over a line only the edit holds is never marked removed: it goes when the edit removes its version line", () => {
     const edit = { version: "a\nb\nc\n", base: "a\nb\nNEW\nc\n", text: "a\nNEW\nc\n" };
+
     expect(shiftAnnotations([deleteAt(PLAN, [2, 3])], PLAN, edit)).toEqual([]);
   });
 
   test("a passage goes when the edit removes a line inside it that only the edit held, though both its ends stay", () => {
     const edit = { version: "a\nb\nc\n", base: "a\nNEW\nb\nc\n", text: "a\nb\nc\nZ\n" };
+
     expect(shiftAnnotations([deleteAt(PLAN, [1, 3])], PLAN, edit)).toEqual([]);
   });
 
   test("a comment with a passage on a line only the edit held loses that passage alone when a Done removes the line", () => {
     const edit = { version: "a\nb\nc\n", base: "a\nNEW\nb\nc\n", text: "a\nb\nc\nZ\n" };
+
     expect(shiftAnnotations([deleteAtBoth("a", [2, 2], [4, 4])], PLAN, edit)).toEqual([
       deleteAt(PLAN, [3, 3]),
     ]);
@@ -199,6 +211,7 @@ describe("shiftAnnotations", () => {
 
   test("a line only the edit holds is told by the diff, not by its text: an added copy of a version line goes too", () => {
     const edit = { version: "a\nb\nc\n", base: "a\nc\nb\nc\n", text: "a\nb\nc\nZ\n" };
+
     expect(shiftAnnotations([deleteAt(PLAN, [2, 2])], PLAN, edit)).toEqual([]);
   });
 
@@ -208,11 +221,13 @@ describe("shiftAnnotations", () => {
     const edit = { version, base: "a\nNEW\nb\nc\n", text: second };
     const kept = shiftAnnotations([deleteAt(PLAN, [2, 2])], PLAN, edit);
     const removed = shiftAnnotations(kept, PLAN, { version, base: second, text: "x\na\nb\nc\n" });
+
     expect([kept, removed]).toEqual([[deleteAt(PLAN, [3, 3])], []]);
   });
 
   test("a passage on a line an earlier edit replaced is the version's: a Done that removes it marks it removed on the replaced line", () => {
     const edit = { version: "a\nb\nc\n", base: "a\nB\nc\n", text: "a\nc\n" };
+
     expect(shiftAnnotations([deleteAt(PLAN, [2, 2])], PLAN, edit)).toEqual([
       deleteAt(PLAN, [2, 2], true),
     ]);
@@ -220,12 +235,14 @@ describe("shiftAnnotations", () => {
 
   test("a line added below a line the edit replaced is the edit's, though the diff puts both in one run", () => {
     const edit = { version: "a\nb\nc\n", base: "a\nB\nNEW\nc\n", text: "a\nB\nc\n" };
+
     expect(shiftAnnotations([deleteAt(PLAN, [3, 3])], PLAN, edit)).toEqual([]);
   });
 
   test("a line added to a plan with no final newline is the edit's, and the version's last line stays the version's", () => {
     const edit = { version: "a\nb\nc", base: "a\nb\nc\nNEW", text: "a\nb\nc" };
     const comments = [deleteAt(PLAN, [4, 4]), { ...deleteAt(PLAN, [3, 3]), id: "b" }];
+
     expect(shiftAnnotations(comments, PLAN, edit)).toEqual([
       { ...deleteAt(PLAN, [3, 3]), id: "b" },
     ]);
@@ -236,6 +253,7 @@ describe("shiftAnnotations", () => {
     const edit = { version, base: "a\nc\nd\n", text: "a\nc\nd\nb\n" };
     const done = shiftAnnotations([deleteAt(PLAN, [2, 2], true)], PLAN, edit);
     const discarded = unshiftAnnotations(done, PLAN, { version, edit: edit.text });
+
     expect([done, discarded]).toEqual([[deleteAt(PLAN, [2, 2], true)], [deleteAt(PLAN, [2, 2])]]);
   });
 
@@ -248,6 +266,7 @@ describe("shiftAnnotations", () => {
     };
 
     const others = [deleteAt(ARTIFACT, [41, 41]), general];
+
     expect(shiftAnnotations(others, PLAN, firstEdit(`n1\nn2\n${VERSION}`))).toEqual(others);
   });
 });
@@ -272,6 +291,7 @@ describe("unshiftAnnotations", () => {
 
   test("another document's annotation comes back unchanged", () => {
     const other = [deleteAt(ARTIFACT, [41, 41], true)];
+
     expect(
       unshiftAnnotations(other, PLAN, { version: VERSION, edit: `n1\nn2\n${VERSION}` }),
     ).toEqual(other);
@@ -279,17 +299,20 @@ describe("unshiftAnnotations", () => {
 
   test("a passage on a line only the edit holds goes with the edit, not onto the version's next line", () => {
     const back = { version: "a\nb\nc\n", edit: "a\nNEW\nb\nc\n" };
+
     expect(unshiftAnnotations([deleteAt(PLAN, [2, 2])], PLAN, back)).toEqual([]);
   });
 
   test("a passage whose range holds a line only the edit holds goes too, though both its ends are the version's", () => {
     const back = { version: "a\nb\nc\n", edit: "a\nNEW\nb\nc\n" };
+
     expect(unshiftAnnotations([deleteAt(PLAN, [1, 3])], PLAN, back)).toEqual([]);
   });
 
   test("of a line added above a line the edit replaced, the added one goes and the replaced one comes back on the version's line", () => {
     const back = { version: "a\nb\nc\n", edit: "a\nNEW\nB\nc\n" };
     const comments = [deleteAt(PLAN, [2, 2]), { ...deleteAt(PLAN, [3, 3]), id: "b" }];
+
     expect(unshiftAnnotations(comments, PLAN, back)).toEqual([
       { ...deleteAt(PLAN, [2, 2]), id: "b" },
     ]);
@@ -298,11 +321,13 @@ describe("unshiftAnnotations", () => {
   test("with no word to tell them apart, the first lines of a longer run are the replaced ones", () => {
     const back = { version: "a\nb\nc\n", edit: "a\nX\nY\nc\n" };
     const comments = [deleteAt(PLAN, [2, 2]), { ...deleteAt(PLAN, [3, 3]), id: "b" }];
+
     expect(unshiftAnnotations(comments, PLAN, back)).toEqual([deleteAt(PLAN, [2, 2])]);
   });
 
   test("a comment with a passage on a line only the edit holds loses that passage alone", () => {
     const back = { version: "a\nb\nc\n", edit: "a\nNEW\nb\nc\n" };
+
     expect(unshiftAnnotations([deleteAtBoth("a", [2, 2], [4, 4])], PLAN, back)).toEqual([
       deleteAt(PLAN, [3, 3]),
     ]);
@@ -313,6 +338,7 @@ describe("goneWithEdit", () => {
   test("counts the comments Discard edit takes whole, not one that keeps a passage", () => {
     const back = { version: "a\nb\nc\n", edit: "a\nNEW\nb\nc\n" };
     const comments = [deleteAt(PLAN, [2, 2]), deleteAtBoth("b", [2, 2], [4, 4])];
+
     expect(goneWithEdit(comments, PLAN, back)).toBe(1);
   });
 
@@ -320,6 +346,7 @@ describe("goneWithEdit", () => {
     const version = "t1\nt2\nt3\n\np5\np6\n\nt8\n";
     const back = { version, edit: version.replace("p6\n", "p6\nADDED\n") };
     const paragraph = [deleteAt(PLAN, [5, 7])];
+
     expect([
       unshiftAnnotations(paragraph, PLAN, back),
       goneWithEdit(paragraph, PLAN, back),

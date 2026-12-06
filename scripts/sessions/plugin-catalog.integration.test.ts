@@ -133,6 +133,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 test("advances a bumped plugin and updates its installed user entry", () => {
   manifest("2.0.0");
   const target = land();
+
   expect(run().code).toBe(0);
   expect(git(catalog, "rev-parse", "HEAD")).toBe(target);
   expect(report().plugins).toContainEqual({
@@ -149,6 +150,7 @@ test("advances a bumped plugin and updates its installed user entry", () => {
 test("advances a plugin without a bump and reports the source change", () => {
   write(join(repo, "different-folder/skill.md"), "changed\n");
   land();
+
   expect(run().code).toBe(0);
   expect(report().plugins[0].entry).toBe("same-version");
   expect(calls()).toContain("changed, same version 1.0.0");
@@ -158,6 +160,7 @@ test("advances a plugin without a bump and reports the source change", () => {
 test("advances unrelated files without a notification", () => {
   write(join(repo, "README.md"), "docs\n");
   const target = land();
+
   expect(run().code).toBe(0);
   expect(git(catalog, "rev-parse", "HEAD")).toBe(target);
   expect(report()).toMatchObject({ catalog: { kind: "moved" }, plugins: [], notified: false });
@@ -174,6 +177,7 @@ test("blocks tracked local edits and names the file and repair", () => {
   write(join(catalog, "different-folder/skill.md"), "keep my edit\n");
   manifest("2.0.0");
   land();
+
   expect(run().code).toBe(0);
   expect(report().catalog).toMatchObject({ kind: "blocked", files: ["different-folder/skill.md"] });
   expect(readFileSync(join(catalog, "different-folder/skill.md"), "utf8")).toBe("keep my edit\n");
@@ -185,6 +189,7 @@ test("blocks an untracked file that checkout would overwrite", () => {
   write(join(catalog, "different-folder/new.md"), "keep this\n");
   write(join(repo, "different-folder/new.md"), "landed\n");
   land();
+
   expect(run().code).toBe(0);
   expect(report().catalog.kind).toBe("blocked");
   expect(calls()).toContain("different-folder/new.md");
@@ -196,6 +201,7 @@ test("installs dependencies after a lockfile change", () => {
   write(join(repo, "different-folder/package.json"), "{}\n");
   write(join(repo, "different-folder/bun.lock"), "lock\n");
   land();
+
   expect(run().code).toBe(0);
   expect(report().plugins[0].install).toBe("ok");
   expect(calls()).toContain(`bun install --cwd ${catalog}/different-folder --frozen-lockfile`);
@@ -205,6 +211,7 @@ test("reports an update failure with a critical notification", () => {
   manifest("2.0.0");
   land();
   write(join(root, "fail-update"), "");
+
   expect(run().code).toBe(0);
   expect(report().plugins[0].entry.failed).toContain("update refused");
   expect(calls()).toContain("-u critical");
@@ -215,6 +222,7 @@ test("refuses sync without the catalog lock and preserves the main checkout", ()
   git(repo, "worktree", "unlock", catalog);
   const head = git(repo, "rev-parse", "HEAD");
   const result = run();
+
   expect(result.code).toBe(1);
   expect(result.err).toContain("No worktree locked with reason: claude plugin catalog");
   expect(git(repo, "symbolic-ref", "--short", "HEAD")).toBe("dev");
@@ -225,11 +233,14 @@ test("refuses sync without the catalog lock and preserves the main checkout", ()
 test("setup creates, locks and repairs a missing catalog without moving the main checkout", () => {
   git(repo, "worktree", "unlock", catalog);
   git(repo, "worktree", "remove", catalog);
+
   expect(run("setup").code).toBe(0);
   expect(git(repo, "worktree", "list", "--porcelain")).toContain("locked claude plugin catalog");
   expect(git(catalog, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", "origin/dev"));
   expect(run("setup").code).toBe(0);
+
   rmSync(catalog, { recursive: true });
+
   expect(run("setup").code).toBe(0);
   expect(git(repo, "symbolic-ref", "--short", "HEAD")).toBe("dev");
 });
@@ -246,6 +257,7 @@ test("status reports the marketplace, units and absent catalog entries without w
     }),
   );
   const result = run("status");
+
   expect(result.code).toBe(0);
   expect(result.out).toContain(catalog);
   expect(result.out).toContain("even with origin/dev");
@@ -265,6 +277,7 @@ test("rechecks origin/dev after notification and processes another landing", () 
     join(root, "bin/notify-send"),
     `#!/usr/bin/env bash\nset -euo pipefail\ngit -C '${repo}' push -q origin dev\n`,
   );
+
   expect(run().code).toBe(0);
   expect(git(catalog, "rev-parse", "HEAD")).toBe(target);
   expect(
@@ -279,6 +292,7 @@ test("archives a renamed plugin without updating or reinstalling it", () => {
     JSON.stringify({ name: "bengous-plugins", plugins: [] }),
   );
   land();
+
   expect(run().code).toBe(0);
   expect(report().plugins[0]).toMatchObject({
     name: "example",
@@ -296,9 +310,12 @@ test("leaves the catalog in place when the installed entries are unreadable, so 
   manifest("2.0.0");
   const target = land();
   write(installed, valid.slice(0, 10));
+
   expect(run().code).toBe(1);
   expect(git(catalog, "rev-parse", "HEAD")).toBe(old);
+
   write(installed, valid);
+
   expect(run().code).toBe(0);
   expect(git(catalog, "rev-parse", "HEAD")).toBe(target);
   expect(report().plugins[0].entry).toBe("updated");
@@ -311,6 +328,7 @@ test("records a notification failure without failing sync", () => {
     join(root, "bin/notify-send"),
     "#!/usr/bin/env bash\necho 'no notification bus' >&2\nexit 1\n",
   );
+
   expect(run().code).toBe(0);
   expect(report()).toMatchObject({ notified: false, notifyError: "no notification bus" });
 });
@@ -325,6 +343,7 @@ test("ignores harmless untracked files and project-only installations", () => {
   );
   manifest("2.0.0");
   land();
+
   expect(run().code).toBe(0);
   expect(report().plugins[0].entry).toBe("not-installed");
   expect(calls()).not.toContain("claude plugin update");
@@ -335,6 +354,7 @@ test("records an unavailable notification executable without losing the report",
   manifest("2.0.0");
   land();
   write(join(root, "bin/notify-send"), "#!/missing/catalog-test-interpreter\n");
+
   expect(run().code).toBe(0);
   expect(report().notified).toBe(false);
   expect(report().notifyError).toContain("notify-send");

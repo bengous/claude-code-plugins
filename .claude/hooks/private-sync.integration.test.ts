@@ -124,9 +124,11 @@ describe("private-sync hook", () => {
 
     expect(exitCode).toBe(0);
     expect(JSON.parse(stdout)).toEqual({ ...cloneMessage(), hookSpecificOutput: RELOAD });
+
     pointsTo(join(project, "plans"), join(privateDir(), "plans"));
     pointsTo(join(project, ".scratch"), join(privateDir(), "scratch"));
     pointsTo(join(project, ".claude/skills/demo-skill"), join(privateDir(), "skills/demo-skill"));
+
     expect(readlinkSync(join(project, "plans"))).toBe(".private/plans");
     expect(readlinkSync(join(project, ".claude/skills/demo-skill"))).toBe(
       "../../.private/skills/demo-skill",
@@ -164,6 +166,7 @@ describe("private-sync hook", () => {
     await runHook(project);
 
     pointsTo(join(project, ".scratch"), join(privateDir(), "scratch"));
+
     expect(await status(project)).toBe("");
   });
 
@@ -177,9 +180,11 @@ describe("private-sync hook", () => {
 
     expect(exitCode).toBe(0);
     expect(JSON.parse(stdout)).toEqual({ hookSpecificOutput: RELOAD });
+
     pointsTo(join(linked, "plans"), join(privateDir(), "plans"));
     pointsTo(join(linked, ".scratch"), join(privateDir(), "scratch"));
     pointsTo(join(linked, ".claude/skills/demo-skill"), join(privateDir(), "skills/demo-skill"));
+
     expect(existsSync(join(linked, ".private"))).toBe(false);
     expect(await status(linked)).toBe("");
   });
@@ -200,7 +205,9 @@ describe("private-sync hook", () => {
     expect(readFileSync(join(project, ".claude/skills/demo-skill/SKILL.md"), "utf8")).toBe(
       "a public skill\n",
     );
+
     pointsTo(join(project, ".scratch"), join(privateDir(), "scratch"));
+
     expect(await status(project)).toBe("");
   });
 
@@ -214,6 +221,7 @@ describe("private-sync hook", () => {
     expect(exitCode).toBe(0);
     expect(JSON.parse(stdout)).toEqual(cloneMessage());
     expect(existsSync(join(project, ".claude"))).toBe(false);
+
     pointsTo(join(project, "plans"), join(privateDir(), "plans"));
   });
 
@@ -237,7 +245,9 @@ describe("private-sync hook", () => {
     const { exitCode } = await runHook(project, { GIT_DIR: join(other, ".git") });
 
     expect(exitCode).toBe(0);
+
     pointsTo(join(project, ".claude/skills/demo-skill"), join(privateDir(), "skills/demo-skill"));
+
     expect(readFileSync(excludeFile(), "utf8")).toContain("/.claude/skills/demo-skill\n");
     expect(readFileSync(join(other, ".git/info/exclude"), "utf8")).toBe(otherExclude);
     expect(readdirSync(other).toSorted()).toEqual([".git", "README.md"]);

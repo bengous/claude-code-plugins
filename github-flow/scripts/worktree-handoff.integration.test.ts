@@ -139,6 +139,7 @@ describe("parseArgs", () => {
 
   test("install defaults to detection and keeps an explicit command", () => {
     const detect = parseArgs(["layer-2", "--base", "x"]);
+
     expect(detect.ok && detect.options.install).toEqual({ kind: "detect" });
 
     const command = parseArgs([
@@ -186,7 +187,9 @@ describe("worktree-handoff.ts", () => {
 
     expect(result.ok).toBe(true);
     expect(exitCode).toBe(0);
+
     const worktree = result.worktree as string;
+
     expect(worktree).toBe(join(repo, "..", "repo-layer-2"));
     expect(result.linked).toBe(2);
     expect(result.links_missing).toEqual([".env.local"]);
@@ -200,6 +203,7 @@ describe("worktree-handoff.ts", () => {
     expect(await git(worktree, "status", "--porcelain")).toBe("");
 
     const exclude = await Bun.file(join(repo, ".git", "info", "exclude")).text();
+
     expect(exclude).toContain("\n.gh/\n");
   });
 
@@ -207,18 +211,23 @@ describe("worktree-handoff.ts", () => {
     const repo = await makeRepo();
     await run(repo, ["layer-2", "--base", "origin/layer-1", "--install", ""]);
     const { result } = await run(repo, ["layer-2", "--base", "origin/layer-1", "--install", ""]);
+
     expect(result.error).toBe("branch-exists");
+
     const exclude = await Bun.file(join(repo, ".git", "info", "exclude")).text();
+
     expect(exclude.split("\n").filter((line) => line === ".gh/")).toHaveLength(1);
   });
 
   test("refuses a missing handoff and an unknown base", async () => {
     const repo = await makeRepo();
     const missing = await run(repo, ["layer-3", "--base", "origin/layer-1", "--install", ""]);
+
     expect(missing.result.error).toBe("handoff-missing");
     expect(missing.result.detail).toContain("layer-2.md");
 
     const badBase = await run(repo, ["layer-2", "--base", "origin/nope", "--install", ""]);
+
     expect(badBase.result.error).toBe("base-not-found");
     expect(badBase.result.detail).toContain("origin/layer-1");
   });
@@ -291,6 +300,7 @@ describe("worktree-handoff.ts", () => {
 
     await Bun.write(join(repo, ".gh", "handoffs", "layer-3.md"), "# Handoff layer-3\n");
     const failed = await run(repo, ["layer-3", "--base", "origin/layer-1", "--install", "false"]);
+
     expect(failed.result.error).toBe("install-failed");
   });
 });

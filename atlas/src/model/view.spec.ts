@@ -619,6 +619,7 @@ function expectWellFormed(tree: Tree, container: string | null): void {
 
     if (from === to) {
       expect(carriers).toEqual([]);
+
       continue;
     }
 
@@ -637,7 +638,9 @@ function expectWellFormed(tree: Tree, container: string | null): void {
     expect(shown.has(a.from) && shown.has(a.to)).toBe(true);
     expect(boxes.includes(a.from) || boxes.includes(a.to)).toBe(true);
     expect(seen.has(pair(a))).toBe(false);
+
     seen.add(pair(a));
+
     expect(a.two).toBe(a.links.some((i) => tree.map.links[i]?.two === true));
 
     if (a.two) {

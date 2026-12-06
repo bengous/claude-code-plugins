@@ -155,6 +155,7 @@ test("every job that reads the App's key runs in the environment only dev reache
       if (!JSON.stringify(job).includes("secrets.AGENTS_APP_KEY")) continue;
 
       readers.push(`${file}:${name}`);
+
       expect(workflow.on).not.toHaveProperty("pull_request");
       expect(job.environment).toEqual(ENVIRONMENT);
     }

@@ -357,10 +357,12 @@ test("the chat hides exactly what the pane shows as a recommendation", async ($,
   const ui = await $.ui.mount({ ...PANE, surface: "desktop" });
 
   await ui.press({ key: "toggle-1" });
+
   expect((await ui.find({ key: "recommendation-1" }))?.text).toBe(
     "Postgres,\non the managed tier.",
   );
   expect(await ui.find({ text: /run the migration/u })).toBeUndefined();
+
   await ui.unmount();
 });
 
@@ -368,9 +370,11 @@ test("a turn that ends on a round opens it in the pane, recommendations hidden",
   const world = await started($, on);
 
   await ended($, "No round here.");
+
   expect(world.opens()).toBe(0);
 
   await ended($, ROUND);
+
   expect(world.opens()).toBe(1);
 
   for (const surface of SURFACES) {
@@ -382,6 +386,7 @@ test("a turn that ends on a round opens it in the pane, recommendations hidden",
     expect((await ui.find({ key: "toggle-1" }))?.text).toBe("Peek at Claude's");
     expect(await ui.find({ key: "send" })).toBeUndefined();
     expect(await ui.find({ key: "drop" })).toBeUndefined();
+
     await ui.unmount();
   }
 });
@@ -395,6 +400,7 @@ test("a round followed by a tool call in the same turn still opens", async ($, o
     message("assistant", ""),
   );
   await ended($, "");
+
   expect(world.opens()).toBe(1);
 });
 
@@ -430,14 +436,17 @@ test("a recommendation written after a tool call is hidden in the chat as in the
   const ui = await $.ui.mount({ ...PANE, surface: "desktop" });
 
   await ui.press({ key: "toggle-1" });
+
   expect((await ui.find({ key: "recommendation-1" }))?.text).toBe(
     "Postgres,\n\nsince the team runs it.",
   );
+
   await ui.unmount();
 
   const after = "➡️ That settles the database.";
 
   world.messages.push(message("user", "Grill answers:\nQ1: MySQL"), message("assistant", after));
+
   expect(await drawnReply($, world, "terminal", after)).toBe(after);
 });
 
@@ -480,10 +489,12 @@ test("a reload brings back the round nobody answered, with the answers recorded"
   const world = await started($, on, [], waiting());
 
   expect(world.opens()).toBe(1);
+
   const ui = await $.ui.mount({ ...PANE, surface: "desktop" });
 
   expect((await ui.find({ key: "question-2" }))?.text).toContain("Who owns the migration?");
   expect((await ui.find({ key: "choice-3-a" }))?.props.variant).toBe("primary");
+
   await ui.unmount();
 });
 
@@ -513,6 +524,7 @@ test("a round brought back holds the answers recorded, and nothing typed and not
   expect((await pane.find({ key: "answer-1" }))?.props.value).toBe("");
   expect((await pane.find({ key: "answer-2" }))?.props.value).toBe("Ops");
   expect((await pane.find({ key: "answer-3" }))?.props.value).toBe("");
+
   await pane.unmount();
 });
 
@@ -526,9 +538,11 @@ test("a round already sent is not brought back by a reload", async ($, on) => {
   await reloaded($);
 
   expect(world.opens()).toBe(1);
+
   const ui = await $.ui.mount({ ...PANE, surface: "desktop" });
 
   expect((await ui.find({ type: "Text" }))?.text).toBe("No round is waiting for your answers.");
+
   await ui.unmount();
 });
 
@@ -571,6 +585,7 @@ test("the scribe's folder keeps itself out of git", async ($, on) => {
   const world = await started($, on);
 
   await ended($, ROUND);
+
   expect(world.files.get("/work/.claude/griller/.gitignore")).toBe("*\n");
   expect(world.files.has(STATE)).toBe(true);
 });
@@ -583,6 +598,7 @@ test("a press on Peek reveals that one recommendation, and Hide hides it", async
     const ui = await $.ui.mount({ ...PANE, surface });
 
     await ui.press({ key: "toggle-2" });
+
     expect((await ui.find({ key: "recommendation-2" }))?.text).toBe(
       "The platform team,\nwith the DBA on call.",
     );
@@ -590,7 +606,9 @@ test("a press on Peek reveals that one recommendation, and Hide hides it", async
     expect((await ui.find({ key: "toggle-2" }))?.text).toBe("Hide");
 
     await ui.press({ key: "toggle-2" });
+
     expect(await ui.find({ text: /platform team/u })).toBeUndefined();
+
     await ui.unmount();
   }
 });
@@ -601,15 +619,18 @@ test("an answer recorded with Enter keeps the recommendation hidden; typing alon
   const ui = await $.ui.mount({ ...PANE, surface: "desktop" });
 
   await ui.input({ key: "answer-1", text: "MySQL", kind: "change" });
+
   expect((await ui.find({ type: "Text", text: /answered/u }))?.text).toBe(
     "0 of 3 answered · 0 used Claude's",
   );
 
   await ui.input({ key: "answer-1", text: "MySQL", kind: "submit" });
+
   expect((await ui.find({ key: "answer-1" }))?.props.submitLabel).toBe("Update");
   expect(await ui.find({ text: RECOMMENDATIONS })).toBeUndefined();
   expect(await ui.find({ key: "take-1" })).toBeUndefined();
   expect((await ui.find({ key: "toggle-1" }))?.text).toBe("Peek at Claude's");
+
   await ui.unmount();
 });
 
@@ -623,18 +644,21 @@ test("a picked choice records the answer and keeps the recommendation hidden", a
     expect(await ui.find({ key: "choice-1-a" })).toBeUndefined();
     expect((await ui.find({ key: "choice-3-a" }))?.text).toBe("(a)");
     expect((await ui.find({ key: "choice-3-b" }))?.text).toBe("(b)");
+
     await ui.unmount();
   }
 
   const ui = await $.ui.mount({ ...PANE, surface: "desktop" });
 
   await ui.press({ key: "choice-3-b" });
+
   expect((await ui.find({ key: "choice-3-b" }))?.props.variant).toBe("primary");
   expect(await ui.find({ text: RECOMMENDATIONS })).toBeUndefined();
   expect((await ui.find({ type: "Text", text: /answered/u }))?.text).toBe(
     "1 of 3 answered · 0 used Claude's",
   );
   expect((await ui.find({ key: "answer-3" }))?.props.value).toBe("");
+
   await ui.unmount();
 });
 
@@ -650,16 +674,20 @@ test("the answer that completes the round scrolls the pane to Send, and no edit 
 
   await ui.input({ key: "answer-1", text: "MySQL", kind: "submit" });
   await ui.input({ key: "answer-2", text: "The DBA", kind: "submit" });
+
   expect(scrolls()).toHaveLength(0);
 
   await ui.press({ key: "choice-3-a" });
+
   expect(scrolls()).toHaveLength(1);
 
   await ui.input({ key: "answer-1", text: "SQLite", kind: "submit" });
   await ui.press({ key: "choice-3-b" });
   await ui.press({ key: "toggle-2" });
   await ui.press({ key: "take-2" });
+
   expect(scrolls()).toHaveLength(1);
+
   await ui.unmount();
 });
 
@@ -670,6 +698,7 @@ test("an answer that matches the recommendation by chance stays the person's own
   const ui = await $.ui.mount({ ...PANE, surface: "desktop" });
 
   await ui.input({ key: "answer-1", text: "Postgres", kind: "submit" });
+
   expect((await ui.find({ key: "toggle-1" }))?.text).toBe("Peek at Claude's");
   expect(await ui.find({ text: /Using Claude's answer/u })).toBeUndefined();
 
@@ -682,9 +711,11 @@ test("an answer that matches the recommendation by chance stays the person's own
     kind: "submit",
   });
   await ui.press({ key: "choice-3-a" });
+
   expect((await ui.find({ type: "Text", text: /answered/u }))?.text).toBe(
     "3 of 3 answered · 1 used Claude's",
   );
+
   await ui.press({ key: "send" });
   await ui.unmount();
 
@@ -730,7 +761,9 @@ test("Send returns the final answers alone, and the journal keeps every gesture"
   await ui.press({ key: "choice-3-a" });
   await ui.input({ key: "answer-3", text: "Not before the audit", kind: "submit" });
   await ui.press({ key: "send" });
+
   expect(await ui.find({ key: "send" })).toBeUndefined();
+
   await ui.unmount();
 
   expect(world.prompts).toEqual([
@@ -758,6 +791,7 @@ test("Send returns the final answers alone, and the journal keeps every gesture"
   const after = await $.ui.mount({ ...PANE, surface: "desktop" });
 
   expect(await after.find({ key: "question-1" })).toBeUndefined();
+
   await after.unmount();
 });
 
@@ -786,6 +820,7 @@ test("the typing in a field is one journal line, written once the field loses th
   expect(world.files.get(JOURNAL)).toBe(journaled);
 
   await focused($, "toggle-1");
+
   expect(eventsIn(world)).toEqual([
     { kind: "open", questions: [1, 2, 3] },
     { kind: "draft", q: 1, text: "MySQL" },
@@ -854,9 +889,11 @@ test("a save that keeps failing keeps the answers in the pane with the failure, 
   expect(world.prompts).toEqual([
     ["Grill answers:", "Q1: answer 1", "Q2: answer 2", "Q3: answer 3"].join("\n"),
   ]);
+
   const after = await $.ui.mount({ ...PANE, surface: "desktop" });
 
   expect(await after.find({ key: "question-1" })).toBeUndefined();
+
   await after.unmount();
 });
 
@@ -895,6 +932,7 @@ test(
     }
 
     expect(await band.find({ key: "drop" })).toBeDefined();
+
     // The press on Send is the person's, so the pane it opens is placed at any width.
     world.place(true);
     world.drops.push("held by another mod");
@@ -903,9 +941,11 @@ test(
     expect(world.prompts).toEqual([]);
     expect(world.toasts.at(-1)).toBe("griller: the answers were not sent: held by another mod");
     expect(await band.find({ key: "question-1" })).toBeUndefined();
+
     const pane = await $.ui.mount({ ...PANE, surface: "desktop" });
 
     expect((await pane.find({ key: "answer-1" }))?.props.value).toBe("answer 1");
+
     await pane.unmount();
     await band.unmount();
 
@@ -915,6 +955,7 @@ test(
     expect((await after.find({ type: "Text" }))?.text).toBe(
       "No round is waiting for your answers.",
     );
+
     await after.unmount();
   },
 );
@@ -931,9 +972,11 @@ test("a Send refused while the pane cannot be placed brings the round back in th
   await ui.unmount();
 
   expect(world.prompts).toEqual([]);
+
   const band = await $.ui.mount(BAND);
 
   expect((await band.find({ key: "answer-1" }))?.props.value).toBe("answer 1");
+
   await band.unmount();
 });
 
@@ -974,9 +1017,11 @@ test(
     expect(world.files.get(TRANSCRIPT)).toBe(ABANDONED);
 
     await reloaded($);
+
     expect(world.opens()).toBe(1);
 
     await ended($, NEXT);
+
     expect(world.files.get(TRANSCRIPT)).toBe(
       `${ABANDONED}\n---\n\n**Q4** - **Backups**: Who restores a backup?\n\n**Answer:** _not answered yet_\n`,
     );
@@ -993,20 +1038,28 @@ test("in the band, Drop round drops the round unsent, as the pane's close does",
   expect((await band.find({ type: "Text", text: /ctrl\+x/u }))?.text).toBe(
     "ctrl+x then tab to focus",
   );
+
   await band.input({ key: "answer-1", text: "MySQL", kind: "submit" });
+
   expect(await band.find({ key: "send" })).toBeUndefined();
+
   await band.press({ key: "drop" });
 
   expect(await band.find({ key: "question-1" })).toBeUndefined();
+
   await band.unmount();
+
   expect(eventsIn(world).at(-1)).toEqual({ kind: "close", questions: [1, 2, 3] });
   expect(world.files.get(TRANSCRIPT)).toBe(ABANDONED);
 
   await reloaded($);
+
   expect(world.opens()).toBe(1);
+
   const after = await $.ui.mount(BAND);
 
   expect(await after.find({ key: "question-1" })).toBeUndefined();
+
   await after.unmount();
 });
 
@@ -1024,7 +1077,9 @@ test("in the band, Enter on an empty field records nothing and keeps the round",
   expect((await band.find({ type: "Text", text: /answered/u }))?.text).toBe(
     "1 of 3 answered · 0 used Claude's",
   );
+
   await band.unmount();
+
   expect(eventsIn(world).at(-1)).toEqual({ kind: "choice", q: 3, text: "(a)" });
 });
 
@@ -1189,6 +1244,7 @@ test("a round asked while another waits closes it unsent, and each question aske
   expect((await pane.find({ type: "Text", text: /answered/u }))?.text).toBe(
     "2 of 3 answered · 1 used Claude's",
   );
+
   await pane.unmount();
 
   expect(eventsIn(world).slice(-2)).toEqual([
@@ -1251,7 +1307,9 @@ test("a question asked again with a new recommendation keeps the answer taken fr
   expect((await pane.find({ type: "Text", text: /answered/u }))?.text).toBe(
     "1 of 3 answered · 0 used Claude's",
   );
+
   await pane.unmount();
+
   expect(world.files.get(TRANSCRIPT)).toMatch(
     /Who owns the migration\?\n\n\*\*Answer:\*\* The platform team,\nwith the DBA on call\.\n\n\*\*Q3\*\*[^\n]*\n\n\*\*Answer:\*\* _not answered yet_\n$/u,
   );
@@ -1289,11 +1347,13 @@ test("after a /clear the old round leaves the pane, and nothing of the old conve
 
   await switched($, world, "session-2", "clear");
   world.messages.splice(0);
+
   expect(world.closes()).toBe(closed + 1);
 
   const pane = await $.ui.mount({ ...PANE, surface: "desktop" });
 
   expect((await pane.find({ type: "Text" }))?.text).toBe("No round is waiting for your answers.");
+
   await pane.unmount();
 
   await ended($, "❓ **Rollback**: Who decides a rollback?\n\n➡️ The on-call lead\n\n---");
@@ -1320,12 +1380,14 @@ test("a resume reopens the resumed session's own waiting round, and leaves the o
   const before = firstSessionFiles(world);
 
   await switched($, world, "session-2", "resume");
+
   expect(world.opens()).toBe(2);
 
   const pane = await $.ui.mount({ ...PANE, surface: "desktop" });
 
   expect((await pane.find({ key: "choice-3-a" }))?.props.variant).toBe("primary");
   expect((await pane.find({ key: "choice-3-b" }))?.props.variant).toBeUndefined();
+
   await pane.unmount();
 
   expect(eventsIn(world, OTHER.journal)).toEqual([{ kind: "reopen", questions: [1, 2, 3] }]);

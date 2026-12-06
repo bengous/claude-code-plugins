@@ -305,6 +305,7 @@ describe("a run whose agent the engine no longer runs", () => {
     await seen.clock.advance(GRACE_MS - 1);
 
     expect(review.posted).toEqual([]);
+
     await seen.clock.advance(1);
 
     expect(review.posted).toEqual([ended(1, { kind: "failed", why: LOST })]);

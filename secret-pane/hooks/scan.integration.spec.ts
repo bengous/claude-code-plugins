@@ -507,12 +507,14 @@ describe("scanChanges on a real repository", () => {
       expect(await scanChanges(host, HERE, [PAT])).toEqual({ kind: "clean" });
 
       await writeFile(join(repo, ".env"), `TOKEN=${PAT}\n`);
+
       expect(await scanChanges(host, { ...HERE, options: ["-C", repo] }, [PAT])).toEqual({
         kind: "found",
         files: [{ path: ".env", where: "untracked" }],
       });
 
       await git(repo, "add", ".env");
+
       expect(await scanChanges(host, HERE, [PAT])).toEqual({
         kind: "found",
         files: [{ path: ".env", where: "tracked" }],
@@ -520,11 +522,13 @@ describe("scanChanges on a real repository", () => {
 
       await git(repo, "rm", "-q", "--cached", ".env");
       await writeFile(join(repo, ".gitignore"), ".env\n");
+
       expect(await scanChanges(host, HERE, [PAT])).toEqual({ kind: "clean" });
 
       await git(repo, "add", ".gitignore");
       await git(repo, "commit", "-qm", "ignore");
       await writeFile(join(repo, ".gitignore"), `.env\n# ${PAT}\n`);
+
       expect(await scanChanges(host, HERE, [PAT])).toEqual({
         kind: "found",
         files: [{ path: ".gitignore", where: "tracked" }],

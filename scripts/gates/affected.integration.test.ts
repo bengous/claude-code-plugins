@@ -386,6 +386,7 @@ describe("baseOf", () => {
     const env = { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "push", GITHUB_EVENT_PATH: event };
 
     expect(await baseOf(undefined, env)).toEqual({ kind: "push", before: "0123abc" });
+
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -401,6 +402,7 @@ describe("baseOf", () => {
     await expect(baseOf(undefined, { ...push, GITHUB_EVENT_PATH: event })).rejects.toThrow(
       `${event} names no before`,
     );
+
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -432,5 +434,6 @@ test("github-output appends its lines to $GITHUB_OUTPUT, the kits read off the c
   expect(readFileSync(output, "utf8")).toBe(
     'earlier=1\nall=true\nunits=[]\nkits=["vellum","todos","secret-pane","pinpoint","atlas","griller"]\ne2e=true\n',
   );
+
   rmSync(dir, { recursive: true, force: true });
 });

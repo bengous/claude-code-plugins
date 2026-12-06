@@ -199,7 +199,9 @@ describe("races between processes", () => {
     const [outcomes] = await Promise.all([exits, reading]);
 
     expect(outcomes).toEqual(writers.map(() => ({ code: 0, stderr: "" })));
+
     const labels = new Set(wholes.values());
+
     expect([...seen].filter((read) => !labels.has(read))).toEqual([]);
     expect([...seen].some((read) => read !== "previous")).toBe(true);
     expect(wholePayloadIn(target, wholes)).toBeOneOf(writerPayloads.map(({ label }) => label));
@@ -246,6 +248,7 @@ describe("a writer killed mid-write", () => {
       expect(writing).toBeDefined();
       expect(writer.signalCode).toBe("SIGKILL");
       expect(wholePayloadIn(target, wholes)).toBeOneOf(["previous", "a", "b"]);
+
       const others = readdirSync(attemptDir).filter((name) => name !== "state.txt");
 
       for (const name of others) {
@@ -270,6 +273,7 @@ describe.skipIf(process.platform !== "win32")("a folder another process holds on
 
     try {
       expect(await refusedAsHeld(rename(from, to))).toBe(true);
+
       await rename(from, to, { heldRetryMs: 5000 });
     } finally {
       holder.kill("SIGKILL");
@@ -286,6 +290,7 @@ describe.skipIf(process.platform !== "win32")("a folder another process holds on
 
     try {
       const startedAt = Date.now();
+
       expect(await refusedAsHeld(rename(from, to, { heldRetryMs: 300 }))).toBe(true);
       expect(Date.now() - startedAt).toBeGreaterThanOrEqual(300);
     } finally {

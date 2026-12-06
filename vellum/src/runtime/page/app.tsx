@@ -153,7 +153,7 @@ const panels = pageExtensions.flatMap(({ id, panel }) =>
 );
 
 function App(): JSX.Element {
-  // oxlint-disable-next-line react/rules-of-hooks -- `panels` is the registry, fixed at load: the hooks are called in one order at every render.
+  // oxlint-disable-next-line react/rules-of-hooks, react/hooks -- `panels` is the registry, fixed at load: the hooks are called in one order at every render.
   const shownPanels = panels.filter(({ panel: { useShown } }) => useShown());
   const comments = usePage(takesComments);
   const commentedDoc = usePage(commented);

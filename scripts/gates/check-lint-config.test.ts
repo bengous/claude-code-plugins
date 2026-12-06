@@ -42,6 +42,7 @@ describe("checkCategories", () => {
 
   test("fails a category lowered to warn", () => {
     const failures = checkCategories({ ...GOOD_CATEGORIES, pedantic: "warn" });
+
     expect(failures).toHaveLength(1);
     expect(failures[0]).toContain("categories.pedantic");
   });
@@ -72,6 +73,7 @@ describe("checkIgnorePatterns", () => {
 
   test("fails a freshly added pattern", () => {
     const failures = checkIgnorePatterns([...GOOD_PATTERNS, "scripts/**"]);
+
     expect(failures).toHaveLength(1);
     expect(failures[0]).toContain("scripts/**");
   });
@@ -94,6 +96,7 @@ describe("registeredRuleNames", () => {
 
   test("reads every rule the repo actually vendors", async () => {
     const source = await Bun.file(join(repoRoot, "tools/oxlint/anti-slop/index.ts")).text();
+
     expect(registeredRuleNames(source)).toHaveLength(18);
   });
 });
@@ -113,6 +116,7 @@ describe("checkAntiSlopRules", () => {
 
   test("fails a rule de-registered from index.ts", () => {
     const failures = checkAntiSlopRules(files, ["no-reflect-get"], configured);
+
     expect(failures.join("\n")).toContain("no-widen-then-assert");
   });
 
@@ -126,6 +130,7 @@ describe("checkAntiSlopRules", () => {
 
   test("fails a rule added to the pack but never configured", () => {
     const failures = checkAntiSlopRules([...files, "no-smuggled-rule"], registered, configured);
+
     expect(failures.join("\n")).toContain("no-smuggled-rule");
   });
 
@@ -149,21 +154,25 @@ describe("checkCommandParity", () => {
 
   test("fails a gate dropped from lefthook.yml", () => {
     const failures = checkCommandParity(EXPECTED_COMMANDS, lefthookRuns.slice(1), ciRuns);
+
     expect(failures.join("\n")).toContain("lefthook.yml runs no");
   });
 
   test("fails a gate dropped from ci.yml", () => {
     const failures = checkCommandParity(EXPECTED_COMMANDS, lefthookRuns, ciRuns.slice(1));
+
     expect(failures.join("\n")).toContain("ci.yml runs no");
   });
 
   test("fails an argument changed on one side only", () => {
     const weakened = ciRuns.map((run) => (run === "bun x oxlint" ? "bun x oxlint --quiet" : run));
+
     expect(checkCommandParity(EXPECTED_COMMANDS, lefthookRuns, weakened)).toHaveLength(1);
   });
 
   test("fails when --update reaches a hook or CI", () => {
     const smuggled = [...lefthookRuns, "bun ./scripts/gates/check-lint-config.ts --update"];
+
     expect(checkCommandParity(EXPECTED_COMMANDS, smuggled, ciRuns).join("\n")).toContain(
       "--update",
     );
@@ -182,6 +191,7 @@ describe("checkCommandParity", () => {
   test("passes against the real lefthook.yml and ci.yml", async () => {
     const lefthook = await Bun.file(join(repoRoot, "lefthook.yml")).text();
     const ci = await Bun.file(join(repoRoot, ".github/workflows/ci.yml")).text();
+
     expect(
       checkCommandParity(
         await expectedCommands(repoRoot),
@@ -248,6 +258,7 @@ describe("hooksModulePlugins", () => {
 describe("parseManifest", () => {
   test("reads the sha256sum format and skips blank lines", () => {
     const digest = "a".repeat(64);
+
     expect(parseManifest(`${digest}  anti-slop/index.ts\n\n`)).toEqual([
       { path: "anti-slop/index.ts", sha256: digest },
     ]);
@@ -256,6 +267,7 @@ describe("parseManifest", () => {
   test("keeps README.md out of the manifest", async () => {
     const text = await Bun.file(join(repoRoot, "tools/oxlint/CHECKSUMS.sha256")).text();
     const paths = parseManifest(text).map((entry) => entry.path);
+
     expect(paths).not.toContain("anti-slop/README.md");
     expect(paths).toContain("anti-slop/LICENSE");
     expect(UNMANIFESTED.has("anti-slop/README.md")).toBe(true);
@@ -274,11 +286,13 @@ describe("checkVendoredIntegrity", () => {
 
   test("fails a vendored file whose content changed", () => {
     const edited = [{ path: "anti-slop/index.ts", sha256: "c".repeat(64) }, recorded[1]!];
+
     expect(checkVendoredIntegrity(recorded, edited).join("\n")).toContain("no longer matches");
   });
 
   test("fails a file added to the pack but never listed", () => {
     const extra = [...recorded, { path: "anti-slop/rules/smuggled.ts", sha256: "d".repeat(64) }];
+
     expect(checkVendoredIntegrity(recorded, extra).join("\n")).toContain("missing from CHECKSUMS");
   });
 
@@ -305,6 +319,7 @@ describe("checkVendoredIntegrity", () => {
 describe("sortKeys", () => {
   test("orders keys at every depth and leaves arrays alone", () => {
     const sorted = sortKeys({ b: 1, a: { d: [3, 1], c: true } });
+
     expect(JSON.stringify(sorted)).toBe('{"a":{"c":true,"d":[3,1]},"b":1}');
   });
 
@@ -325,6 +340,7 @@ describe("unifiedDiff", () => {
   test("elides the stretches no change touches", () => {
     const before = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].join("\n");
     const after = before.replace("a", "A").replace("j", "J");
+
     expect(unifiedDiff(before, after).split("\n")).toEqual([
       "- a",
       "+ A",

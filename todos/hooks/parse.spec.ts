@@ -333,6 +333,7 @@ describe("addedTodos", () => {
   test("finds the comments an edit adds, not the ones it moves", () => {
     const before = ["// TODO: kept", "code();"].join("\n");
     const after = ["code();", "// TODO: kept", "// FIXME(#7): new one"].join("\n");
+
     expect(addedTodos("src/a.ts", before, after, DEFAULT_MARKERS)).toEqual([
       { marker: "FIXME", tag: "#7", text: "new one", line: 3 },
     ]);

@@ -126,7 +126,9 @@ const ROW_TESTS = {
       expect(judged(review(null, "absent"), "answerProposal", answering("p1"))).toEqual(NO_SUCH);
       expect(judged(review("p1", "absent"), "answerProposal", answering("")).kind).toBe("allow");
       expect(judged(review("p1", "absent"), "answerProposal", answering("p1")).kind).toBe("allow");
+
       const declining = (id: string): EventInput => answering(id, DECLINED);
+
       expect(judged(review("p1", "absent"), "answerProposal", declining("p2"))).toEqual(NO_SUCH);
       expect(judged(review("p1", "absent"), "answerProposal", declining("p1")).kind).toBe("allow");
     },
