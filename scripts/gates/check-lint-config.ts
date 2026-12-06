@@ -131,6 +131,12 @@ export const EXPECTED_COMMANDS: CommandPair[] = [
     difference: null,
   },
   {
+    gate: "factory-diagrams",
+    lefthook: "bun ./scripts/gates/check-factory-diagrams.ts",
+    ci: "bun ./scripts/gates/check-factory-diagrams.ts",
+    difference: null,
+  },
+  {
     gate: "validate-marketplace",
     lefthook: "./scripts/gates/validate-marketplace.ts",
     ci: "bun ./scripts/gates/validate-marketplace.ts",
