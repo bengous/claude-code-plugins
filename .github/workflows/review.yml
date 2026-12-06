@@ -249,8 +249,8 @@ jobs:
           # The job's own read token. Without it the action trades an OIDC token for its app's token, and that
           # exchange answers 401 "Invalid OIDC token" to a pull_request_target run.
           github_token: ${{ github.token }}
-          # The action refuses a pull request a bot opened unless the bot is named here.
-          allowed_bots: renovate
+          # The action refuses a pull request a bot opened unless the bot is named here, without its `[bot]`.
+          allowed_bots: renovate,bengous-local-agents
           prompt: "/pr-review --comment ${{ steps.change.outputs.target }}"
           # The repository's settings are a workstation's: SessionStart hooks that start headless runs, and an
           # allow-list that lets a session fetch and run code. Neither belongs in a job that reads a pull

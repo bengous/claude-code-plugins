@@ -134,7 +134,7 @@ Who acts, what the factory does, and where it runs. A label row names the label 
 | **Ready** | the factory | `review`, `test`, `owner-gate` and `conflict` read the head | GitHub Actions, each workflow as `dev` holds it |
 | **Stopped** | the owner | the fourth failed round leaves a draft whose recap names him; a ready of the author's is refused until his comment | `review.yml` |
 | **Merged** | GitHub | squashes it once every required check is green and every thread resolved | the `dev` ruleset, `auto-merge.yml` |
-| `ready` | the owner, on his own issue, no app | `dispatch.yml` fires the routine; the brief's ok and `trunk-red.yml` put it back too | GitHub Actions, then a claude.ai cloud session |
+| `ready` | the owner, on his own issue or one his agents opened, no app | `dispatch.yml` fires the routine; the brief's ok and `trunk-red.yml` put it back too | GitHub Actions, then a claude.ai cloud session |
 | `in-progress` | the Worker | claims the issue so a second fire stops; `unclaim.yml` takes it off once the issue closes | the Worker's session, then GitHub Actions |
 | `blocked` | the Worker | marks an issue stopped by something outside it; the owner labels it `ready` again | the Worker's session |
 | `blocked-by-trunk` | the Worker | a test fails on the red trunk itself; `trunk-red.yml` restarts the issue once `dev` is green | the Worker's session, then GitHub Actions |
