@@ -24,7 +24,9 @@ function gatedSection(): string {
 function gatedSteps(): string[] {
   return gatedSection()
     .split("\n")
-    .filter((line) => /^\d+\. /u.test(line) || line.startsWith("When `dev` moves"));
+    .filter(
+      (line) => /^\d+\. /u.test(line) || line.startsWith("When `dev` or a layer takes a commit"),
+    );
 }
 
 const REWRITES = [
@@ -56,6 +58,22 @@ describe("stacked-prs under the factory gate", () => {
     for (const at of order) expect(at).toBeGreaterThan(-1);
 
     expect(order).toEqual(order.toSorted((a, b) => a - b));
+  });
+
+  test("a layer carries every commit of the layer below before it takes dev", () => {
+    const steps = gatedSteps();
+    const merge = steps.find((step) => step.startsWith("5. "));
+
+    expect(merge).toBeDefined();
+
+    const below = merge?.indexOf("git merge FETCH_HEAD") ?? -1;
+
+    expect(merge).toContain("git fetch origin pull/<n-below>/head");
+    expect(below).toBeGreaterThan(-1);
+    expect(below).toBeLessThan(merge?.indexOf("git merge origin/dev") ?? -1);
+    expect(steps.join("\n")).toContain(
+      "merges the layer below (`git merge <layer-below>`) as soon as that one takes a commit",
+    );
   });
 
   test("forbids every command that rewrites or lands at once", () => {
