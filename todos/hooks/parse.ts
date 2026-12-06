@@ -116,7 +116,9 @@ const isControl = (character: string): boolean => {
 };
 
 export function stripControl(text: string): string {
-  return [...text.replaceAll("\t", " ")].filter((character) => !isControl(character)).join("");
+  return Array.from(text.replaceAll("\t", " "))
+    .filter((character) => !isControl(character))
+    .join("");
 }
 
 export function cleanText(text: string): string {

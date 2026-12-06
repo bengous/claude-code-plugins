@@ -510,7 +510,7 @@ export const register: Register = (on, options) => {
       const children = displayText(todo);
 
       return todo.source === "finding" && todo.marker === "SECURITY"
-        ? Text({ wrap: "truncate-end", color: "red", bold: true, children })
+        ? Text({ wrap: "truncate-end", color: "red", weight: "semibold", children })
         : Text({ wrap: "truncate-end", children });
     };
 
@@ -592,7 +592,7 @@ export const register: Register = (on, options) => {
         Box({
           gap: 1,
           children: [
-            Text({ bold: true, color: "cyan", children: "todos" }),
+            Text({ weight: "semibold", color: "cyan", children: "todos" }),
             Text({ dimColor: true, children: `· ${count}` }),
             ...(findingCount > 0
               ? [
@@ -603,7 +603,13 @@ export const register: Register = (on, options) => {
                 ]
               : []),
             ...(securityCount > 0
-              ? [Text({ bold: true, color: "red", children: `· ${securityCount} security` })]
+              ? [
+                  Text({
+                    weight: "semibold",
+                    color: "red",
+                    children: `· ${securityCount} security`,
+                  }),
+                ]
               : []),
           ],
         }),

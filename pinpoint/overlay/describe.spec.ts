@@ -71,7 +71,7 @@ describe("nameFrom", () => {
   });
 
   test("a long name is cut", () => {
-    expect([...nameFrom("heading", { ...NONE, content: "a".repeat(500) })]).toHaveLength(
+    expect(Array.from(nameFrom("heading", { ...NONE, content: "a".repeat(500) }))).toHaveLength(
       TEXT_LIMIT + 1,
     );
   });

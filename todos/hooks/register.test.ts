@@ -856,7 +856,7 @@ test("findings from the buffer join the band, a security one in red", async ($, 
   expect((await ui.find({ type: "Text", text: "SECURITY prints the token" }))?.props).toMatchObject(
     {
       color: "red",
-      bold: true,
+      weight: "semibold",
     },
   );
   expect(
