@@ -5,6 +5,7 @@ import { parse } from "yaml";
 
 import type { Gh } from "./owner-mention.ts";
 import {
+  type ApiComment,
   type ApiEvent,
   type ApiIssue,
   type ApiPull,
@@ -94,7 +95,11 @@ interface FakeGh {
 }
 
 /** A `gh` that answers each read by its exact path, 404 where none answers, and records each write. */
-type Read = ApiPull | ApiIssue | readonly (readonly ApiEvent[])[];
+type Read =
+  | ApiPull
+  | ApiIssue
+  | readonly (readonly ApiEvent[])[]
+  | readonly (readonly ApiComment[])[];
 
 function fakeGh(reads: Readonly<Record<string, Read>>): FakeGh {
   const writes: string[][] = [];
@@ -122,6 +127,22 @@ function pull(fields: Partial<ApiPull> = {}): ApiPull {
 
 /** The pages of an issue's events, as `--paginate --slurp` wraps them. */
 const events = (number: number): string => `repos/o/r/issues/${number}/events?per_page=100`;
+
+/** The pages of an issue's comments, as `--paginate --slurp` wraps them. */
+const comments = (number: number): string => `repos/o/r/issues/${number}/comments?per_page=100`;
+
+function comment(
+  login = OWNER,
+  app: ApiComment["performed_via_github_app"] = null,
+  at = "2026-12-06T01:00:00Z",
+): ApiComment {
+  return { created_at: at, user: { login }, performed_via_github_app: app };
+}
+
+/** A move of the pull request under the owner's login with no app, at a time. */
+function turn(event: string, at: string): ApiEvent {
+  return { event, created_at: at, actor: { login: OWNER }, performed_via_github_app: null };
+}
 
 const refusing: Gh = () => Promise.reject(new Error("gh api: Server Error (HTTP 502)"));
 
@@ -176,10 +197,11 @@ describe("gate", () => {
 });
 
 describe("close", () => {
-  test("a report closed without a merge closes its issue and takes in-progress off", async () => {
+  test("a report the owner commented and closed without a merge closes its issue and takes in-progress off", async () => {
     const { gh, writes } = fakeGh({
       "repos/o/r/pulls/9": pull(),
       [events(9)]: [[labeled("exploratory"), closedBy()]],
+      [comments(9)]: [[comment(OWNER, APP), comment()]],
       [events(5)]: [[]],
       "repos/o/r/issues/5": issue(),
     });
@@ -216,6 +238,68 @@ describe("close", () => {
       "#9, a report, was not closed by bengous without an app: its issues stay as they are",
     );
     expect(writes).toEqual([]);
+  });
+
+  test.each<[string, readonly ApiComment[]]>([
+    ["no comment", []],
+    ["only comments through an app", [comment(OWNER, APP)]],
+    ["only comments of someone else", [comment("someone")]],
+  ])(
+    "a report closed under the owner's login without an app, with %s, leaves its issue open",
+    async (_, said) => {
+      const { gh, writes } = fakeGh({
+        "repos/o/r/pulls/9": pull(),
+        [events(9)]: [[labeled("exploratory", OWNER, APP), closedBy()]],
+        [comments(9)]: [said],
+        [events(5)]: [[]],
+        "repos/o/r/issues/5": issue(),
+      });
+
+      expect(await close(gh, "o/r", 9, OWNER)).toBe(
+        "#9, a report, carries no comment of bengous without an app: its issues stay as they are",
+      );
+      expect(writes).toEqual([]);
+    },
+  );
+
+  test.each<[string, ApiEvent]>([
+    ["marked ready", turn("ready_for_review", "2026-12-06T02:00:00Z")],
+    ["reopened", turn("reopened", "2026-12-06T02:00:00Z")],
+  ])(
+    "a comment of his from before the report was last %s leaves its issue open on a close alone",
+    async (_, since) => {
+      const { gh, writes } = fakeGh({
+        "repos/o/r/pulls/9": pull(),
+        [events(9)]: [[labeled("exploratory", OWNER, APP), closedBy("someone"), since, closedBy()]],
+        [comments(9)]: [[comment(OWNER, null, "2026-12-06T01:00:00Z")]],
+        [events(5)]: [[]],
+        "repos/o/r/issues/5": issue(),
+      });
+
+      expect(await close(gh, "o/r", 9, OWNER)).toBe(
+        "#9, a report, carries no comment of bengous without an app: its issues stay as they are",
+      );
+      expect(writes).toEqual([]);
+    },
+  );
+
+  test("his comment after the report was last marked ready, then his close, closes its issue", async () => {
+    const { gh, writes } = fakeGh({
+      "repos/o/r/pulls/9": pull(),
+      [events(9)]: [
+        [
+          labeled("exploratory", OWNER, APP),
+          turn("ready_for_review", "2026-12-06T01:00:00Z"),
+          closedBy(),
+        ],
+      ],
+      [comments(9)]: [[comment(OWNER, null, "2026-12-06T02:00:00Z")]],
+      [events(5)]: [[]],
+      "repos/o/r/issues/5": issue({ labels: [] }),
+    });
+
+    expect(await close(gh, "o/r", 9, OWNER)).toBe("#9, a report closed unmerged, closes #5");
+    expect(writes.length).toBe(1);
   });
 
   test("a pull request that is no report, closed without a merge, leaves its issue open", async () => {

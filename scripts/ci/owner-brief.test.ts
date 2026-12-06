@@ -320,7 +320,7 @@ describe("render and itemsOf", () => {
 
     expect(body).toContain("## Reports to read (1)");
     expect(body).toContain(
-      "- [#12](u12) Report: read it, then close it; no comment here approves it, your `merge-report` label lands it.",
+      "- [#12](u12) Report: read it, then comment on it and close it; no comment here approves it, your `merge-report` label lands it.",
     );
     expect(itemsOf(body).map((item) => item.number)).not.toContain(12);
   });
