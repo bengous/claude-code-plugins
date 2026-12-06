@@ -35,6 +35,7 @@ export const REPO_LABELS: readonly { readonly name: string; readonly why: string
   { name: "brief", why: "owner-brief.yml, which the templates do not ship yet" },
   { name: "brief-approved", why: "the brief's decision, which the templates do not ship yet" },
   { name: "renovate-red", why: "renovate-red.yml, which the templates do not ship yet" },
+  { name: "proposed", why: "the brief's proposed issues, which the templates do not ship yet" },
   { name: "flaky", why: "this repository's CI reports a flaky test with it" },
   { name: "major", why: "Renovate's, read by owner-gate.yml: a major waits on the owner" },
   {

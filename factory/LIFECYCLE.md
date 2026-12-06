@@ -36,7 +36,7 @@ flowchart LR
     K4["4 Pull request: test from ci.yml, a flaky issue for a test that passed on retry"]
     K5["5 Rounds: conflict.yml, needs-human at the third conflict"]
     K6["6 Gate: owner-gate.yml gives tier:low or tier:human, sends a Renovate major or replacement to the classifier, holds an exploratory report, signs owner-gate (signed)"]
-    KM["6 Gate: owner-mention.yml; owner-brief.yml opens the brief, brief-approved on his ok"]
+    KM["6 Gate: owner-mention.yml; owner-brief.yml opens the brief, lists the proposed issues, brief-approved on his ok"]
   end
   subgraph RV["Review"]
     R5["5 Rounds: review.yml, Tour n/3, needs-human on a force-push; review-relaunch.yml restarts a review that failed before its verdict"]
@@ -148,6 +148,7 @@ Who acts, what the factory does, and where it runs. A label row names the label 
 | `exploratory` | the owner on the issue, the factory on its pull request | holds the report before any tier; the brief lists it under reports to read | `owner-gate.yml` through `scripts/ci/report-hold.ts` |
 | `merge-report` | the owner, no app | lets a held report be judged and merged from its tier | his GitHub page, read by `report-hold.ts` |
 | `brief` | the factory | the owner's brief, twice a day; his one comment decides what it lists | `owner-brief.yml`, `dispatch.yml` |
+| `proposed` | an agent, then the owner | marks an issue an agent proposes he start: his brief lists it, his `go` on the brief starts it | `owner-brief.yml`, `dispatch.yml` through `scripts/ci/owner-decision.ts` |
 | `brief-approved` | the factory's App | restarts `owner-gate.yml` on a pull request his brief approved | `dispatch.yml` through `scripts/ci/owner-decision.ts` |
 | `major` | Renovate | marks a major update: the classifier judges it, the owner merges it himself, and a red one gets no repair session | `owner-gate.yml`, `renovate-red.yml`, `owner-brief.ts` |
 | `replacement` | Renovate | marks an update that swaps a dependency: past the floor it goes to the classifier, not straight to `tier:low` | `owner-gate.yml` |
