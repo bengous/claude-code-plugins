@@ -59,7 +59,14 @@
         "todos/hooks/**/*.ts"
       ],
       "rules": {
-        "typescript/no-misused-promises": "off",
+        "typescript/no-misused-promises": [
+          "error",
+          {
+            "checksVoidReturn": {
+              "properties": false
+            }
+          }
+        ],
         "typescript/no-unsafe-argument": "off",
         "typescript/no-unsafe-assignment": "off",
         "typescript/no-unsafe-call": "off",
