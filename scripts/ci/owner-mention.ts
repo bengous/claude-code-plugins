@@ -337,12 +337,25 @@ export function decide(
       return { kind: "skip", why: `${checks}: ${threads} thread(s) open, not green yet` };
     }
 
-    const after =
-      labels.includes("tier:human") && !labels.includes("human-approved") && !approvedOnBrief(runs)
-        ? "Your `human-approved` can come now: the merge follows the last resolution"
-        : pull.auto_merge === null
-          ? "Then it waits on your merge"
-          : "Its auto-merge is armed: the last resolution merges it";
+    // A report held for him to read waits on his merge-report, which no resolution brings.
+    if (labels.includes(REPORT_LABEL) && !labels.includes(RELEASE_LABEL)) {
+      return {
+        kind: "skip",
+        why: `${threads} thread(s) open on a report held for ${RELEASE_LABEL}`,
+      };
+    }
+
+    const label =
+      labels.includes("tier:human") && !labels.includes("human-approved") && !approvedOnBrief(runs);
+
+    const then =
+      pull.auto_merge === null
+        ? "it waits on your merge after that, since nothing armed its auto-merge"
+        : "its auto-merge is armed, so the last resolution merges it";
+
+    const after = label
+      ? `Your \`human-approved\` can come now: ${then}`
+      : `${then.charAt(0).toUpperCase()}${then.slice(1)}`;
 
     waits = `has ${threads} review thread(s) still open, and GitHub merges it only once each is resolved: its author replies in each in one line and resolves it. ${after}`;
     wait = "threads";

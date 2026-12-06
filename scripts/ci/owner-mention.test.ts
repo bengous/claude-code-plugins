@@ -338,20 +338,45 @@ describe("decide with review threads open", () => {
     expect(decision.body).toContain(markerOf(HEAD, "threads"));
     expect(decision.body).not.toContain("`human-approved` label alone");
     expect(decision.body).toContain(
-      "Your `human-approved` can come now: the merge follows the last resolution",
+      "Your `human-approved` can come now: it waits on your merge after that, since nothing armed its auto-merge",
     );
   });
 
-  test("an approved pull request with auto-merge armed, green, held by an open thread, is not silent", () => {
-    const approved = pull(7, ["tier:human", "human-approved"], armed);
+  test.each<[string, ApiPull, () => ApiCheckRun[], string]>([
+    [
+      "waiting on the label, armed",
+      pull(7, ["tier:human"], armed),
+      green,
+      "Your `human-approved` can come now: its auto-merge is armed, so the last resolution merges it",
+    ],
+    [
+      "approved, armed",
+      pull(7, ["tier:human", "human-approved"], armed),
+      allGreen,
+      "resolves it. Its auto-merge is armed, so the last resolution merges it",
+    ],
+    [
+      "approved, not armed",
+      pull(7, ["tier:human", "human-approved"]),
+      allGreen,
+      "resolves it. It waits on your merge after that, since nothing armed its auto-merge",
+    ],
+  ])(
+    "%s, green, held by an open thread, says what follows the last resolution",
+    (_, pr, runs, says) => {
+      const decision = decide(pr, runs(), [], "bengous", "off", 1);
 
-    expect(decide(approved, allGreen(), [], "bengous").kind).toBe("skip");
+      expect(decision.kind === "mention" && decision.body).toContain(says);
+    },
+  );
 
-    const decision = decide(approved, allGreen(), [], "bengous", "off", 1);
+  test("a report held for merge-report gets no threads' mention: no resolution merges it", () => {
+    const report = pull(7, ["exploratory"], armed);
 
-    expect(decision.kind === "mention" && decision.body).toContain(
-      "Its auto-merge is armed: the last resolution merges it",
-    );
+    expect(decide(report, allGreen(), [], "bengous", "off", 1)).toEqual({
+      kind: "skip",
+      why: "1 thread(s) open on a report held for merge-report",
+    });
   });
 
   test("with the brief on, an open thread still gets its mention: the brief lists label waits alone", () => {
