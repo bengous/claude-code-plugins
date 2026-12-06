@@ -608,6 +608,7 @@ describe("mention", () => {
     const query = calls.find((call) => call.includes("graphql"));
 
     expect(query).toEqual(
+      // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
       expect.arrayContaining(["--paginate", "--slurp", "-F", "pr=7", "owner=o"]),
     );
 

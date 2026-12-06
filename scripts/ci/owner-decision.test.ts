@@ -308,6 +308,7 @@ describe("decide", () => {
 
     expect(approvals).toHaveLength(1);
     expect(approvals[0]).toEqual(
+      // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
       expect.arrayContaining([
         `name=${APPROVAL}`,
         `head_sha=${HEAD}`,
@@ -617,7 +618,10 @@ interface Workflow {
 }
 
 async function workflowOf(file: string): Promise<Workflow> {
-  return parse(await Bun.file(join(import.meta.dir, "../../.github/workflows", file)).text());
+  // SAFETY: each workflow parses as a mapping of the fields `Workflow` names; a test that reads a missing one fails on its value.
+  return parse(
+    await Bun.file(join(import.meta.dir, "../../.github/workflows", file)).text(),
+  ) as Workflow;
 }
 
 const SCRIPTS =
@@ -647,6 +651,7 @@ describe("dispatch.yml and owner-gate.yml", () => {
       steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.["sparse-checkout"],
     ).split("\n");
 
+    // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
     expect(checkedOut).toEqual(expect.arrayContaining(SCRIPTS.trim().split("\n")));
     expect(
       steps.find(

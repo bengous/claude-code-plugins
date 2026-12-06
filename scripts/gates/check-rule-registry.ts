@@ -498,13 +498,17 @@ function lefthookRuns(file: LefthookFile): LefthookRuns {
 }
 
 async function importData<T>(path: string): Promise<T> {
-  const module: { default: T } = await import(path);
+  // SAFETY: the caller names as `T` the shape of the file's default export, which the repository writes.
+  const module = (await import(path)) as { default: T };
 
   return module.default;
 }
 
 async function pluginCommands(repoRoot: string): Promise<string[]> {
-  const catalog: Catalog = await Bun.file(join(repoRoot, ".claude-plugin/marketplace.json")).json();
+  // SAFETY: validate-marketplace holds marketplace.json to the shape `Catalog` names.
+  const catalog = (await Bun.file(
+    join(repoRoot, ".claude-plugin/marketplace.json"),
+  ).json()) as Catalog;
 
   const commands = await Promise.all(
     catalog.plugins.map(async ({ source }) => {
@@ -512,7 +516,8 @@ async function pluginCommands(repoRoot: string): Promise<string[]> {
       const hooks = Bun.file(join(repoRoot, directory, "hooks/hooks.json"));
 
       if (!(await hooks.exists())) return [];
-      const wiring: JsonValue = await hooks.json();
+      // SAFETY: hooks.json is JSON, which `leavesAt` walks as JSON values.
+      const wiring = (await hooks.json()) as JsonValue;
 
       return leavesAt(wiring, "command").map((command) =>
         command.replaceAll(PLUGIN_ROOT_RE, `${directory}/`),
@@ -531,7 +536,8 @@ async function hookPaths(repoRoot: string): Promise<Set<string>> {
     pluginCommands(repoRoot),
   ]);
 
-  const lefthook = lefthookRuns(parse(lefthookSource));
+  // SAFETY: lefthook.yml is a mapping whose hooks are the ones `LefthookFile` names.
+  const lefthook = lefthookRuns(parse(lefthookSource) as LefthookFile);
 
   const scriptCode = await Promise.all(
     lefthook.scripts.map(async (path) => await $`shfmt --minify ${join(repoRoot, path)}`.text()),
@@ -556,7 +562,8 @@ function loadLint(repoRoot: string): LintConfig {
     throw new Error(`oxlint --print-config failed: ${printed.stderr.toString().trim()}`);
   }
 
-  const resolved: PrintedConfig = JSON.parse(printed.stdout.toString());
+  // SAFETY: `oxlint --print-config` prints the resolved configuration as JSON, the shape `PrintedConfig` names.
+  const resolved = JSON.parse(printed.stdout.toString()) as PrintedConfig;
 
   return {
     rules: { ...resolved.rules, ...config.rules },

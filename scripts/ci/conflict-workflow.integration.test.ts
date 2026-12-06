@@ -42,7 +42,8 @@ async function conflict(file: string = WORKFLOWS[0]): Promise<Workflow> {
   // A template's placeholders, such as `{{BRANCH}}`, are no YAML: each reads as `__BRANCH__` here.
   const text = await Bun.file(join(import.meta.dir, "../..", file)).text();
 
-  return parse(text.replaceAll(/\{\{(?<name>\w+)\}\}/gu, "__$<name>__"));
+  // SAFETY: each workflow parses as a mapping of the fields `Workflow` names; a test that reads a missing one fails on its value.
+  return parse(text.replaceAll(/\{\{(?<name>\w+)\}\}/gu, "__$<name>__")) as Workflow;
 }
 
 let dir = "";
@@ -310,6 +311,7 @@ test("a push to dev checks every open pull request and marks only the one that c
   const cleanRun = await runStep(clean.work, clean.head, { pr: "" });
 
   expect(cleanRun.code).toBe(0);
+  // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
   expect(cleanRun.calls).toContainEqual(expect.stringContaining("/pulls?state=open"));
   expect(cleanRun.calls.filter((call) => call.includes("-X POST"))).toEqual([]);
 

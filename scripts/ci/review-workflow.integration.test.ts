@@ -586,7 +586,8 @@ esac
     expect(complaint).toBe("");
     expect(code).toBe(0);
 
-    return (await Bun.file(posted).json()).body;
+    // SAFETY: the stub `gh` wrote the request body the step posted, a JSON object with the review's `body`.
+    return ((await Bun.file(posted).json()) as { body: string }).body;
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

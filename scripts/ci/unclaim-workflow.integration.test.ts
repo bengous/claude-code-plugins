@@ -17,7 +17,10 @@ interface Workflow {
 }
 
 async function unclaim(): Promise<Workflow> {
-  return parse(await Bun.file(join(import.meta.dir, "../../.github/workflows/unclaim.yml")).text());
+  // SAFETY: unclaim.yml parses as a mapping of the fields `Workflow` names; a test that reads a missing one fails on its value.
+  return parse(
+    await Bun.file(join(import.meta.dir, "../../.github/workflows/unclaim.yml")).text(),
+  ) as Workflow;
 }
 
 let bin = "";

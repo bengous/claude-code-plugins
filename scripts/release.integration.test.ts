@@ -438,11 +438,12 @@ function refuseOnOrigin(ref: string) {
 
 /** The real lefthook `sync-versions` job, its script and what it imports, installed in the fixture, with a README table to sync. */
 function installSyncVersions() {
-  const real = parse(readFileSync(join(import.meta.dir, "..", "lefthook.yml"), "utf8"));
+  // SAFETY: the repository's lefthook.yml lists its pre-commit jobs, each with a name.
+  const real = parse(readFileSync(join(import.meta.dir, "..", "lefthook.yml"), "utf8")) as {
+    "pre-commit": { jobs: { name: string }[] };
+  };
 
-  const job = real["pre-commit"].jobs.find(
-    ({ name }: { name: string }) => name === "sync-versions",
-  );
+  const job = real["pre-commit"].jobs.find(({ name }) => name === "sync-versions");
 
   write("lefthook.yml", stringify({ "pre-commit": { jobs: [job] } }));
 
@@ -774,6 +775,7 @@ describe("a release with bumps", () => {
       expect(hub.pulls[0]?.body.split("\n").at(-1)).toBe(
         `<!-- release.ts: plan ${planDigest(plan)}, commit ${pushed} -->`,
       );
+      // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
       expect(said.filter((line) => line.includes("human-approved"))).toEqual([
         expect.stringMatching(
           /^https:\/\/github\.example\/o\/r\/pull\/1: add the label human-approved yourself, your approval, which this script never adds;/u,
@@ -2189,9 +2191,13 @@ describe("the commit hooks", () => {
         "vellum/.claude-plugin/plugin.json",
         "vellum/CHANGELOG.md",
       ]);
-      expect(
-        JSON.parse(git(origin, "show", `${head}:.claude-plugin/marketplace.json`)).plugins[0],
-      ).toEqual({
+
+      // SAFETY: the release commit leaves marketplace.json an object whose `plugins` lists the catalog's entries.
+      const released = JSON.parse(
+        git(origin, "show", `${head}:.claude-plugin/marketplace.json`),
+      ) as { plugins: unknown[] };
+
+      expect(released.plugins[0]).toEqual({
         name: "vellum",
         source: "./vellum",
         version: "0.2.0",

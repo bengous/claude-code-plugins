@@ -99,7 +99,8 @@ async function shellComments(path: string, source: string): Promise<Fragment[]> 
     throw new Error(`shfmt could not parse ${path}: ${parsed.stderr.toString().trim()}`);
   }
 
-  const tree: ShellJson = JSON.parse(parsed.stdout.toString());
+  // SAFETY: `shfmt --to-json` prints the syntax tree as JSON nodes, the shape `ShellJson` names.
+  const tree = JSON.parse(parsed.stdout.toString()) as ShellJson;
   const fragments: Fragment[] = [];
   collectShellComments(tree, fragments);
 

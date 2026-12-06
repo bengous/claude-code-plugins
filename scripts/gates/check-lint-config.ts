@@ -463,14 +463,16 @@ export function checkVendoredIntegrity(
 }
 
 export function lefthookCommands(source: string): string[] {
-  const parsed: LefthookFile = parse(source);
+  // SAFETY: lefthook.yml is a mapping whose fields are the optional ones `LefthookFile` names.
+  const parsed = parse(source) as LefthookFile;
   const jobs = parsed["pre-commit"]?.jobs ?? [];
 
   return jobs.map((job) => job.run?.trim() ?? "");
 }
 
 export function ciCommands(source: string): string[] {
-  const parsed: CiFile = parse(source);
+  // SAFETY: ci.yml is a mapping whose fields are the optional ones `CiFile` names.
+  const parsed = parse(source) as CiFile;
   const steps = parsed.jobs?.validate?.steps ?? [];
 
   return steps.map((step) => step.run?.trim() ?? "");
@@ -482,7 +484,8 @@ export function ciCommands(source: string): string[] {
  * or a step copied from another plugin's, would skip the kit on every event.
  */
 export function checkKitConditions(source: string): string[] {
-  const parsed: CiFile = parse(source);
+  // SAFETY: ci.yml is a mapping whose fields are the optional ones `CiFile` names.
+  const parsed = parse(source) as CiFile;
   const steps = parsed.jobs?.validate?.steps ?? [];
 
   return steps.flatMap((step) => {
@@ -505,7 +508,8 @@ if (import.meta.main) {
   const snapshotPath = join(repoRoot, "tools/oxlint/lint-contract.json");
   const rulesDir = join(repoRoot, "tools/oxlint/anti-slop/rules");
 
-  const authored: JsonValue = JSON.parse(JSON.stringify(config));
+  // SAFETY: `JSON.stringify` of the config yields JSON, which `JSON.parse` reads back as JSON values only.
+  const authored = JSON.parse(JSON.stringify(config)) as JsonValue;
   const contract = buildContract(authored);
 
   if (process.argv.includes("--update")) {

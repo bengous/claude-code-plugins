@@ -298,7 +298,7 @@ export function parseLine(line: string): ParsedLine | null {
 
   try {
     // SAFETY: a transcript line is a JSON object of Claude Code's; every field read below is optional and compared, never trusted.
-    value = JSON.parse(line);
+    value = JSON.parse(line) as RawLine | null;
   } catch {
     return null;
   }
@@ -495,7 +495,11 @@ export function parseDenial(line: string): Denial | null {
 
   try {
     // SAFETY: the PermissionDenied hook writes one JSON object a line; each field read below is optional and checked.
-    value = JSON.parse(line);
+    value = JSON.parse(line) as {
+      readonly ts?: string;
+      readonly cwd?: string;
+      readonly reason?: string;
+    } | null;
   } catch {
     return null;
   }
@@ -562,7 +566,10 @@ function flakyIssuesOf(json: string): readonly FlakyIssue[] | null {
 
   try {
     // SAFETY: the `--jq` filter prints an array of objects with these two fields; each is checked below.
-    value = JSON.parse(json);
+    value = JSON.parse(json) as {
+      readonly createdAt?: string;
+      readonly comments?: readonly string[];
+    }[];
   } catch {
     return null;
   }

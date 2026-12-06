@@ -111,9 +111,11 @@ function findCatalog(repo: string): Worktree {
 }
 
 function catalogEntries(repo: string, ref: string): CatalogEntry[] {
-  const manifest: { name: string; plugins: CatalogEntry[] } = JSON.parse(
-    git(repo, "show", `${ref}:${MANIFEST}`),
-  );
+  // SAFETY: the ref's marketplace.json is an object with a `name` and a `plugins` array, which the check below refuses when it is not.
+  const manifest = JSON.parse(git(repo, "show", `${ref}:${MANIFEST}`)) as {
+    name: string;
+    plugins: CatalogEntry[];
+  };
 
   if (manifest.name !== MARKETPLACE || !Array.isArray(manifest.plugins))
     throw new Error(`Invalid ${MANIFEST}`);
@@ -184,9 +186,10 @@ function installedEntries(): Map<string, InstalledEntry> {
 
   if (!existsSync(path)) return new Map();
 
-  const data: { plugins: Record<string, InstalledEntry[]> } = JSON.parse(
-    readFileSync(path, "utf8"),
-  );
+  // SAFETY: Claude Code writes installed_plugins.json as an object whose `plugins` maps each plugin id to its entries.
+  const data = JSON.parse(readFileSync(path, "utf8")) as {
+    plugins: Record<string, InstalledEntry[]>;
+  };
 
   return new Map(
     Object.entries(data.plugins).flatMap(([id, entries]) => {
@@ -240,7 +243,8 @@ function updateEntry(
   let response: { updateOutcome?: string; message?: string };
 
   try {
-    response = JSON.parse(result.out);
+    // SAFETY: `claude plugin update --json` prints an object whose `updateOutcome` and `message` are optional strings.
+    response = JSON.parse(result.out) as { updateOutcome?: string; message?: string };
   } catch {
     return { failed: `Invalid update JSON: ${output}` };
   }
@@ -450,8 +454,9 @@ function setup(repo: string) {
 function status(repo: string) {
   const knownPath = configPath("known_marketplaces.json");
 
+  // SAFETY: Claude Code writes known_marketplaces.json as an object mapping each marketplace to its optional install location.
   const known: Record<string, { installLocation?: string }> = existsSync(knownPath)
-    ? JSON.parse(readFileSync(knownPath, "utf8"))
+    ? (JSON.parse(readFileSync(knownPath, "utf8")) as Record<string, { installLocation?: string }>)
     : {};
 
   console.log(
@@ -479,7 +484,8 @@ function status(repo: string) {
     : undefined;
 
   if (last) {
-    const report: SyncReport = JSON.parse(last);
+    // SAFETY: `sync` appends one `SyncReport` a line to its state log.
+    const report = JSON.parse(last) as SyncReport;
     console.log(
       `last run     ${report.at} ${JSON.stringify(report.catalog)}, ${report.plugins.length} changed, ${failureCount(report)} failed`,
     );

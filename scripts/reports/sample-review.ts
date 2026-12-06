@@ -328,7 +328,7 @@ export function lookupSession(cwd: string, sha: string): SessionLookup {
 
   try {
     // SAFETY: gh prints one object per pull request with the one field asked for, a string.
-    pulls = JSON.parse(result.stdout.toString());
+    pulls = JSON.parse(result.stdout.toString()) as readonly { readonly body: string }[];
   } catch {
     return { kind: "failed", why: `gh printed no JSON: ${result.stdout.toString().slice(0, 80)}` };
   }
