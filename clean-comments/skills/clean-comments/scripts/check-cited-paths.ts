@@ -264,7 +264,7 @@ function commentSegments(source: string, file: string): { line: number; text: st
     if (starts.length === 0) continue;
     const start = Math.min(...starts);
 
-    if (start === blockStart && line.indexOf("*/", start) === -1) inBlock = true;
+    if (start === blockStart && !line.includes("*/", start)) inBlock = true;
     out.push({ line: number, text: line.slice(start) });
   }
 

@@ -1053,7 +1053,7 @@ describe("start", () => {
         edit: edit(1, "mine\n"),
         choices: {},
         typed: EMPTY_TYPED,
-      } as never,
+      },
       review: versioned({ version: 3 }),
     });
     await page.start();
@@ -1090,7 +1090,7 @@ describe("start", () => {
   test("a restored edit of the version loaded stays pending", async () => {
     const page = freshStore();
     serve({
-      draft: { annotations: [], edit: edit(1, "mine\n"), choices: {}, typed: EMPTY_TYPED } as never,
+      draft: { annotations: [], edit: edit(1, "mine\n"), choices: {}, typed: EMPTY_TYPED },
       review: versioned({ version: 1 }),
     });
     await page.start();
@@ -1109,7 +1109,7 @@ describe("start", () => {
       typed: EMPTY_TYPED,
     };
 
-    serve({ draft: draft as never, review: versioned({ version: 2, text: "mine\n" }) });
+    serve({ draft: draft, review: versioned({ version: 2, text: "mine\n" }) });
     await page.start();
 
     expect(page.store.getState().edited).toBeNull();

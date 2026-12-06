@@ -15,12 +15,66 @@ export default defineConfig({
     { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
     { name: "local", specifier: "./tools/oxlint/local/index.ts" },
   ],
+  options: { typeAware: true },
   categories: {
     correctness: "error",
     suspicious: "error",
     pedantic: "error",
   },
   rules: {
+    // Every parameter typed `Readonly<…>` down to its nested arrays and maps: thousands of
+    // signatures rewritten for a mutation the immutable style here already avoids.
+    "typescript/prefer-readonly-parameter-types": "off",
+
+    // Their fixer is rated safe, so the post-edit hook applies it at every edit, and it breaks code
+    // here: it drops `void` from a forced reflow (`void el.offsetWidth`), the `never` members of a
+    // compile-time exhaustiveness union, and an `expect<unknown>` that lets a test pass unbranded
+    // data to a branded parser.
+    "typescript/no-meaningless-void-operator": "off",
+    "typescript/no-redundant-type-constituents": "off",
+    "typescript/no-unnecessary-type-arguments": "off",
+
+    // @types/bun types `expect(…).rejects.toThrow()` as `void`, so the rule reads every awaited
+    // rejection assertion as an `await` of nothing, and its fix leaves that assertion unawaited.
+    "typescript/await-thenable": "off",
+
+    // A `default` here is the answer to every member the switch does not name, on purpose.
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      { considerDefaultExhaustiveForUnions: true },
+    ],
+
+    // Off until the code they report is fixed, in the commits that follow on this branch.
+    "typescript/no-base-to-string": "off",
+    "typescript/no-deprecated": "off",
+    "typescript/no-duplicate-type-constituents": "off",
+    "typescript/no-floating-promises": "off",
+    "typescript/no-generated-empty-object-type": "off",
+    "typescript/no-misused-spread": "off",
+    "typescript/no-unnecessary-template-expression": "off",
+    "typescript/no-unnecessary-type-conversion": "off",
+    "typescript/no-unnecessary-type-parameters": "off",
+    "typescript/prefer-nullish-coalescing": "off",
+    "typescript/require-array-sort-compare": "off",
+    "typescript/require-await": "off",
+    "typescript/unbound-method": "off",
+
+    // Off until the code they report reads its `any` and narrows its assertions.
+    "typescript/no-unsafe-argument": "off",
+    "typescript/no-unsafe-assignment": "off",
+    "typescript/no-unsafe-call": "off",
+    "typescript/no-unsafe-member-access": "off",
+    "typescript/no-unsafe-return": "off",
+    "typescript/no-unsafe-type-assertion": "off",
+
+    // Off until the code they report is rewritten to their stricter style.
+    "typescript/consistent-return": "off",
+    "typescript/no-confusing-void-expression": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/return-await": "off",
+    "typescript/strict-boolean-expressions": "off",
+    "typescript/strict-void-return": "off",
+
     // Size metrics demand a structural rewrite of the script layer, which is
     // out of scope here. Re-enable them behind a dedicated refactor.
     "max-lines": "off",
