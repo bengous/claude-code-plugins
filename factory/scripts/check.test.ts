@@ -177,7 +177,6 @@ describe("evaluate", () => {
 
   test("requires the factory's workflows and the settings file among the files", () => {
     expect(requiredFiles()).toEqual(
-      // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types expect.arrayContaining as `any`, a library type this repository cannot change.
       expect.arrayContaining([
         ".github/workflows/conflict.yml",
         ".github/workflows/trunk-red.yml",

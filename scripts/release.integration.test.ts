@@ -775,7 +775,6 @@ describe("a release with bumps", () => {
       expect(hub.pulls[0]?.body.split("\n").at(-1)).toBe(
         `<!-- release.ts: plan ${planDigest(plan)}, commit ${pushed} -->`,
       );
-      // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
       expect(said.filter((line) => line.includes("human-approved"))).toEqual([
         expect.stringMatching(
           /^https:\/\/github\.example\/o\/r\/pull\/1: add the label human-approved yourself, your approval, which this script never adds;/u,

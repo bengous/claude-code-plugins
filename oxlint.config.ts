@@ -53,13 +53,6 @@ export default defineConfig({
     // anti-slop's require-safety-comment-for-type-assertion asks: the rule refuses every one.
     "typescript/no-unsafe-type-assertion": "off",
 
-    // Off until the code they report reads its `any`.
-    "typescript/no-unsafe-argument": "off",
-    "typescript/no-unsafe-assignment": "off",
-    "typescript/no-unsafe-call": "off",
-    "typescript/no-unsafe-member-access": "off",
-    "typescript/no-unsafe-return": "off",
-
     // Off until the code they report is rewritten to their stricter style.
     "typescript/consistent-return": "off",
     "typescript/no-confusing-void-expression": "off",
@@ -145,9 +138,12 @@ export default defineConfig({
     },
     {
       // bun:test types its asymmetric matchers (`expect.any`, `expect.stringContaining`) as `any`,
-      // and an expected object holds them by design.
+      // and an expectation holds them or is one by design.
       files: ["**/*.test.ts", "**/*.spec.ts", "**/*.e2e.ts"],
-      rules: { "typescript/no-unsafe-assignment": "off" },
+      rules: {
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-assignment": "off",
+      },
     },
     {
       // The `claude-code` module these import is typed by `.claude-plugin/types/`, which Claude Code

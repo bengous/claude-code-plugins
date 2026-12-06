@@ -308,7 +308,6 @@ describe("decide", () => {
 
     expect(approvals).toHaveLength(1);
     expect(approvals[0]).toEqual(
-      // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
       expect.arrayContaining([
         `name=${APPROVAL}`,
         `head_sha=${HEAD}`,
@@ -651,7 +650,6 @@ describe("dispatch.yml and owner-gate.yml", () => {
       steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.["sparse-checkout"],
     ).split("\n");
 
-    // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
     expect(checkedOut).toEqual(expect.arrayContaining(SCRIPTS.trim().split("\n")));
     expect(
       steps.find(

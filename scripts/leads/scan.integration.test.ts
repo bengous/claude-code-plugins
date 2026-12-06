@@ -95,7 +95,6 @@ describe("claim", () => {
 
     expect(await claim(ctx, "minor", scan.number, NOW)).toBe(0);
     expect(scan.labels).toContain("lead:in-progress");
-    // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
     expect(scan.comments.map((comment) => comment.body)).toEqual([
       expect.stringMatching(/^claimed by session_01ABC \(claim [0-9a-f-]{36}\)$/u),
     ]);

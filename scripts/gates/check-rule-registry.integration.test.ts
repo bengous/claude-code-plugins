@@ -158,7 +158,6 @@ describe("checkRuleFile", () => {
   });
 
   test("a paragraph and a table row need an entry too", () => {
-    // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
     expect(failures("A paragraph.\n\n| a | row |\n|---|---|\n", {})).toEqual([
       expect.stringMatching(/^RULES\.md:1: a rule with no entry/u),
       expect.stringMatching(/^RULES\.md:3: a rule with no entry/u),
@@ -178,7 +177,6 @@ describe("checkRuleFile", () => {
   test("names the edited rule's key for an entry that matches no rule", () => {
     const found = failures("- A rule, edited.\n", held("A rule.", "gate lint-ts"));
 
-    // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
     expect(found).toEqual([
       expect.stringMatching(/^RULES\.md:1: a rule with no entry/u),
       expect.stringContaining(
@@ -188,7 +186,6 @@ describe("checkRuleFile", () => {
   });
 
   test("asks to delete an entry that matches no rule when every rule has one", () => {
-    // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
     expect(failures("Text.\n", { ...prose("Text."), ...held("A rule.", "gate lint-ts") })).toEqual([
       expect.stringContaining("matches no rule. Delete it"),
     ]);
@@ -198,7 +195,6 @@ describe("checkRuleFile", () => {
     const source = "Lead-in:\n\n- one\n- two\n\nPointer.\n\n- three\n";
     const pointer = { ...prose("Pointer."), ...prose("three") };
 
-    // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
     expect(failures(source, { ...prose("Lead-in:"), ...pointer })).toEqual([
       expect.stringMatching(/^RULES\.md:3: a rule with no entry/u),
       expect.stringMatching(/^RULES\.md:4: a rule with no entry/u),
@@ -212,23 +208,19 @@ describe("checkRuleFile", () => {
   test("refuses covers on a rule that opens no list", () => {
     const found = failures("Text.\n\n## Next\n", entry("Text.", { prose: "why", covers: "list" }));
 
-    // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
     expect(found).toEqual([expect.stringContaining('covers: "list" on a rule that opens no list')]);
   });
 
   test("refuses a quote that does not open the rule, and gives the right one", () => {
-    // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
     expect(failures("- A rule.\n", entry("A rule.", { quote: "Another", prose: "why" }))).toEqual([
       expect.stringContaining('its quote does not open the rule; write quote: "A rule."'),
     ]);
   });
 
   test("refuses an empty reason and an empty held", () => {
-    // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
     expect(failures("- A rule.\n", entry("A rule.", { prose: " " }))).toEqual([
       expect.stringContaining("prose gives no reason"),
     ]);
-    // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
     expect(failures("- A rule.\n", held("A rule."))).toEqual([
       expect.stringContaining("held names no control"),
     ]);
@@ -247,7 +239,6 @@ describe("checkRuleFile", () => {
       ),
     );
 
-    // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
     expect(found).toEqual([
       expect.stringContaining("no gate gone among the gates of scripts/gates/check-lint-config.ts"),
       expect.stringContaining("oxlint does not set no-console to error repo-wide"),
@@ -267,7 +258,6 @@ describe("checkRuleFile", () => {
       held("A rule.", "hook .claude/hooks/orphan.ts", "test vellum/src/a.test.ts"),
     );
 
-    // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
     expect(found).toEqual([
       expect.stringContaining("no hook runs .claude/hooks/orphan.ts"),
       expect.stringContaining("no suite runs vellum/src/a.test.ts"),
@@ -277,7 +267,6 @@ describe("checkRuleFile", () => {
 
 describe("checkRegistry", () => {
   test("refuses a registry group for a file that holds no rules", () => {
-    // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
     expect(checkRegistry([{ path: "AGENTS.md", source: "" }], { "OLD.md": {} }, CONTROLS)).toEqual([
       expect.stringContaining('"OLD.md" is no rule file'),
     ]);

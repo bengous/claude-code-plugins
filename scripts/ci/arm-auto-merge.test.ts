@@ -287,7 +287,6 @@ describe("arm", () => {
 
     const mutations = calls.filter((call) => call.url === "https://api.test/graphql");
 
-    // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types its asymmetric matchers as `any`
     expect(mutations.map((call) => JSON.stringify(call.body))).toEqual([
       expect.stringContaining("enablePullRequestAutoMerge"),
       expect.stringContaining(
