@@ -137,22 +137,56 @@ test("a page without one of the four views fails", () => {
   ]);
 });
 
-test("the code's label patterns skip a variable name and a longer word", () => {
+test("each form the factory's code names a label in is read, a variable and a longer word are not", () => {
+  const cases: readonly (readonly [string, readonly string[]])[] = [
+    ['gh api -f "labels[]=needs-human" -f "labels[]=tier:$tier"', ["needs-human"]],
+    [
+      'gh api -X DELETE "repos/$REPO/issues/$PR/labels/in-progress" "…/labels/$stale"',
+      ["in-progress"],
+    ],
+    ['gh api "repos/$REPO/issues?state=open&labels=trunk-red&per_page=100"', ["trunk-red"]],
+    ["select(.label.name == \\\"ready\\\"), label.name === 'brief'", ["ready", "brief"]],
+    ['any(.labels[]; .name == "needs-human")', ["needs-human"]],
+    ['[.labels[].name] | index("in-progress"), .name | index("ready-ish")', ["in-progress"]],
+    [
+      "contains(github.event.issue.labels.*.name, 'in-progress'), contains(x, 'other')",
+      ["in-progress"],
+    ],
+    [
+      'grep -qx needs-human <<<"$labels"; grep -qxE \'major|replacement\' <<<"$added"',
+      ["needs-human", "major", "replacement"],
+    ],
+    ['grep -q needs <<<"$labels"', []],
+    ['[[ "$labels" == *",major,"* ]]', ["major"]],
+    [
+      'labels.includes("tier:human"); removeLabel(gh, repo, ref, "in-progress"); other.includes("x")',
+      ["tier:human", "in-progress"],
+    ],
+    ["label=ready; if x; then label=needs-human; fi; mylabel=nope", ["ready", "needs-human"]],
+    ['export const REPORT_LABEL = "exploratory";', ["exploratory"]],
+    [
+      '{ label: "human-approved", move: "add", effect: "x" },\n  {\n    label: "floor-lifted",\n    move: "add",',
+      ["human-approved", "floor-lifted"],
+    ],
+    ['const MARKERS = { label: "owner-waits", merge: "owner-merge" };', []],
+    ['const TIERS = ["tier:low", "tier:human"];', ["tier:low", "tier:human"]],
+    ['const OWNERS_MERGE = ["human-approved", "major"];', ["human-approved", "major"]],
+    ['const KINDS = ["low", "human"];', []],
+  ];
+
+  for (const [text, labels] of cases) {
+    expect([...labelsInCode([{ path: "x", text }], new Set(["human-approved"])).keys()]).toEqual([
+      ...labels,
+    ]);
+  }
+});
+
+test("a label is named with the line of the file it is on", () => {
   const found = labelsInCode([
-    {
-      path: "x.yml",
-      text: [
-        'gh api -f "labels[]=tier:$tier"',
-        'gh api -X DELETE "repos/$REPO/issues/$PR/labels/$stale"',
-        'select(.label.name == \\"ready\\")',
-        'export const REPORT_LABEL = "exploratory";',
-        'const TIERS = ["tier:low", "tier:human"];',
-        '  label: "owner-waits",',
-      ].join("\n"),
-    },
+    { path: "a.ts", text: 'x\ny\n{\n  label: "paused",\n  move: "add",' },
   ]);
 
-  expect([...found.keys()]).toEqual(["ready", "exploratory", "tier:low", "tier:human"]);
+  expect(found.get("paused")).toBe("a.ts:3");
 });
 
 test("a label named inside a longer word is not counted as named", () => {

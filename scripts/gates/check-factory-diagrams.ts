@@ -16,8 +16,9 @@
  *   and a workflow the page names that does not exist.
  *
  * It checks names, not arrows: a transition drawn wrong stays green. The code
- * is read by the label patterns of `LABEL_PATTERNS`, the ways it names a
- * label today; a label named another way is not seen.
+ * is read by `LABEL_PATTERNS`, one per form the factory's code names a label
+ * in, and by its constant lists of names; a label written in a form none of
+ * them reads is not seen, and a new form needs its pattern here.
  *
  * Usage: bun ./scripts/gates/check-factory-diagrams.ts
  */
@@ -35,6 +36,11 @@ export const REPO_LABELS: readonly { readonly name: string; readonly why: string
   { name: "brief-approved", why: "the brief's decision, which the templates do not ship yet" },
   { name: "renovate-red", why: "renovate-red.yml, which the templates do not ship yet" },
   { name: "flaky", why: "this repository's CI reports a flaky test with it" },
+  { name: "major", why: "Renovate's, read by owner-gate.yml: a major waits on the owner" },
+  {
+    name: "replacement",
+    why: "Renovate's, read by owner-gate.yml: a replacement waits on the owner",
+  },
 ];
 
 export const LIFECYCLE = "factory/LIFECYCLE.md";
@@ -44,41 +50,81 @@ export const CODE_DIRS = [".github/workflows", ".github/factory", "scripts/ci", 
 
 const NAME = String.raw`([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?)(?![\w:$-])`;
 
-/** The ways the factory's code names a label, each capturing the name. */
+/**
+ * The ways the factory's code names a label, each capturing the name, or names joined by `|`. A pattern
+ * reads the whole file, so an entry written over several lines is read too.
+ */
 export const LABEL_PATTERNS: readonly RegExp[] = [
   // gh api -f "labels[]=needs-human"
   new RegExp(String.raw`labels\[\]=${NAME}`, "gu"),
   // DELETE repos/$REPO/issues/$PR/labels/human-approved
   new RegExp(String.raw`/labels/${NAME}`, "gu"),
+  // repos/$REPO/issues?state=open&labels=trunk-red
+  new RegExp(String.raw`[?&]labels=${NAME}`, "gu"),
   // .label.name == "ready", label.name === 'needs-human', an escaped quote in a jq filter
   new RegExp(String.raw`label\.name\s*===?\s*\\?["']${NAME}`, "gu"),
   // any(.labels[]; .name == "needs-human")
   new RegExp(String.raw`\.labels\[\];\s*\.name\s*==\s*\\?["']${NAME}`, "gu"),
+  // [.labels[].name] | index("in-progress")
+  new RegExp(String.raw`\[\.labels\[\]\.name\]\s*\|\s*index\(\\?["']${NAME}`, "gu"),
+  // contains(github.event.issue.labels.*.name, 'brief')
+  new RegExp(String.raw`labels\.\*\.name,\s*'${NAME}'`, "gu"),
+  // grep -qx needs-human <<<"$labels", grep -qxE 'major|replacement' <<<"$added"
+  /grep\s+-qxE?\s+['"]?([a-z][\w:|-]*)['"]?\s+<<</gu,
+  // [[ "$labels" == *",major,"* ]]
+  new RegExp(String.raw`\*",${NAME},"\*`, "gu"),
+  // labels.includes("tier:human"), removeLabel(gh, repo, ref, "in-progress")
+  new RegExp(String.raw`(?:labels\.includes|removeLabel)\([^)"']*["']${NAME}["']\s*\)`, "gu"),
+  // label=ready, later passed as labels[]=$label
+  new RegExp(String.raw`(?<![\w-])label=${NAME}`, "gu"),
   // export const REPORT_LABEL = "exploratory"
   new RegExp(String.raw`\b[A-Z_]*LABEL\s*=\s*["']${NAME}`, "gu"),
-  // { label: "human-approved", move: "add", ... }
-  new RegExp(String.raw`\{\s*label:\s*["']${NAME},\s*move:`, "gu"),
+  // { label: "human-approved", move: "add", ... }, on one line or several
+  new RegExp(String.raw`\{\s*label:\s*["']${NAME}["'],\s*move:`, "gu"),
   // "tier:low", "tier:human"
   new RegExp(String.raw`["'\x60](tier:[a-z]+)["'\x60]`, "gu"),
 ];
+
+/** A constant list of quoted names: `const OWNERS_MERGE = ["human-approved", "major"]`. */
+const NAME_LIST = /\bconst\s+[A-Z_]+\s*=\s*\[([^\]]*)\]/gu;
 
 export interface SourceFile {
   readonly path: string;
   readonly text: string;
 }
 
-/** Each label the files name, with the first `path:line` that names it. */
-export function labelsInCode(files: readonly SourceFile[]): Map<string, string> {
+/**
+ * Each label the files name, with the first `path:line` that names it. A constant list of quoted names that
+ * holds one label of `known` is a list of labels: each of its names counts, so a name added beside a known
+ * label is read too.
+ */
+export function labelsInCode(
+  files: readonly SourceFile[],
+  known: ReadonlySet<string> = new Set(),
+): Map<string, string> {
   const found = new Map<string, string>();
 
   for (const file of files) {
-    for (const [index, line] of file.text.split("\n").entries()) {
-      for (const pattern of LABEL_PATTERNS) {
-        for (const match of line.matchAll(pattern)) {
-          const name = match[1];
+    const lineOf = (at: number): string =>
+      `${file.path}:${file.text.slice(0, at).split("\n").length}`;
 
-          if (name !== undefined && !found.has(name)) found.set(name, `${file.path}:${index + 1}`);
-        }
+    const add = (name: string, at: number): void => {
+      if (!found.has(name)) found.set(name, lineOf(at));
+    };
+
+    for (const pattern of LABEL_PATTERNS) {
+      for (const match of file.text.matchAll(pattern)) {
+        for (const name of (match[1] ?? "").split("|").filter(Boolean)) add(name, match.index);
+      }
+    }
+
+    for (const match of file.text.matchAll(NAME_LIST)) {
+      const listed = [...(match[1] ?? "").matchAll(/["']([a-z][a-z0-9:-]*)["']/gu)].map(
+        (quoted) => quoted[1] ?? "",
+      );
+
+      if (listed.some((name) => known.has(name))) {
+        for (const name of listed) add(name, match.index);
       }
     }
   }
@@ -228,7 +274,7 @@ export function factsOf(root: string): Facts {
   return {
     page: readFileSync(join(root, LIFECYCLE), "utf8"),
     registered,
-    code: labelsInCode(codeFiles(root)),
+    code: labelsInCode(codeFiles(root), new Set(registered.keys())),
     checks: [...REQUIRED_CHECKS, SIGNED_CHECK],
     workflows: readdirSync(join(root, ".github/workflows")).filter((name) => name.endsWith(".yml")),
   };

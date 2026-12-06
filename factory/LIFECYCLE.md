@@ -35,7 +35,7 @@ flowchart LR
     K2["2 Dispatch: dispatch.yml fires the routine"]
     K4["4 Pull request: test from ci.yml, a flaky issue for a test that passed on retry"]
     K5["5 Rounds: conflict.yml, needs-human at the third conflict"]
-    K6["6 Gate: owner-gate.yml gives tier:low or tier:human, holds an exploratory report, signs owner-gate (signed)"]
+    K6["6 Gate: owner-gate.yml gives tier:low or tier:human, sends a Renovate major or replacement to the classifier, holds an exploratory report, signs owner-gate (signed)"]
     KM["6 Gate: owner-mention.yml; owner-brief.yml opens the brief, brief-approved on his ok"]
   end
   subgraph RV["Review"]
@@ -149,6 +149,8 @@ Who acts, what the factory does, and where it runs. A label row names the label 
 | `merge-report` | the owner, no app | lets a held report be judged and merged from its tier | his GitHub page, read by `report-hold.ts` |
 | `brief` | the factory | the owner's brief, twice a day; his one comment decides what it lists | `owner-brief.yml`, `dispatch.yml` |
 | `brief-approved` | the factory's App | restarts `owner-gate.yml` on a pull request his brief approved | `dispatch.yml` through `scripts/ci/owner-decision.ts` |
+| `major` | Renovate | marks a major update: the classifier judges it, the owner merges it himself, and a red one gets no repair session | `owner-gate.yml`, `renovate-red.yml`, `owner-brief.ts` |
+| `replacement` | Renovate | marks an update that swaps a dependency: past the floor it goes to the classifier, not straight to `tier:low` | `owner-gate.yml` |
 | `flaky` | the factory | an issue per test that failed and then passed on retry | `ci.yml` through `scripts/ci/flaky-report.ts` |
 
 ## Where each workflow sits
