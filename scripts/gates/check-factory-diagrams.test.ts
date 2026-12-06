@@ -1,0 +1,167 @@
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+
+import {
+  type Facts,
+  factsOf,
+  labelsInCode,
+  LIFECYCLE,
+  problems,
+  STATE_TABLE,
+} from "./check-factory-diagrams.ts";
+
+const ROOT = join(import.meta.dir, "..", "..");
+
+/** A page with the four views, naming `labels` in a diagram and in the state table. */
+function page(labels: readonly string[], extra = ""): string {
+  return [
+    "```mermaid",
+    "flowchart TB",
+    '  subgraph O["Owner"]',
+    `    A["${labels.join(", ")}"]`,
+    "  end",
+    "```",
+    "```mermaid",
+    "stateDiagram-v2",
+    "  [*] --> Draft",
+    "```",
+    "```mermaid",
+    "sequenceDiagram",
+    "  A->>B: test, review, owner-gate, owner-gate (signed), ci.yml",
+    "```",
+    "",
+    STATE_TABLE,
+    "",
+    "| State | Who acts |",
+    "|---|---|",
+    ...labels.map((label) => `| \`${label}\` | someone |`),
+    "",
+    extra,
+  ].join("\n");
+}
+
+function facts(overrides: Partial<Facts> = {}): Facts {
+  return {
+    page: page(["ready", "needs-human"]),
+    registered: new Map([
+      ["ready", "LABELS"],
+      ["needs-human", "LABELS"],
+    ]),
+    code: new Map([
+      ["ready", ".github/workflows/dispatch.yml:13"],
+      ["needs-human", ".github/workflows/review.yml:439"],
+    ]),
+    checks: ["test", "review", "owner-gate", "owner-gate (signed)"],
+    workflows: ["ci.yml"],
+    ...overrides,
+  };
+}
+
+test("this repository's page matches its code", () => {
+  expect(problems(factsOf(ROOT))).toEqual([]);
+});
+
+test("a branch that touches neither the labels nor the page passes", () => {
+  expect(problems(facts())).toEqual([]);
+});
+
+test("a label a workflow adds without a registry or a diagram fails, named with its line", () => {
+  const code = labelsInCode([
+    {
+      path: ".github/workflows/review.yml",
+      text: 'x\n  gh api -X POST "repos/$REPO/issues/$PR/labels" -f "labels[]=on-hold" --silent',
+    },
+  ]);
+
+  expect(problems(facts({ code: new Map([...facts().code, ...code]) }))).toEqual([
+    `.github/workflows/review.yml:2 names the label on-hold, which no registry holds: add it to LABELS in factory/scripts/gh.ts if the install ships it, else to REPO_LABELS in scripts/gates/check-factory-diagrams.ts, then draw it in ${LIFECYCLE}`,
+  ]);
+});
+
+test("a label renamed in the code and its registry, not on the page, names the missing and the stale state", () => {
+  const renamed = facts({
+    registered: new Map([
+      ["ready", "LABELS"],
+      ["stopped", "LABELS"],
+    ]),
+    code: new Map([
+      ["ready", "a:1"],
+      ["stopped", "b:2"],
+    ]),
+  });
+
+  expect(problems(renamed)).toEqual([
+    `${LIFECYCLE}: no diagram names the label stopped (LABELS)`,
+    `${LIFECYCLE}: the state table has no row for the label stopped (LABELS)`,
+    `${LIFECYCLE}: the state table has a row for needs-human, a label no registry holds: stale`,
+  ]);
+});
+
+test("a registered label the code no longer names is stale", () => {
+  expect(problems(facts({ code: new Map([["ready", "a:1"]]) }))).toEqual([
+    "LABELS holds the label needs-human, which no file of .github/workflows, .github/factory, scripts/ci, .claude/hooks names any more: remove it there and in factory/LIFECYCLE.md",
+  ]);
+});
+
+test("a label in the table but in no diagram fails", () => {
+  const onlyTable = page(["ready"]).replace(
+    STATE_TABLE,
+    `${STATE_TABLE}\n\n| \`needs-human\` | x |`,
+  );
+
+  expect(problems(facts({ page: onlyTable }))).toEqual([
+    `${LIFECYCLE}: no diagram names the label needs-human (LABELS)`,
+  ]);
+});
+
+test("a workflow added without the page, or named by the page and gone, fails", () => {
+  expect(problems(facts({ workflows: ["ci.yml", "sweep.yml"] }))).toEqual([
+    `${LIFECYCLE}: the workflow sweep.yml is not named`,
+  ]);
+  expect(problems(facts({ page: page(["ready", "needs-human"], "see gone.yml") }))).toEqual([
+    `${LIFECYCLE}: names the workflow gone.yml, which .github/workflows does not hold: stale`,
+  ]);
+});
+
+test("a required check the page does not name fails", () => {
+  expect(problems(facts({ checks: ["test", "deploy"] }))).toEqual([
+    `${LIFECYCLE}: the required check deploy is not named`,
+  ]);
+});
+
+test("a page without one of the four views fails", () => {
+  const noSequence = facts().page.replace("sequenceDiagram", "flowchart LR");
+
+  expect(problems(facts({ page: noSequence }))).toEqual([
+    `${LIFECYCLE}: a sequence (sequenceDiagram) is missing`,
+  ]);
+});
+
+test("the code's label patterns skip a variable name and a longer word", () => {
+  const found = labelsInCode([
+    {
+      path: "x.yml",
+      text: [
+        'gh api -f "labels[]=tier:$tier"',
+        'gh api -X DELETE "repos/$REPO/issues/$PR/labels/$stale"',
+        'select(.label.name == \\"ready\\")',
+        'export const REPORT_LABEL = "exploratory";',
+        'const TIERS = ["tier:low", "tier:human"];',
+        '  label: "owner-waits",',
+      ].join("\n"),
+    },
+  ]);
+
+  expect([...found.keys()]).toEqual(["ready", "exploratory", "tier:low", "tier:human"]);
+});
+
+test("a label named inside a longer word is not counted as named", () => {
+  const page2 = page(["ready-to-read", "needs-human"]).replace(
+    "| `ready-to-read` | someone |",
+    "| `ready` | someone |",
+  );
+
+  expect(problems(facts({ page: page2 }))).toEqual([
+    `${LIFECYCLE}: no diagram names the label ready (LABELS)`,
+  ]);
+});

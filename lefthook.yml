@@ -34,7 +34,7 @@ pre-commit:
         - ".claude/rules/*.md"
       run: bun ./scripts/gates/validate-frontmatter.ts
 
-    # The nine gates below run over the whole repo, not the staged subset: each
+    # The ten gates below run over the whole repo, not the staged subset: each
     # takes well under a second, and CI then replays the exact same commands.
     - name: lint-config
       glob:
@@ -100,6 +100,18 @@ pre-commit:
     # its files.
     - name: platform-copies
       run: bun ./scripts/gates/sync-platform.ts
+    # The factory's lifecycle page against the labels, checks and workflows
+    # its code names.
+    - name: factory-diagrams
+      glob:
+        - "factory/LIFECYCLE.md"
+        - "factory/scripts/gh.ts"
+        - "scripts/gates/check-factory-diagrams.ts"
+        - ".github/workflows/*"
+        - ".github/factory/*"
+        - "scripts/ci/*"
+        - ".claude/hooks/*"
+      run: bun ./scripts/gates/check-factory-diagrams.ts
     # The engine reads the hooks module's source and reports what it hooks and
     # calls.
     - name: validate-vellum
