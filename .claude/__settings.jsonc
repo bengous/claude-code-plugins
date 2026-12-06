@@ -199,6 +199,20 @@
             "timeout": 900
           }
         ]
+      },
+      {
+        // Wakes the session while a review thread of its branch's pull request
+        // waits on its answer; on the owner's machine it first waits, in the
+        // background, for the round's recap on the head.
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun \"$CLAUDE_PROJECT_DIR/.claude/hooks/review-threads.ts\"",
+            "async": true,
+            "asyncRewake": true,
+            "timeout": 1500
+          }
+        ]
       }
     ]
   },
