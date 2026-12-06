@@ -128,12 +128,24 @@ export function Composer(props: ComposerProps): JSX.Element {
       })}
       <div className="labels">
         {LABELS.map((label) => (
-          <Chip key={label} disabled={text !== ""} onClick={() => submit({ kind: "label", label })}>
+          <Chip
+            key={label}
+            disabled={text !== ""}
+            onClick={() => {
+              submit({ kind: "label", label });
+            }}
+          >
             {QUICK_LABELS[label].name}
           </Chip>
         ))}
         <span className="spacer" />
-        <Chip tone="del" disabled={text !== ""} onClick={() => submit({ kind: "delete" })}>
+        <Chip
+          tone="del"
+          disabled={text !== ""}
+          onClick={() => {
+            submit({ kind: "delete" });
+          }}
+        >
           Delete this
         </Chip>
       </div>
@@ -144,7 +156,9 @@ export function Composer(props: ComposerProps): JSX.Element {
         data-autofocus=""
         ref={textarea}
         value={body}
-        onInput={(event) => setBody(event.currentTarget.value)}
+        onInput={(event) => {
+          setBody(event.currentTarget.value);
+        }}
       />
       <div className="row">
         <Button size="sm" onClick={cancel}>

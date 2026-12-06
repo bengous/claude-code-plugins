@@ -431,7 +431,9 @@ describe("routes", () => {
       review: reviewServer(review),
       frameScript: "",
       extensionRoutes: new Map(),
-      openBrowser: () => (opened += 1),
+      openBrowser: () => {
+        opened += 1;
+      },
       heartbeat: () => {},
       vellumBuild: NO_BUILD,
     });

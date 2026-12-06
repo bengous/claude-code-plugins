@@ -174,7 +174,9 @@ export function StepWindow(props: WindowProps): JSX.Element | null {
                   type="radio"
                   name="proposal-move"
                   checked={pick.kind === "move" && pick.index === index}
-                  onChange={() => choose({ kind: "move", index })}
+                  onChange={() => {
+                    choose({ kind: "move", index });
+                  }}
                 />
                 <span className="kind">{KIND_LABELS[move.kind]}</span>
                 {recommended && <span className="proposal-rec">Recommended</span>}
@@ -190,7 +192,9 @@ export function StepWindow(props: WindowProps): JSX.Element | null {
               type="radio"
               name="proposal-move"
               checked={other !== null}
-              onChange={() => choose(own)}
+              onChange={() => {
+                choose(own);
+              }}
             />
             <span className="kind">Something else…</span>
           </label>
@@ -199,7 +203,9 @@ export function StepWindow(props: WindowProps): JSX.Element | null {
               type="radio"
               name="proposal-move"
               checked={declining !== null}
-              onChange={() => choose(declined)}
+              onChange={() => {
+                choose(declined);
+              }}
             />
             <span className="kind">None of these</span>
           </label>
@@ -249,7 +255,9 @@ export function StepWindow(props: WindowProps): JSX.Element | null {
             aria-label={NOTE_HINT}
             placeholder={NOTE_HINT}
             value={declining.note}
-            onInput={(event) => choose({ kind: "decline", note: event.currentTarget.value })}
+            onInput={(event) => {
+              choose({ kind: "decline", note: event.currentTarget.value });
+            }}
             onKeyDown={(event) => {
               if (event.key !== "Enter" || !event.ctrlKey) return;
               event.preventDefault();

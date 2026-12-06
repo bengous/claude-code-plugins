@@ -45,6 +45,7 @@
         "**/*.e2e.ts"
       ],
       "rules": {
+        "typescript/no-confusing-void-expression": "off",
         "typescript/no-unsafe-argument": "off",
         "typescript/no-unsafe-assignment": "off"
       }
@@ -58,7 +59,8 @@
         "typescript/no-unsafe-assignment": "off",
         "typescript/no-unsafe-call": "off",
         "typescript/no-unsafe-member-access": "off",
-        "typescript/no-unsafe-return": "off"
+        "typescript/no-unsafe-return": "off",
+        "typescript/strict-boolean-expressions": "off"
       }
     },
     {
@@ -203,7 +205,6 @@
       }
     ],
     "typescript/consistent-return": "off",
-    "typescript/no-confusing-void-expression": "off",
     "typescript/no-meaningless-void-operator": "off",
     "typescript/no-redundant-type-constituents": "off",
     "typescript/no-unnecessary-type-arguments": "off",
@@ -211,8 +212,17 @@
     "typescript/no-unsafe-type-assertion": "off",
     "typescript/prefer-readonly-parameter-types": "off",
     "typescript/restrict-template-expressions": "off",
-    "typescript/return-await": "off",
-    "typescript/strict-boolean-expressions": "off",
+    "typescript/return-await": [
+      "error",
+      "always"
+    ],
+    "typescript/strict-boolean-expressions": [
+      "error",
+      {
+        "allowNullableBoolean": true,
+        "allowNullableString": true
+      }
+    ],
     "typescript/strict-void-return": "off",
     "typescript/switch-exhaustiveness-check": [
       "error",

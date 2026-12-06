@@ -308,7 +308,7 @@ export const register: Register = (on, options) => {
     // Not awaited: Claude Code holds the first prompt until session.start returns, and a scan blames every file it finds.
     if (e.isInteractive) void refreshOrToast($, settings, e.cwd, settings.showOnStart);
 
-    return next(e);
+    return await next(e);
   });
 
   // /clear, /resume and /branch reset $.state, and session.start does not fire again.
@@ -316,13 +316,13 @@ export const register: Register = (on, options) => {
     await update($, isMineOnly, () => settings.mineOnly);
     void refreshOrToast($, settings, e.cwd, settings.showOnStart);
 
-    return next(e);
+    return await next(e);
   });
 
   on("prompt.submit", async ($, e, next) => {
     if (await read($, isVisible)) await update($, isVisible, () => false);
 
-    return next(e);
+    return await next(e);
   });
 
   on("command.run", { command: COMMAND }, async ($) => {
@@ -338,16 +338,16 @@ export const register: Register = (on, options) => {
   });
 
   on("tool.call", { tool: ["Edit", "Write"] }, async ($, e, next) => {
-    if (e.tool !== "Edit" && e.tool !== "Write") return next(e);
+    if (e.tool !== "Edit" && e.tool !== "Write") return await next(e);
     const written = e.tool === "Write" ? e.content : e.new_string;
 
     const name = baseNameOf(e.file_path);
 
     if (name !== LIST_FILE && !settings.markers.some((marker) => written.includes(marker)))
-      return next(e);
+      return await next(e);
     const located = await locate(hostOf($), e.file_path);
 
-    if (located === null || !isScannedPath(located.path)) return next(e);
+    if (located === null || !isScannedPath(located.path)) return await next(e);
     const before = (await $.fs.exists(e.file_path)) ? await $.fs.read(e.file_path) : "";
     const result = await next(e);
 
@@ -393,7 +393,7 @@ export const register: Register = (on, options) => {
   });
 
   on("tool.call", { tool: "Bash" }, async ($, e, next) => {
-    if (e.tool !== "Bash" || !e.command.includes(FINDING_COMMAND)) return next(e);
+    if (e.tool !== "Bash" || !e.command.includes(FINDING_COMMAND)) return await next(e);
     const result = await next(e);
     const scan = await read($, scanState);
 
@@ -406,7 +406,7 @@ export const register: Register = (on, options) => {
   });
 
   on("ui.scroll", { component: "AbovePrompt" }, async ($, e, next) => {
-    if (e.origin.kind !== "person" || !(await read($, isVisible))) return next(e);
+    if (e.origin.kind !== "person" || !(await read($, isVisible))) return await next(e);
 
     // Only in a band that fits its window is the pointer's row the tree's row.
     if (
@@ -415,10 +415,10 @@ export const register: Register = (on, options) => {
       (e.pointer.row < LIST_FIRST_ROW ||
         e.pointer.row >= LIST_FIRST_ROW + drawnRows + (isPagerDrawn ? PAGER_ROWS : 0))
     )
-      return next(e);
+      return await next(e);
     const scan = await read($, scanState);
 
-    if (scan === null) return next(e);
+    if (scan === null) return await next(e);
     const count = listedTodos(scan, await read($, isMineOnly)).length;
     const offset = await read($, windowOffset);
     const from = windowStart(offset, count, drawnRows);
@@ -431,7 +431,7 @@ export const register: Register = (on, options) => {
     );
 
     // At its edge the list hands the move on: the engine scrolls a band taller than its window.
-    if (to === from) return next(e);
+    if (to === from) return await next(e);
     await update($, windowOffset, () => to);
 
     return {};
@@ -446,7 +446,7 @@ export const register: Register = (on, options) => {
       (scan.total === 0 && scan.findings.length === 0) ||
       !(await read($, isVisible))
     ) {
-      return next(e);
+      return await next(e);
     }
 
     const { Box, Button, Link, Text } = $.ui.resolve(e);

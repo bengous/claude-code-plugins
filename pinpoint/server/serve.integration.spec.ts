@@ -95,7 +95,9 @@ async function serve(
     token: kept?.token,
     target,
     ports,
-    announce: (line) => lines.push(line),
+    announce: (line) => {
+      lines.push(line);
+    },
     closed: () => {
       closed = true;
     },
@@ -318,7 +320,9 @@ function app(): App {
       }
 
       if (pathname === "/never") {
-        request.signal.addEventListener("abort", () => cancelled.push(pathname));
+        request.signal.addEventListener("abort", () => {
+          cancelled.push(pathname);
+        });
 
         return await new Promise<Response>(() => {});
       }

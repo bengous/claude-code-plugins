@@ -844,7 +844,7 @@ async function bumpOnDev(repo: PluginDir, plan: ReleasePlan, context: Context): 
     case "merged":
       return afterMerge(repo, plan, { ...wait, pushed: opened.pushed });
     case "mergeable":
-      return mergeRelease(repo, plan, opened.pr, opened.pushed, context);
+      return await mergeRelease(repo, plan, opened.pr, opened.pushed, context);
     default:
       return { kind: "not-merged", pr: opened.pr, wait };
   }

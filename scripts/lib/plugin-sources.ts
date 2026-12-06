@@ -274,7 +274,7 @@ async function readSource(
 async function readManifest(dir: PluginDir, plugin: PluginName): Promise<string | null> {
   const file = Bun.file(join(dir, plugin, MANIFEST));
 
-  return (await file.exists()) ? file.text() : null;
+  return (await file.exists()) ? await file.text() : null;
 }
 
 function byRecency(left: Source, right: Source): number {

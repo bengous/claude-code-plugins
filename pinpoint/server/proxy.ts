@@ -105,25 +105,39 @@ async function relay(
     else act(page);
   };
 
-  app.addEventListener("message", ({ data }: MessageEvent<string | Blob | Bun.BufferSource>) =>
-    toPage((open) => open.send(data)),
-  );
+  app.addEventListener("message", ({ data }: MessageEvent<string | Blob | Bun.BufferSource>) => {
+    toPage((open) => {
+      open.send(data);
+    });
+  });
 
   // An end without a closing handshake stays one: Vite's client polls for its restarted server
   // only after such an end, and reloads the page once it answers.
-  app.addEventListener("close", ({ code, reason, wasClean }) =>
+  app.addEventListener("close", ({ code, reason, wasClean }) => {
     toPage((open) => {
       if (!wasClean) open.terminate();
       else if (code === 1005) open.close();
       else open.close(code, reason);
-    }),
-  );
+    });
+  });
 
   // The page's side opens only once the app's has, under the subprotocol the app chose: a
   // handshake the app refuses is refused to the page, as Vite's ping for its server expects.
   const answered = await new Promise<boolean>((resolve) => {
-    app.addEventListener("open", () => resolve(true), { once: true });
-    app.addEventListener("close", () => resolve(false), { once: true });
+    app.addEventListener(
+      "open",
+      () => {
+        resolve(true);
+      },
+      { once: true },
+    );
+    app.addEventListener(
+      "close",
+      () => {
+        resolve(false);
+      },
+      { once: true },
+    );
   });
 
   if (!answered) {

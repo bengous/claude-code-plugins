@@ -487,8 +487,12 @@ export function contextIn(
       git: box.gitProc,
       npm: options.npm ?? NO_NPM,
       fetch: options.fetch ?? fakeNetwork(() => null).fetch,
-      print: (line) => printed.push(line),
-      warn: (line) => warned.push(line),
+      print: (line) => {
+        printed.push(line);
+      },
+      warn: (line) => {
+        warned.push(line);
+      },
     },
   };
 }

@@ -157,7 +157,7 @@ function hostOf($: EngineInterface): Host {
     read: async (path) => {
       const stat = await $.fs.stat(path);
 
-      return stat.kind === "file" && stat.size <= READ_LIMIT ? $.fs.read(path) : null;
+      return stat.kind === "file" && stat.size <= READ_LIMIT ? await $.fs.read(path) : null;
     },
     exists: (path) => $.fs.exists(path),
   };
@@ -310,7 +310,7 @@ export const register: Register = (on) => {
       isDeferred: false,
     });
 
-    return next(e);
+    return await next(e);
   });
 
   // A /clear ends the conversation with no session.start after it: the values go with it.
@@ -435,7 +435,7 @@ export const register: Register = (on) => {
     const written =
       e.tool_use_id === undefined || command === null ? undefined : asWritten.get(command);
 
-    if (written === undefined) return next(e);
+    if (written === undefined) return await next(e);
     const verdict = await next(e);
 
     if (verdict.decision !== "ask") return verdict;
@@ -514,7 +514,7 @@ export const register: Register = (on) => {
         }
       }
 
-      if (vault.isEmpty()) return next(input);
+      if (vault.isEmpty()) return await next(input);
       let changed = false;
 
       const hide = (text: string) => {

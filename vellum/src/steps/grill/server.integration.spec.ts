@@ -148,7 +148,7 @@ async function grilling(): Promise<Grilling> {
         ...request,
       };
 
-      return core("send", JSON.stringify(asked));
+      return await core("send", JSON.stringify(asked));
     },
     save,
     core,

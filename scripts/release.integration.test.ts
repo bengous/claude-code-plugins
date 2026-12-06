@@ -744,7 +744,9 @@ describe("a release with bumps", () => {
       const outcome = await ship(
         repo,
         plan,
-        context(hub.gh, (line) => said.push(line)),
+        context(hub.gh, (line) => {
+          said.push(line);
+        }),
       );
 
       const head = git(origin, "rev-parse", "refs/heads/dev");
@@ -869,7 +871,9 @@ describe("a release with bumps", () => {
       const outcome = await ship(
         repo,
         plan,
-        context(github(approve).gh, (line) => said.push(line)),
+        context(github(approve).gh, (line) => {
+          said.push(line);
+        }),
       );
 
       const head = git(origin, "rev-parse", "refs/heads/dev");
@@ -1537,7 +1541,13 @@ describe("a release with bumps", () => {
       const outcome = await ship(
         repo,
         plan,
-        context(hub.gh, (line) => said.push(line), { timeoutMs: 50, pollMs: 10 }),
+        context(
+          hub.gh,
+          (line) => {
+            said.push(line);
+          },
+          { timeoutMs: 50, pollMs: 10 },
+        ),
       );
 
       expect(outcome).toEqual({
@@ -1559,7 +1569,9 @@ describe("a release with bumps", () => {
         await ship(
           repo,
           plan,
-          context(hub.gh, (line) => said.push(line)),
+          context(hub.gh, (line) => {
+            said.push(line);
+          }),
         ),
       ).toHaveProperty("kind", "released");
       expect(hub.asked.filter((line) => line.startsWith("pr create"))).toHaveLength(1);

@@ -40,14 +40,21 @@ function DiscardEdit(props: { readonly version: number }): JSX.Element {
 
   return (
     <>
-      <Button size="sm" onClick={() => setAsking(true)}>
+      <Button
+        size="sm"
+        onClick={() => {
+          setAsking(true);
+        }}
+      >
         Discard edit
       </Button>
       {asking && (
         <Popover
           label="Before discarding the edit"
           className="pop-bar"
-          onClose={() => setAsking(false)}
+          onClose={() => {
+            setAsking(false);
+          }}
         >
           <div className="warn-text">Your edit of v{props.version} is not sent.</div>
           <div>Discarding it brings the version's text back, and the comments with it.</div>
@@ -59,7 +66,12 @@ function DiscardEdit(props: { readonly version: number }): JSX.Element {
             </div>
           )}
           <div className="row">
-            <Button size="sm" onClick={() => setAsking(false)}>
+            <Button
+              size="sm"
+              onClick={() => {
+                setAsking(false);
+              }}
+            >
               Keep it
             </Button>
             <Button

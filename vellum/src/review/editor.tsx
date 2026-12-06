@@ -81,12 +81,19 @@ export function Editor({ session }: EditorProps): JSX.Element {
           <Popover
             label="Before leaving the editor"
             className="pop-bar"
-            onClose={() => setAsking(false)}
+            onClose={() => {
+              setAsking(false);
+            }}
           >
             <div className="warn-text">What you typed is not kept.</div>
             <div>Cancel throws it away.</div>
             <div className="row">
-              <Button size="sm" onClick={() => setAsking(false)}>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setAsking(false);
+                }}
+              >
                 Keep editing
               </Button>
               <Button size="sm" variant="send" onClick={discard}>

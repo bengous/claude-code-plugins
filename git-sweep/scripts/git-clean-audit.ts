@@ -732,7 +732,7 @@ async function main(): Promise<AuditResult | SaveResult> {
   const argv = Bun.argv.slice(2);
 
   // Save-manifest mode: durable hand-off writer, not a scan.
-  if (argv.includes("--save-manifest")) return saveManifest();
+  if (argv.includes("--save-manifest")) return await saveManifest();
 
   const args = parseArgs(argv);
 

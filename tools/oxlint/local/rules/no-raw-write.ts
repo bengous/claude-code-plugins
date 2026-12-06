@@ -133,8 +133,9 @@ export const noRawWriteRule = defineRule({
     if (isPlatformExempt(context.cwd, context.filename)) return {};
     const { sourceCode } = context;
 
-    const report = (node: ESTree.Node, what: string): void =>
+    const report = (node: ESTree.Node, what: string): void => {
       context.report({ node, messageId: "rawWrite", data: { what } });
+    };
 
     return {
       ...fsMemberVisitors(sourceCode, WRITES, (node, name, source) => {
