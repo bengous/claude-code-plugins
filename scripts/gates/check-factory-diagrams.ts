@@ -57,37 +57,42 @@ const NAME = String.raw`([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?)(?![\w:$-])`;
  */
 export const LABEL_PATTERNS: readonly RegExp[] = [
   // gh api -f "labels[]=needs-human"
-  new RegExp(String.raw`labels\[\]=${NAME}`, "gu"),
+  new RegExp(String.raw`labels\[\]=${NAME}`, "dgu"),
   // DELETE repos/$REPO/issues/$PR/labels/human-approved
-  new RegExp(String.raw`/labels/${NAME}`, "gu"),
+  new RegExp(String.raw`/labels/${NAME}`, "dgu"),
   // repos/$REPO/issues?state=open&labels=trunk-red
-  new RegExp(String.raw`[?&]labels=${NAME}`, "gu"),
+  new RegExp(String.raw`[?&]labels=${NAME}`, "dgu"),
   // .label.name == "ready", label.name === 'needs-human', an escaped quote in a jq filter
-  new RegExp(String.raw`label\.name\s*===?\s*\\?["']${NAME}`, "gu"),
+  new RegExp(String.raw`label\.name\s*===?\s*\\?["']${NAME}`, "dgu"),
   // any(.labels[]; .name == "needs-human")
-  new RegExp(String.raw`\.labels\[\];\s*\.name\s*==\s*\\?["']${NAME}`, "gu"),
+  new RegExp(String.raw`\.labels\[\];\s*\.name\s*==\s*\\?["']${NAME}`, "dgu"),
   // [.labels[].name] | index("in-progress")
-  new RegExp(String.raw`\[\.labels\[\]\.name\]\s*\|\s*index\(\\?["']${NAME}`, "gu"),
+  new RegExp(String.raw`\[\.labels\[\]\.name\]\s*\|\s*index\(\\?["']${NAME}`, "dgu"),
   // contains(github.event.issue.labels.*.name, 'brief')
-  new RegExp(String.raw`labels\.\*\.name,\s*'${NAME}'`, "gu"),
+  new RegExp(String.raw`labels\.\*\.name,\s*'${NAME}'`, "dgu"),
   // grep -qx needs-human <<<"$labels", grep -qxE 'major|replacement' <<<"$added"
-  /grep\s+-qxE?\s+['"]?([a-z][\w:|-]*)['"]?\s+<<</gu,
+  /grep\s+-qxE?\s+['"]?([a-z][\w:|-]*)['"]?\s+<<</dgu,
   // [[ "$labels" == *",major,"* ]]
-  new RegExp(String.raw`\*",${NAME},"\*`, "gu"),
+  new RegExp(String.raw`\*",${NAME},"\*`, "dgu"),
   // labels.includes("tier:human"), removeLabel(gh, repo, ref, "in-progress")
-  new RegExp(String.raw`(?:labels\.includes|removeLabel)\([^)"']*["']${NAME}["']\s*\)`, "gu"),
+  new RegExp(String.raw`(?:labels\.includes|removeLabel)\([^)"']*["']${NAME}["']\s*\)`, "dgu"),
   // label=ready, later passed as labels[]=$label
-  new RegExp(String.raw`(?<![\w-])label=${NAME}`, "gu"),
+  new RegExp(String.raw`(?<![\w-])label=${NAME}`, "dgu"),
   // export const REPORT_LABEL = "exploratory"
-  new RegExp(String.raw`\b[A-Z_]*LABEL\s*=\s*["']${NAME}`, "gu"),
+  new RegExp(String.raw`\b[A-Z_]*LABEL\s*=\s*["']${NAME}`, "dgu"),
   // { label: "human-approved", move: "add", ... }, on one line or several
-  new RegExp(String.raw`\{\s*label:\s*["']${NAME}["'],\s*move:`, "gu"),
+  new RegExp(String.raw`\{\s*label:\s*["']${NAME}["'],\s*move:`, "dgu"),
   // "tier:low", "tier:human"
-  new RegExp(String.raw`["'\x60](tier:[a-z]+)["'\x60]`, "gu"),
+  new RegExp(String.raw`["'\x60](tier:[a-z]+)["'\x60]`, "dgu"),
 ];
 
 /** A constant list of quoted names: `const OWNERS_MERGE = ["human-approved", "major"]`. */
-const NAME_LIST = /\bconst\s+[A-Z_]+\s*=\s*\[([^\]]*)\]/gu;
+const NAME_LIST = /\bconst\s+[A-Z_]+\s*=\s*\[([^\]]*)\]/dgu;
+
+/** Where a match's first group starts: the name, not the opening brace or keyword before it. */
+function groupAt(match: RegExpExecArray): number {
+  return match.indices?.[1]?.[0] ?? match.index;
+}
 
 export interface SourceFile {
   readonly path: string;
@@ -115,17 +120,17 @@ export function labelsInCode(
 
     for (const pattern of LABEL_PATTERNS) {
       for (const match of file.text.matchAll(pattern)) {
-        for (const name of (match[1] ?? "").split("|").filter(Boolean)) add(name, match.index);
+        for (const name of (match[1] ?? "").split("|").filter(Boolean)) add(name, groupAt(match));
       }
     }
 
     for (const match of file.text.matchAll(NAME_LIST)) {
       const listed = [...(match[1] ?? "").matchAll(/["']([a-z][a-z0-9:-]*)["']/gu)].map(
-        (quoted) => quoted[1] ?? "",
+        (quoted) => ({ name: quoted[1] ?? "", at: groupAt(match) + quoted.index }),
       );
 
-      if (listed.some((name) => known.has(name))) {
-        for (const name of listed) add(name, match.index);
+      if (listed.some(({ name }) => known.has(name))) {
+        for (const { name, at } of listed) add(name, at);
       }
     }
   }
