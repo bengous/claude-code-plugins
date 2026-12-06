@@ -233,7 +233,7 @@ describe("close", () => {
 
   test.each<[string, readonly ApiComment[]]>([
     ["no comment", []],
-    ["only comments under his login through an app", [comment(OWNER, APP)]],
+    ["only comments through an app", [comment(OWNER, APP)]],
     ["only comments of someone else", [comment("someone")]],
   ])(
     "a report closed under the owner's login without an app, with %s, leaves its issue open",
