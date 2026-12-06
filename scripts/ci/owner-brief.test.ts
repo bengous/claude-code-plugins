@@ -17,6 +17,7 @@ import {
   MAX_BODY,
   mergedSince,
   parseArgs,
+  proposedOf,
   reasonOf,
   render,
   titleOf,
@@ -24,7 +25,7 @@ import {
   reportsOf,
   unreadyOf,
 } from "./owner-brief.ts";
-import { type ApiCheckRun, type Gh, waitsOnLabel } from "./owner-mention.ts";
+import { type ApiCheckRun, type ApiThreadPage, type Gh, waitsOnLabel } from "./owner-mention.ts";
 
 const HEAD = "abc1230000000000000000000000000000000000";
 
@@ -202,7 +203,7 @@ describe("reasonOf and diagramsOf", () => {
   });
 });
 
-describe("mergedSince and unreadyOf", () => {
+describe("mergedSince, unreadyOf and proposedOf", () => {
   const since = new Date("2026-12-02T18:00:00Z");
 
   test("lists the merges after the previous brief the owner neither approved nor merged", () => {
@@ -228,6 +229,18 @@ describe("mergedSince and unreadyOf", () => {
     ];
 
     expect(unreadyOf(issues).map((item) => item.number)).toEqual([10, 13]);
+  });
+
+  test("proposes only the waiting issues labelled proposed: the rest of the stock is not listed", () => {
+    const issues = [
+      issue(10),
+      issue(11, ["proposed"]),
+      issue(12, ["proposed", "ready"]),
+      issue(13, ["proposed", "in-progress"]),
+      issue(14, ["proposed"], { state: "closed" }),
+    ];
+
+    expect(proposedOf(issues).map((item) => item.number)).toEqual([11]);
   });
 
   test("lists the ready reports the owner has not released, whatever their tier label", () => {
@@ -286,7 +299,8 @@ describe("render and itemsOf", () => {
       { number: 8, title: "No diagram", url: "u8", head: OTHER, reason: null, diagrams: [] },
     ],
     merged: [{ number: 1, title: "Merged", url: "u1", sha: MERGE }],
-    unready: [{ number: 10, title: "Issue", url: "u10" }],
+    proposed: [{ number: 10, title: "Issue", url: "u10" }],
+    others: 61,
     reports: [{ number: 12, title: "Report", url: "u12" }],
   };
 
@@ -302,17 +316,43 @@ describe("render and itemsOf", () => {
     );
     expect(body).toContain("The gate gave no reason.");
     expect(body).toContain("## Merged without you (1)");
-    expect(body).toContain("## Your issues that wait on `ready` (1)");
+    expect(body).toContain("## Issues proposed to start (1)");
   });
 
-  test("prints the words the owner's comment decides it with, beside each item", () => {
+  test("one word approves the pull requests and starts no issue, another starts the proposed issues", () => {
     const body = render(listed, "bengous", since);
 
-    expect(body).toContain("Comment `ok`, `oui`, `yes` on this brief");
+    expect(body).toContain(
+      "Comment `ok`, `oui`, `yes` on this brief: it approves each pull request below at the head it shows, and starts no issue.",
+    );
     expect(body).toContain(
       "`ok` approves it at `abc1230`; `#7` in your comment leaves it waiting.",
     );
-    expect(body).toContain("Issue: `ok` starts it, `#10` leaves it. <!-- brief:issue 10 -->");
+    expect(body).toContain(
+      "Comment `go`, `lance` on this brief, apart from your `ok`: it labels each issue below `ready`",
+    );
+    expect(body).toContain("- [#10](u10) Issue <!-- brief:issue 10 -->");
+  });
+
+  test("the rest of the owner's stock is a count, with no item a comment reads back", () => {
+    const body = render(listed, "bengous", since);
+
+    expect(body).toContain(
+      "Your other open issues that wait on `ready`: 61. No comment here starts them.",
+    );
+    expect(itemsOf(body).filter((item) => item.kind === "issue")).toEqual([
+      { kind: "issue", number: 10, sha: null },
+    ]);
+    expect(isEmpty({ waiting: [], merged: [], proposed: [], others: 61, reports: [] })).toBe(true);
+  });
+
+  test("more issues proposed than one comment starts: the brief says its word starts none", () => {
+    const three = [10, 11, 12].map((number) => ({ number, title: "Issue", url: `u${number}` }));
+    const body = render({ ...listed, proposed: three }, "bengous", since);
+
+    expect(body).toContain(
+      "More than 2 are proposed: a comment starts at most 2, so `go`, `lance` starts none.",
+    );
   });
 
   test("a report is listed to read, under no word of approval, and no comment reads it back as an item", () => {
@@ -326,7 +366,9 @@ describe("render and itemsOf", () => {
   });
 
   test("a brief that lists only a report is posted", () => {
-    expect(isEmpty({ waiting: [], merged: [], unready: [], reports: listed.reports })).toBe(false);
+    expect(
+      isEmpty({ waiting: [], merged: [], proposed: [], others: 0, reports: listed.reports }),
+    ).toBe(false);
   });
 
   test("a script reads back each item, with the commit it was judged on", () => {
@@ -355,7 +397,8 @@ describe("render and itemsOf", () => {
           },
         ],
         merged: [{ number: 1, title: forged, url: "u1", sha: MERGE }],
-        unready: [],
+        proposed: [],
+        others: 0,
         reports: [],
       },
       "bengous",
@@ -389,7 +432,8 @@ type Answer =
   | readonly ApiAnnotation[]
   | readonly (readonly ApiOpenPull[])[]
   | readonly (readonly ApiIssue[])[]
-  | readonly { readonly total_count: number; readonly check_runs: readonly ApiCheckRun[] }[];
+  | readonly { readonly total_count: number; readonly check_runs: readonly ApiCheckRun[] }[]
+  | readonly ApiThreadPage[];
 
 /** What a fake `gh` answers: the JSON of each read, by the start of its path. */
 type Answers = Readonly<Record<string, Answer>>;
@@ -409,7 +453,11 @@ function fakeGh(answers: Answers): FakeGh {
 
     if (args.includes("PATCH")) return Promise.resolve("");
 
-    const path = args.at(-1) ?? "";
+    // A GraphQL read is answered by the pull request it names: `graphql pr=<n>`.
+    const path = args.includes("graphql")
+      ? `graphql ${args.find((arg) => arg.startsWith("pr=")) ?? ""}`
+      : (args.at(-1) ?? "");
+
     const answer = Object.entries(answers).find(([prefix]) => path.startsWith(prefix));
 
     return Promise.resolve(JSON.stringify(answer?.[1] ?? []));
@@ -417,6 +465,25 @@ function fakeGh(answers: Answers): FakeGh {
 
   return { gh, calls };
 }
+
+/** The review threads of a pull request, as `THREADS_QUERY` pages them: `unresolved` of them not resolved. */
+const threads = (unresolved: number): ApiThreadPage[] => [
+  {
+    data: {
+      repository: {
+        pullRequest: {
+          reviewDecision: null,
+          reviewThreads: {
+            nodes: [
+              ...Array.from({ length: unresolved }, () => ({ isResolved: false })),
+              { isResolved: true },
+            ],
+          },
+        },
+      },
+    },
+  },
+];
 
 const ARGS: Args = {
   repo: "o/r",
@@ -434,15 +501,22 @@ const previousBrief = issue(500, ["brief"], {
 });
 
 describe("brief", () => {
-  test("posts one brief from GitHub's JSON, closes the previous one, and reads the gate's reason", async () => {
+  test("posts one brief from GitHub's JSON, closes the previous one, and reads the gate's reason; a pull request with an open thread is not ready to merge", async () => {
     const { gh, calls } = fakeGh({
       "repos/o/r/issues?state=all&labels=brief": [
         issue(501, ["brief"], { created_at: "2026-12-03T07:00:00Z" }),
         previousBrief,
       ],
       "repos/o/r/pulls?state=open&base=dev": [
-        [open(7, ["tier:human"]), open(8, ["tier:low"]), open(9, ["tier:human"], { draft: true })],
+        [
+          open(6, ["tier:human"]),
+          open(7, ["tier:human"]),
+          open(8, ["tier:low"]),
+          open(9, ["tier:human"], { draft: true }),
+        ],
       ],
+      "graphql pr=6": threads(1),
+      "graphql pr=7": threads(0),
       [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: green() }],
       "repos/o/r/check-runs/999/annotations": [
         { title: "Tier human", message: "touches .github/" },
@@ -451,11 +525,13 @@ describe("brief", () => {
         closed(1, "2026-12-03T07:00:00Z"),
         closed(2, "2026-12-02T10:00:00Z"),
       ],
-      "repos/o/r/issues?state=open&creator=bengous": [[issue(10), issue(11, ["ready"])]],
+      "repos/o/r/issues?state=open&creator=bengous": [
+        [issue(10), issue(11, ["ready"]), issue(13, ["proposed"])],
+      ],
     });
 
     expect(await brief(gh, ARGS, AT_NINE)).toBe(
-      "posted #900: 1 waiting, 1 merged, 1 issues, 0 reports",
+      "posted #900: 1 waiting, 1 merged, 1 proposed, 1 other issues, 0 reports",
     );
 
     const post = calls.find((call) => call.includes("POST"));
@@ -467,9 +543,10 @@ describe("brief", () => {
     expect(itemsOf(body)).toEqual([
       { kind: "pull", number: 7, sha: HEAD },
       { kind: "merged", number: 1, sha: MERGE },
-      { kind: "issue", number: 10, sha: null },
+      { kind: "issue", number: 13, sha: null },
     ]);
     expect(body).toContain("Gate: touches .github/");
+    expect(body).toContain("Your other open issues that wait on `ready`: 1.");
     expect(body).toContain("since 2026-12-02T18:07:00.000Z");
     expect(calls.find((call) => call.includes("PATCH"))).toEqual([
       "api",
