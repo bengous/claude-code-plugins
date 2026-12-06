@@ -1,6 +1,6 @@
 # Factory architecture
 
-[`README.md`](README.md) says how to install and use the factory. This page is its map: who acts, where the owner is called, and the failure each piece answers. Read it before writing an install or changing a gate: a piece copied without its reason tends to lose the guard it was there for. The numbers are the pull requests and issues of this repository where a reason was found; the reason itself is in the line.
+[`README.md`](README.md) says how to install and use the factory, and [`LIFECYCLE.md`](LIFECYCLE.md) draws what it does today: its lanes, the states of a pull request, one change end to end, and a table of every state. This page is its map: who acts, where the owner is called, and the failure each piece answers. Read it before writing an install or changing a gate: a piece copied without its reason tends to lose the guard it was there for. The numbers are the pull requests and issues of this repository where a reason was found; the reason itself is in the line.
 
 ## Lanes
 
