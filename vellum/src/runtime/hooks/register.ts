@@ -147,6 +147,26 @@ async function closing(host: Host, live: Live): Promise<void> {
   await handed(host, live, "closing", (extension, context) => extension.closing?.(context));
 }
 
+/**
+ * Writes the variable that sends every shell command back to the project's root: `1` pins it,
+ * `undefined` releases it. A write the engine holds or that fails is logged, never thrown.
+ */
+async function writePin(host: Host, value: "1" | undefined): Promise<void> {
+  const unmoved = (why: string) => {
+    host.log(
+      `the project's working directory was not ${value === undefined ? "released" : "pinned"}: ${why}`,
+    );
+  };
+
+  try {
+    const { deny } = await host.setProjectCwdFlag(value);
+
+    if (deny !== undefined) unmoved(deny);
+  } catch (cause) {
+    unmoved(String(cause));
+  }
+}
+
 /** Whether the state holds a session whose variable vellum set: `live` or `lost`, as the lock reads it. */
 function pinned(state: State): boolean {
   return sessionOf(state)?.pinnedCwd === true;
@@ -196,22 +216,7 @@ export const register: Register = (on) => {
     const was = state;
     state = next;
 
-    if (pinned(next) !== pinned(was)) {
-      const value = pinned(next) ? "1" : undefined;
-
-      const unmoved = (why: string) => {
-        host.log(
-          `the project's working directory was not ${value === undefined ? "released" : "pinned"}: ${why}`,
-        );
-      };
-
-      host.setProjectCwdFlag(value).then(
-        ({ deny }) => {
-          if (deny !== undefined) unmoved(deny);
-        },
-        (cause: unknown) => unmoved(String(cause)),
-      );
-    }
+    if (pinned(next) !== pinned(was)) void writePin(host, pinned(next) ? "1" : undefined);
 
     if (was.kind === "live" && (next.kind !== "live" || next.live !== was.live)) {
       was.live.child.end();
@@ -294,6 +299,16 @@ export const register: Register = (on) => {
     const lines = `Working directory: ${state.live.session.workdir}\nReview page: ${state.live.server.url}`;
 
     return { text: `${result.text}\n\n${lines}` };
+  });
+
+  // Turned off or uninstalled, the plugin hears `unload` and nothing after: the variable it set
+  // would outlive it for the rest of the session. The mode's record and its server stay as they
+  // are. A hot reload raises no `session.end`; `/clear` and `/resume` suspend the mode on
+  // `command.run`, and the other reasons end the process the variable lives in.
+  on("session.end", async ($, e, next) => {
+    if (e.reason === "unload" && pinned(state)) await writePin(hostOf($), undefined);
+
+    return next(e);
   });
 
   // The way out is a skill, not `$.command.register`: a registered command takes the global

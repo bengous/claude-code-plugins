@@ -10,6 +10,7 @@ import {
   DRAFTING,
   DRAWN,
   emit,
+  ended,
   FINAL,
   HEARTBEAT_MS,
   inReview,
@@ -1424,6 +1425,44 @@ describe("every shell command starts at the project's root while the mode holds"
 
     expect(seen.children).toHaveLength(2);
     expect(seen.env.get(PIN)).toBe("1");
+  });
+
+  test("the plugin turned off in the mode unsets the variable vellum set", async ($, on) => {
+    const seen = world(on);
+    await $.skill.prompt(START_PROMPT);
+    await $.session.end(ended("unload"));
+    expect(seen.env.has(PIN)).toBe(false);
+  });
+
+  test("the plugin turned off in the mode leaves a variable the person set", async ($, on) => {
+    const seen = world(on, { env: { [PIN]: "1" } });
+    await $.skill.prompt(START_PROMPT);
+    await $.session.end(ended("unload"));
+    expect(seen.envWrites).toEqual([]);
+  });
+
+  test("the plugin turned off while idle writes nothing", async ($, on) => {
+    const seen = world(on);
+    await $.session.end(ended("unload"));
+    expect(seen.envWrites).toEqual([]);
+  });
+
+  test("a session that ends otherwise leaves the variable to the process", async ($, on) => {
+    const seen = world(on);
+    await $.skill.prompt(START_PROMPT);
+    await $.session.end(ended("prompt_input_exit"));
+    expect(seen.env.get(PIN)).toBe("1");
+  });
+
+  test("a release the engine holds at the unload is logged", async ($, on) => {
+    const seen = world(on);
+    await $.skill.prompt(START_PROMPT);
+    seen.holdEnv = "the organization's settings own it";
+    await $.session.end(ended("unload"));
+
+    expect(seen.logs).toContain(
+      "the project's working directory was not released: the organization's settings own it",
+    );
   });
 
   test("a revival writes the variable no second time", async ($, on) => {

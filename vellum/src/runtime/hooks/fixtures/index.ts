@@ -12,6 +12,8 @@ export * from "./date.ts";
 
 export * from "./disk.ts";
 
+export * from "./ended.ts";
+
 export * from "./final.ts";
 
 export * from "./heartbeat-ms.ts";

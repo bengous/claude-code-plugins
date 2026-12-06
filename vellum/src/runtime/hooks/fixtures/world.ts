@@ -103,6 +103,7 @@ export function world(on: On, options: WorldOptions = {}): World {
   engineBand(on, options.bandBeneath);
 
   on("session.start", (_, e) => ({ cwd: e.cwd }));
+  on("session.end", (_, e) => ({ sessionId: e.sessionId }));
   on("turn.start", (_, e) => ({ turnId: e.turnId }));
   on("session.id", () => ({ value: built.id }));
   on("session.cwd", () =>
