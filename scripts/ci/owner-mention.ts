@@ -14,7 +14,8 @@
  * workflow run, so a re-run of an older run that turns green does not hide a newer run that is red. So does a ready `tier:low` one, without `needs-human`,
  * whose `test`, `review` and `owner-gate` are green and whose auto-merge is not armed, such as a major update
  * Renovate leaves for the owner, and a `tier:human` one he labelled `human-approved` in that state: nothing else
- * would merge it, and nothing else would tell him. The comment carries `<!-- factory:owner-waits <head> -->`, or
+ * would merge it, and nothing else would tell him. A release's, from a `release/` branch, waits on `scripts/release.ts`
+ * for its merge, never on his. The comment carries `<!-- factory:owner-waits <head> -->`, or
  * `<!-- factory:owner-merge <head> -->` for a merge, so the label's mention does not stand for the merge's:
  * a check that runs again on the same head finds it and posts none. It comes from `github-actions[bot]`, which
  * notifies the owner; one under his own login, as the Worker and his sessions write, would not.
@@ -39,11 +40,18 @@ export const ACTIONS_APP = "github-actions";
  */
 export const APPROVAL = "approved on the brief";
 
+/**
+ * The branch prefix of a release pull request, `RELEASE_BRANCH` of `scripts/release.ts`, which merges it itself once
+ * it has checked what `dev` gained meanwhile: nothing arms it, and it never waits on the owner's merge. The workflow
+ * checks out this file alone, so it cannot import it.
+ */
+export const RELEASE_BRANCH = "release/";
+
 /** A pull request as `GET /repos/{repo}/pulls` returns it, the fields read here. */
 export interface ApiPull {
   readonly number: number;
   readonly draft: boolean;
-  readonly head: { readonly sha: string };
+  readonly head: { readonly sha: string; readonly ref: string };
   readonly labels: readonly { readonly name: string }[];
   /** The armed auto-merge, `null` while none is. */
   readonly auto_merge: { readonly merge_method: string } | null;
@@ -326,6 +334,7 @@ export function decide(
   const gate = stateOf("owner-gate", runs);
   const checks = `test ${test}, review ${review}, owner-gate ${gate}`;
   const green = test === "completed/success" && review === "completed/success";
+  const release = pull.head.ref.startsWith(RELEASE_BRANCH);
 
   let waits: string;
   let wait: Wait;
@@ -348,10 +357,11 @@ export function decide(
     const label =
       labels.includes("tier:human") && !labels.includes("human-approved") && !approvedOnBrief(runs);
 
-    const then =
-      pull.auto_merge === null
-        ? "it waits on your merge after that, since nothing armed its auto-merge"
-        : "its auto-merge is armed, so the last resolution merges it";
+    let then = "it waits on your merge after that, since nothing armed its auto-merge";
+
+    if (pull.auto_merge !== null)
+      then = "its auto-merge is armed, so the last resolution merges it";
+    else if (release) then = "the release script merges it after that, once it has checked dev";
 
     const after = label
       ? `Your \`human-approved\` can come now: ${then}`
@@ -379,7 +389,8 @@ export function decide(
     wait = "label";
   } else if (
     (labels.includes("tier:low") || labels.includes("tier:human")) &&
-    pull.auto_merge === null
+    pull.auto_merge === null &&
+    !release
   ) {
     // A tier:low pull request, or a tier:human one he approved, by his label or on his brief: green, it merges once auto-merge is armed.
     if (!green || gate !== "completed/success") {
@@ -391,7 +402,7 @@ export function decide(
   } else {
     return {
       kind: "skip",
-      why: `labels [${labels.join(",")}], auto-merge ${pull.auto_merge === null ? "off" : "on"}: waits on nothing of the owner's`,
+      why: `labels [${labels.join(",")}], auto-merge ${pull.auto_merge === null ? "off" : "on"}${release ? ", a release that scripts/release.ts merges" : ""}: waits on nothing of the owner's`,
     };
   }
 

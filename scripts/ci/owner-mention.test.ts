@@ -28,12 +28,15 @@ function pull(number: number, labels: readonly string[], fields: Partial<ApiPull
   return {
     number,
     draft: false,
-    head: { sha: HEAD },
+    head: { sha: HEAD, ref: "feature/x" },
     auto_merge: null,
     labels: labels.map((name) => ({ name, color: "ededed" })),
     ...fields,
   };
 }
+
+/** A release pull request's branch, which scripts/release.ts names for the commit it releases. */
+const release: Partial<ApiPull> = { head: { sha: HEAD, ref: "release/77075111b3a6" } };
 
 let nextId = 100;
 
@@ -200,6 +203,26 @@ describe("decide", () => {
     expect(decision.body).toContain(markerOf(HEAD, "merge"));
   });
 
+  test("a release waits on his label, then on scripts/release.ts's merge, never on his", () => {
+    const waiting = decide(pull(7, ["tier:human"], release), allGreen(), [], "bengous");
+
+    expect(waiting.kind === "mention" && waiting.body).toContain(
+      "waits on your `human-approved` label alone",
+    );
+
+    const approved = decide(
+      pull(7, ["tier:human", "human-approved"], release),
+      allGreen(),
+      [],
+      "bengous",
+    );
+
+    expect(approved).toEqual({
+      kind: "skip",
+      why: "labels [tier:human,human-approved], auto-merge off, a release that scripts/release.ts merges: waits on nothing of the owner's",
+    });
+  });
+
   test("the label's mention on this head does not stand for the merge's, once the owner approved it", () => {
     const comments = [bot(`@bengous … label alone.\n\n${markerOf(HEAD)}`)];
 
@@ -361,6 +384,12 @@ describe("decide with review threads open", () => {
       allGreen,
       "resolves it. It waits on your merge after that, since nothing armed its auto-merge",
     ],
+    [
+      "a release, approved",
+      pull(7, ["tier:human", "human-approved"], release),
+      allGreen,
+      "resolves it. The release script merges it after that, once it has checked dev",
+    ],
   ])(
     "%s, green, held by an open thread, says what follows the last resolution",
     (_, pr, runs, says) => {
@@ -411,7 +440,7 @@ describe("mention", () => {
         [pull(7, ["tier:human"]), pull(8, ["tier:low"])],
         [
           pull(9, ["tier:human"], { draft: true }),
-          pull(10, ["tier:human"], { head: { sha: EARLIER } }),
+          pull(10, ["tier:human"], { head: { sha: EARLIER, ref: "feature/x" } }),
         ],
       ],
       [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: green() }],
