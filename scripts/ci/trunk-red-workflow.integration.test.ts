@@ -155,6 +155,8 @@ jq -r "$filter" "$file"
       CI: "CI",
       FIRE_URL: "https://fire",
       FIRE_TOKEN: "t",
+      RUNNER_TEMP: bin,
+      GITHUB_OUTPUT: join(bin, "output"),
     },
     stdout: "pipe",
     stderr: "pipe",

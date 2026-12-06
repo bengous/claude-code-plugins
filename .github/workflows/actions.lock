@@ -32,7 +32,9 @@ workflows:
     '.github/workflows/review.yml':
         - 'actions/checkout@v7.0.1'
         - 'anthropics/claude-code-action@v1.0.290'
-    '.github/workflows/trunk-red.yml': []
+    '.github/workflows/trunk-red.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'oven-sh/setup-bun@v2.2.0'
     '.github/workflows/unclaim.yml':
         - 'actions/checkout@v7.0.1'
         - 'oven-sh/setup-bun@v2.2.0'

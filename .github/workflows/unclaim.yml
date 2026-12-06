@@ -4,6 +4,7 @@ name: Unclaim
 # issue carries no label that says a session works on it. A pull request held as a report (scripts/ci/report-hold.ts)
 # never merges: the owner reads it, comments on it and closes it, which closes no issue, so the second job closes its issue on his close with a comment of his, and
 # takes the claim off itself, since a close by the workflow's own token starts no run of this workflow.
+# A merge is recorded in the trace of the issues it closes (scripts/ci/trace-event.ts), out of any session's reach.
 on:
   issues:
     types: [closed]
@@ -58,3 +59,35 @@ jobs:
       - uses: oven-sh/setup-bun@v2.2.0
       - name: Close the issue of a report the owner closed
         run: bun ./scripts/ci/report-hold.ts close --repo "$REPO" --pr "$PR" --owner "$OWNER"
+  trace-merge:
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    # The trace never fails a merge's run.
+    continue-on-error: true
+    # The token of the trace, which only a run on dev reaches. The job names no other secret of the environment.
+    environment:
+      name: factory
+      deployment: false
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      # The script alone, from dev: no code of the pull request is checked out.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: dev
+          sparse-checkout: |
+            scripts/ci/trace-event.ts
+            scripts/ci/report-hold.ts
+            scripts/ci/owner-mention.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@v2.2.0
+      # Without the token nothing is sent; a failed send is a warning.
+      - name: Record the merge in the trace
+        env:
+          AXIOM_INGEST_TOKEN: ${{ secrets.AXIOM_INGEST_TOKEN }}
+        run: bun ./scripts/ci/trace-event.ts merge --repo "$REPO" --pr "$PR"

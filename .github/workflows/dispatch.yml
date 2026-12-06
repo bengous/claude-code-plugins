@@ -49,9 +49,10 @@ jobs:
             exit 1
           fi
           echo "$ISSUE" > "$RUNNER_TEMP/started"
-      # The script alone, from dev: no code of a pull request is checked out, and no file of the root configures bun.
+      # The scripts alone, from dev: no code of a pull request is checked out, and no file of the root configures bun.
+      # A label's run needs them for the trace alone, which never holds a fire back.
       - uses: actions/checkout@v7.0.1
-        if: github.event_name == 'issue_comment'
+        continue-on-error: ${{ github.event_name == 'issues' }}
         with:
           ref: dev
           sparse-checkout: |
@@ -59,9 +60,11 @@ jobs:
             scripts/ci/owner-brief.ts
             scripts/ci/owner-mention.ts
             scripts/ci/arm-auto-merge.ts
+            scripts/ci/trace-event.ts
+            scripts/ci/report-hold.ts
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@v2.2.0
-        if: github.event_name == 'issue_comment'
+        continue-on-error: ${{ github.event_name == 'issues' }}
       - name: What the owner's comment on his brief approves and starts
         if: github.event_name == 'issue_comment'
         env:
@@ -70,14 +73,32 @@ jobs:
           APP_ID: ${{ secrets.AGENTS_APP_ID }}
           APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
         run: bun ./scripts/ci/owner-decision.ts decide --repo "$REPO" --owner "$OWNER" --comment "$COMMENT" > "$RUNNER_TEMP/started"
+      # Each fire answers the session it started, which the next step records against its issue.
       - name: Fire the routine for each issue the owner started
+        id: fire
         run: |
           set -euo pipefail
           while read -r issue; do
-            curl -sS --fail-with-body -X POST "$FIRE_URL" \
+            fired=$(curl -sS --fail-with-body -X POST "$FIRE_URL" \
               -H "Authorization: Bearer $FIRE_TOKEN" \
               -H "anthropic-beta: experimental-cc-routine-2026-04-01" \
               -H "anthropic-version: 2023-06-01" \
               -H "Content-Type: application/json" \
-              -d "{\"text\": \"Work on issue #$issue.\"}" | jq -r .claude_code_session_url
+              -d "{\"text\": \"Work on issue #$issue.\"}")
+            jq -r .claude_code_session_url <<<"$fired"
+            echo "$issue $(jq -r '.claude_code_session_id // ""' <<<"$fired")" >> "$RUNNER_TEMP/fired"
+            echo "fired=true" >> "$GITHUB_OUTPUT"
           done < "$RUNNER_TEMP/started"
+      # The trace of each issue starts here, out of the session's reach: the issue, this run and the session it
+      # started, in the owner's private Axiom (scripts/ci/trace-event.ts). Without the token nothing is sent, and a
+      # failed send fails nothing.
+      - name: Record each fire in the trace
+        if: always() && steps.fire.outputs.fired == 'true'
+        continue-on-error: true
+        env:
+          AXIOM_INGEST_TOKEN: ${{ secrets.AXIOM_INGEST_TOKEN }}
+        run: |
+          set -euo pipefail
+          while read -r issue session; do
+            bun ./scripts/ci/trace-event.ts dispatch --repo "$REPO" --issue "$issue" --by dispatch --session "${session:-}"
+          done < "$RUNNER_TEMP/fired"

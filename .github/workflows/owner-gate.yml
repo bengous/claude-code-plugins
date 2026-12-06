@@ -44,6 +44,7 @@ jobs:
             scripts/ci/owner-brief.ts
             scripts/ci/owner-mention.ts
             scripts/ci/report-hold.ts
+            scripts/ci/trace-event.ts
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@v2.2.0
         continue-on-error: true
@@ -253,6 +254,19 @@ jobs:
             exit 1
           fi
           echo "The review read $HEAD: its verdict is on the review check."
+      # The trace of the pull request's issue: the tier of its head and the issues its body closes, in the owner's private
+      # Axiom (scripts/ci/trace-event.ts). Without the token nothing is sent, and a failed send fails nothing: the
+      # verdict stays the next step's.
+      - name: Record the gate in the trace
+        continue-on-error: true
+        env:
+          AXIOM_INGEST_TOKEN: ${{ secrets.AXIOM_INGEST_TOKEN }}
+          TIER: ${{ steps.judge.outputs.tier || steps.tier.outputs.tier }}
+        run: |
+          set -euo pipefail
+          tier=()
+          if [ -n "$TIER" ]; then tier=(--tier "$TIER"); fi
+          bun ./scripts/ci/trace-event.ts gate --repo "$REPO" --pr "$PR" --sha "$HEAD" --action "$ACTION" "${tier[@]}"
       - name: Hold a human change until the owner labels it human-approved
         env:
           TIER: ${{ steps.judge.outputs.tier || steps.tier.outputs.tier }}
