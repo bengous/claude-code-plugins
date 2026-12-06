@@ -195,7 +195,10 @@ describe("stop-publish", () => {
       "api -X POST repos/acme/widgets/pulls",
     );
 
-    const created = JSON.parse(readFileSync(join(fakes, "created.json"), "utf8"));
+    // SAFETY: created.json is the pull request payload the fake gh records from the hook's REST call, which carries a body.
+    const created = JSON.parse(readFileSync(join(fakes, "created.json"), "utf8")) as {
+      body: string;
+    };
 
     expect(created).toMatchObject({
       title: "fix(lint): one parser of headings",

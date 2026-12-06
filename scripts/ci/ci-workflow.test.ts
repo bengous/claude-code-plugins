@@ -16,7 +16,10 @@ interface Workflow {
 }
 
 async function ci(): Promise<Workflow> {
-  return parse(await Bun.file(join(import.meta.dir, "../../.github/workflows/ci.yml")).text());
+  // SAFETY: ci.yml parses as a mapping of `jobs`, the field `Workflow` names; a test that reads a missing one fails on its value.
+  return parse(
+    await Bun.file(join(import.meta.dir, "../../.github/workflows/ci.yml")).text(),
+  ) as Workflow;
 }
 
 test("the required check is the job `test`, which reports under that name on every run", async () => {

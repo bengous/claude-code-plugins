@@ -330,7 +330,7 @@ export function judgementOf(stdout: string, wantsBody: boolean): Judgement {
     throw new Error(`claude -p printed no JSON: ${preview(stdout)}`, { cause: error });
   }
 
-  const result = Array.isArray(output)
+  const result: unknown = Array.isArray(output)
     ? output.findLast((item) => isRecord(item) && item["type"] === "result")
     : output;
 

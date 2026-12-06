@@ -841,17 +841,17 @@ describe("checkCitations, with the Config's sources", () => {
         folder,
       );
 
-      expect(errors.filter((error) => error.startsWith("node orders: lead: "))).toEqual([
+      const leads = errors
+        .filter((error) => error.startsWith("node orders: lead: "))
+        .map((error) => error.replace(/(cannot be read: EACCES).*$/u, "$1"));
+
+      expect(leads).toEqual([
         "node orders: lead: big.txt:3: 3 ends past line 2, the last of big.txt",
         "node orders: lead: latin1.txt:2: 2 ends past line 1, the last of latin1.txt",
         "node orders: lead: nul.bin:1: nul.bin is a binary file: it holds a NUL byte",
         ...(process.getuid?.() === 0
           ? []
-          : [
-              expect.stringMatching(
-                /^node orders: lead: locked\.txt:1: locked\.txt cannot be read: EACCES/u,
-              ),
-            ]),
+          : ["node orders: lead: locked.txt:1: locked.txt cannot be read: EACCES"]),
       ]);
     } finally {
       rmSync(folder, { recursive: true, force: true });

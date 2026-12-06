@@ -40,7 +40,10 @@ function textOf(file: string): Promise<string> {
 
 /** A workflow parsed; a template's placeholders, such as `{{OWNER}}`, read as `__OWNER__`. */
 async function workflowOf(file: string): Promise<Workflow> {
-  return parse((await textOf(file)).replaceAll(/\{\{(?<name>\w+)\}\}/gu, "__$<name>__"));
+  // SAFETY: each workflow parses as a mapping of the fields `Workflow` names; a test that reads a missing one fails on its value.
+  return parse(
+    (await textOf(file)).replaceAll(/\{\{(?<name>\w+)\}\}/gu, "__$<name>__"),
+  ) as Workflow;
 }
 
 const stepsOf = (workflow: Workflow, job: string): readonly Step[] =>

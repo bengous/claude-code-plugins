@@ -122,7 +122,8 @@ export async function baseOf(explicit: string | undefined, env: Env): Promise<Ba
     const eventPath = env.GITHUB_EVENT_PATH;
 
     if (eventPath === undefined) throw new Error("GITHUB_EVENT_PATH is unset on a push run");
-    const event: PushEvent = await Bun.file(eventPath).json();
+    // SAFETY: GitHub Actions writes the push event at `GITHUB_EVENT_PATH`; `before` is the field read below, checked for absence.
+    const event = (await Bun.file(eventPath).json()) as PushEvent;
 
     if (event.before === undefined) throw new Error(`${eventPath} names no before`);
 
@@ -299,9 +300,10 @@ export function testRuns(scope: Scope, suites: Suites): readonly (readonly strin
 
 /** `bunfig.toml`'s ignored paths, and the test files on disk, tracked or new, that it leaves in. */
 export async function suitesOf(repoRoot: string): Promise<Suites> {
-  const bunfig: { default: { test?: { pathIgnorePatterns?: string[] } } } = await import(
-    join(repoRoot, "bunfig.toml")
-  );
+  // SAFETY: bun imports a TOML file as a module whose `default` is the parsed table; `test.pathIgnorePatterns` is optional here.
+  const bunfig = (await import(join(repoRoot, "bunfig.toml"))) as {
+    default: { test?: { pathIgnorePatterns?: string[] } };
+  };
 
   const ignored = bunfig.default.test?.pathIgnorePatterns ?? [];
 

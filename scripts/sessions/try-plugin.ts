@@ -238,9 +238,10 @@ async function header(checkout: PluginDir, plugins: PluginName[]): Promise<strin
 
   const loaded = await Promise.all(
     plugins.map(async (plugin) => {
-      const manifest: Manifest = await Bun.file(
+      // SAFETY: a plugin.json is an object whose `name` and `version`, when present, are strings.
+      const manifest = (await Bun.file(
         join(checkout, plugin, ".claude-plugin", "plugin.json"),
-      ).json();
+      ).json()) as Manifest;
 
       // The install state is indexed by the declared name, not by the directory.
       const override = installed.get(manifest.name ?? plugin);

@@ -617,7 +617,10 @@ interface Workflow {
 }
 
 async function workflowOf(file: string): Promise<Workflow> {
-  return parse(await Bun.file(join(import.meta.dir, "../../.github/workflows", file)).text());
+  // SAFETY: each workflow parses as a mapping of the fields `Workflow` names; a test that reads a missing one fails on its value.
+  return parse(
+    await Bun.file(join(import.meta.dir, "../../.github/workflows", file)).text(),
+  ) as Workflow;
 }
 
 const SCRIPTS =

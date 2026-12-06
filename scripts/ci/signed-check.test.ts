@@ -121,7 +121,8 @@ interface Workflow {
 const WORKFLOWS = join(import.meta.dir, "../../.github/workflows");
 
 async function workflowOf(file: string): Promise<Workflow> {
-  return parse(await Bun.file(join(WORKFLOWS, file)).text());
+  // SAFETY: each workflow parses as a mapping of the fields `Workflow` names; a test that reads a missing one fails on its value.
+  return parse(await Bun.file(join(WORKFLOWS, file)).text()) as Workflow;
 }
 
 /** The environment that holds the App's key, which only a run on dev can read. */

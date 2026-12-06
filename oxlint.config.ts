@@ -49,12 +49,8 @@ export default defineConfig({
       { considerDefaultExhaustiveForUnions: true },
     ],
 
-    // Off until the code they report reads its `any` and narrows its assertions.
-    "typescript/no-unsafe-argument": "off",
-    "typescript/no-unsafe-assignment": "off",
-    "typescript/no-unsafe-call": "off",
-    "typescript/no-unsafe-member-access": "off",
-    "typescript/no-unsafe-return": "off",
+    // A branded type is minted by its parser with an `as`, each under the SAFETY comment
+    // anti-slop's require-safety-comment-for-type-assertion asks: the rule refuses every one.
     "typescript/no-unsafe-type-assertion": "off",
 
     // Off until the code they report is rewritten to their stricter style.
@@ -139,6 +135,27 @@ export default defineConfig({
       files: ["**/*.test.ts", "**/*.spec.ts", "**/*.e2e.ts"],
       plugins: ["jest"],
       rules: { "jest/padding-around-all": "error" },
+    },
+    {
+      // bun:test types its asymmetric matchers (`expect.any`, `expect.stringContaining`) as `any`,
+      // and an expectation holds them or is one by design.
+      files: ["**/*.test.ts", "**/*.spec.ts", "**/*.e2e.ts"],
+      rules: {
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-assignment": "off",
+      },
+    },
+    {
+      // The `claude-code` module these import is typed by `.claude-plugin/types/`, which Claude Code
+      // writes when it loads the plugin and no clone holds: every value of it reads as `any` here.
+      files: ["atlas/hooks/**/*.ts"],
+      rules: {
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-return": "off",
+      },
     },
     {
       // A file of vellum holds one notion; past this size it holds two, and an agent reads the

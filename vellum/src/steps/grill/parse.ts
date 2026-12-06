@@ -145,7 +145,8 @@ function titleText(value: unknown): string | null {
 /** A recommendation, never blank: an answer left out takes it by default, and a blank one names none. */
 function parseQuestion(value: unknown): Question | null {
   if (!Array.isArray(value) || value.length !== 3) return null;
-  const [raw, ask, rec]: unknown[] = value;
+  const items: unknown[] = value;
+  const [raw, ask, rec] = items;
   const title = titleText(raw);
 
   return title !== null && typeof ask === "string" && typeof rec === "string" && rec.trim() !== ""
