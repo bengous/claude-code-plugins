@@ -9,8 +9,8 @@
  * answered: that one stays open for the next round, as `CLAUDE.md` asks. A Nit answered and left open still waits.
  *
  * On the owner's machine the review lands minutes after the turn that pushed or marked the pull request ready has
- * ended, and nothing wakes an idle session: the hook waits for the `review` check of the head to end, then reads the
- * threads. A cloud session reads them once, at its Stop: auto-fix already wakes it on each review.
+ * ended, and nothing wakes an idle session: the hook waits for the round's recap on the head (`roundEnded`), then
+ * reads the threads. A cloud session reads them once, at its Stop: auto-fix already wakes it on each review.
  *
  * Exit 2 wakes Claude with the list on stderr, even when the session is idle; it tells the same set of threads once,
  * so an answer the session chose not to give cannot wake it in a loop. Any other ending is silent.
@@ -51,8 +51,6 @@ export interface Pull {
   readonly draft: boolean;
   readonly sha: string;
 }
-
-const REVIEW_CHECK = "review";
 
 const POLL_MS = 30_000;
 
@@ -151,36 +149,47 @@ async function readyAtOf(gh: Gh, repo: string, pull: number): Promise<string | n
   );
 }
 
+/** The marker each round's recap carries: one review of `github-actions[bot]` per round, on the head it read. */
+const ROUND_MARKER = "<!-- factory:round ";
+
+const REVIEWER = "github-actions[bot]";
+
 /**
- * Whether the review the head is waiting for has ended: the newest `review` check of the head, as GitHub's merge
- * gate reads it, completed after the pull request was last marked ready. A push to a draft leaves a `review` run
- * that holds the draft and ends at once; the round the ready starts adds its run minutes later.
+ * Whether the round the head waits for has ended: the review posted its recap (`Tour n/3`) on that head since the pull
+ * request was last marked ready. Its check runs tell less: a push to a draft leaves a `review` run that holds the draft,
+ * a ready cancels the run it replaces, and both end before the round has posted anything. A round that fails before
+ * its verdict posts no recap: the wait's budget bounds it.
  */
-export async function reviewEnded(gh: Gh, repo: string, pull: Pull): Promise<boolean> {
-  // SAFETY: `GET .../check-runs` answers `check_runs`, of which these fields are read.
-  const page = JSON.parse(
+export async function roundEnded(gh: Gh, repo: string, pull: Pull): Promise<boolean> {
+  // SAFETY: `--slurp` wraps the pages of `GET .../pulls/{n}/reviews` in one array of arrays of reviews.
+  const pages = JSON.parse(
     await gh([
       "api",
-      `repos/${repo}/commits/${pull.sha}/check-runs?check_name=${REVIEW_CHECK}&filter=all&per_page=100`,
+      "--paginate",
+      "--slurp",
+      `repos/${repo}/pulls/${pull.number}/reviews?per_page=100`,
     ]),
   ) as {
-    check_runs: {
-      id: number;
-      status: string;
-      completed_at: string | null;
-      check_suite: { id: number };
-    }[];
-  };
+    user: { login: string } | null;
+    body: string | null;
+    commit_id: string;
+    submitted_at: string;
+  }[][];
 
-  const newest = page.check_runs
-    .toSorted((a, b) => a.check_suite.id - b.check_suite.id || a.id - b.id)
-    .at(-1);
+  const recaps = pages
+    .flat()
+    .filter(
+      (review) =>
+        review.user?.login === REVIEWER &&
+        (review.body ?? "").includes(ROUND_MARKER) &&
+        review.commit_id === pull.sha,
+    );
 
-  if (newest?.status !== "completed" || newest.completed_at === null) return false;
+  if (recaps.length === 0) return false;
 
   const readyAt = await readyAtOf(gh, repo, pull.number);
 
-  return readyAt === null || newest.completed_at > readyAt;
+  return readyAt === null || recaps.some((review) => review.submitted_at > readyAt);
 }
 
 const THREADS_QUERY = `query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
@@ -288,7 +297,7 @@ export interface Wake {
 
 /**
  * What wakes the session about its branch's pull request, or null. Off the cloud, while the pull request is ready
- * and the review of its head has not ended, it waits for it, up to `waitMs`; the head is read again each time.
+ * and the round of its head has not ended, it waits for it, up to `waitMs`; the head is read again each time.
  */
 export async function wakeOf(
   gh: Gh,
@@ -303,7 +312,7 @@ export async function wakeOf(
 
     if (pull === null) return null;
 
-    const reviewing = !cloud && !pull.draft && !(await reviewEnded(gh, repo, pull));
+    const reviewing = !cloud && !pull.draft && !(await roundEnded(gh, repo, pull));
 
     if (!reviewing || waited >= waitMs) {
       const waiting = (await threadsOf(gh, repo, pull.number, cloud)).filter((thread) =>

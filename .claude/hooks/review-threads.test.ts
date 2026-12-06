@@ -122,30 +122,23 @@ function fakeGh(answers: Readonly<Record<string, readonly unknown[]>>): FakeGh {
 
 const PULLS = `repos/${REPO}/pulls?state=open&head=`;
 
-const CHECKS = `repos/${REPO}/commits/${HEAD}/check-runs?check_name=review`;
+const REVIEWS = `repos/${REPO}/pulls/7/reviews`;
 
 const open = [{ number: 7, draft: false, head: { sha: HEAD } }];
 
-const ENDED = "2026-12-06T01:00:00Z";
+const EARLIER = "fff9990000000000000000000000000000000000";
 
-const review = (status: string, suite: number, completedAt = ENDED) => ({
-  check_runs: [
-    {
-      id: suite,
-      status,
-      completed_at: status === "completed" ? completedAt : null,
-      check_suite: { id: suite },
-    },
-  ],
+/** A review of the pull request, as `GET .../reviews` gives it. */
+const posted = (login: string, body: string, sha: string, at: string) => ({
+  user: { login },
+  body,
+  commit_id: sha,
+  submitted_at: at,
 });
 
-/** An older review run that ended, and a newer one in `status`. */
-const runs = (status: string) => ({
-  check_runs: [
-    { id: 1, status: "completed", completed_at: ENDED, check_suite: { id: 4 } },
-    { id: 2, status, completed_at: status === "completed" ? ENDED : null, check_suite: { id: 9 } },
-  ],
-});
+/** The recap a round posts on the head it read. */
+const recap = (sha: string, at: string) =>
+  posted("github-actions[bot]", "<!-- factory:round 42 --> Tour 1/3: 1 Nit(s).", sha, at);
 
 /** A sleep that returns at once and records how long it was asked for. */
 function recorder(slept: number[]): (ms: number) => Promise<void> {
@@ -183,12 +176,22 @@ const graphPage = (...threads: readonly Thread[]) => ({
 });
 
 describe("wakeOf", () => {
-  test("off the cloud, waits for the review of the head to end, then wakes on its Nit", async () => {
+  test("off the cloud, waits for the round's recap on the head, then wakes on its Nit", async () => {
     const slept: number[] = [];
 
     const { gh } = fakeGh({
       [PULLS]: [open],
-      [CHECKS]: [{ check_runs: [] }, review("in_progress", 5), review("completed", 5)],
+      [REVIEWS]: [
+        [[]],
+        // A review of the author's on the head, and the recap of an earlier head, end no round.
+        [
+          [
+            posted("bengous", "", HEAD, "2026-12-06T01:02:00Z"),
+            recap(EARLIER, "2026-12-06T01:01:00Z"),
+          ],
+        ],
+        [[recap(HEAD, "2026-12-06T01:09:00Z")]],
+      ],
       graphql: [[graphPage(thread("PRRT_1", [NIT]), thread("PRRT_2", [NIT], true))]],
     });
 
@@ -199,28 +202,16 @@ describe("wakeOf", () => {
     expect(wake?.message).toContain("has 1 review thread(s) waiting on your answer");
   });
 
-  test("a newer review run still running is waited for, though an older one ended", async () => {
+  test("a recap on the head from before the last ready is the previous round's: the new one is waited for", async () => {
     const slept: number[] = [];
-
-    const { gh } = fakeGh({
-      [PULLS]: [open],
-      [CHECKS]: [runs("queued"), runs("completed")],
-      graphql: [[graphPage()]],
-    });
-
-    expect(await wakeOf(gh, REPO, BRANCH, false, recorder(slept))).toBeNull();
-    expect(slept).toHaveLength(1);
-  });
-
-  test("a review run that held the draft and ended before the ready is waited past", async () => {
-    const slept: number[] = [];
+    const before = recap(HEAD, "2026-12-06T01:00:00Z");
 
     const { gh } = fakeGh({
       [PULLS]: [open],
       [`repos/${REPO}/issues/7/events`]: [
         [[{ event: "ready_for_review", created_at: "2026-12-06T01:05:00Z" }]],
       ],
-      [CHECKS]: [review("completed", 5), review("completed", 8, "2026-12-06T01:09:00Z")],
+      [REVIEWS]: [[[before]], [[before, recap(HEAD, "2026-12-06T01:09:00Z")]]],
       graphql: [[graphPage(thread("PRRT_1", [NIT]))]],
     });
 
@@ -231,15 +222,28 @@ describe("wakeOf", () => {
   });
 
   test("gives up waiting after its budget, and still reads the threads", async () => {
+    const slept: number[] = [];
+
     const { gh } = fakeGh({
       [PULLS]: [open],
-      [CHECKS]: [review("in_progress", 5)],
+      [REVIEWS]: [[[]]],
       graphql: [[graphPage(thread("PRRT_1", [IMPORTANT]))]],
     });
 
-    const wake = await wakeOf(gh, REPO, BRANCH, false, noSleep, 60_000);
+    const wake = await wakeOf(gh, REPO, BRANCH, false, recorder(slept), 60_000);
 
+    expect(slept).toHaveLength(2);
     expect(wake?.key).toBe("#7 PRRT_1");
+  });
+
+  test("a draft is not waited for: its threads are read at once", async () => {
+    const { gh, calls } = fakeGh({
+      [PULLS]: [[{ number: 7, draft: true, head: { sha: HEAD } }]],
+      graphql: [[graphPage(thread("PRRT_1", [IMPORTANT]))]],
+    });
+
+    expect((await wakeOf(gh, REPO, BRANCH, false, noSleep))?.key).toBe("#7 PRRT_1");
+    expect(calls.some((call) => (call.at(-1) ?? "").startsWith(REVIEWS))).toBe(false);
   });
 
   test("no open pull request for the branch: nothing, and no thread read", async () => {
@@ -295,6 +299,8 @@ describe("wakeOf", () => {
     expect(wake?.key).toBe("#7 43");
     expect(wake?.message).toContain("ccr/comments/<thread>/resolve");
     expect(calls.some((call) => call.includes("graphql"))).toBe(false);
-    expect(calls.some((call) => (call.at(-1) ?? "").includes("check-runs"))).toBe(false);
+    expect(
+      calls.some((call) => (call.at(-1) ?? "").startsWith(`repos/${REPO}/pulls/7/reviews`)),
+    ).toBe(false);
   });
 });
