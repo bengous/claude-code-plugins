@@ -166,9 +166,19 @@ export default defineConfig({
     },
     {
       // The `claude-code` module these import is typed by `.claude-plugin/types/`, which Claude Code
-      // writes when it loads the plugin and no clone holds: every value of it reads as `any` here.
-      files: ["atlas/hooks/**/*.ts"],
+      // writes when it loads the plugin and no clone holds: every value of it reads as `any` here,
+      // under the mod's own tsconfig.json, which type-aware linting reads for its files. Where they
+      // are there, a Button's `onPress` returns the promise of `update($, …)`, the idiom those types
+      // document: the engine settles the work an `onPress` leaves running.
+      files: [
+        "atlas/hooks/**/*.ts",
+        "griller/hooks/**/*.ts",
+        "pinpoint/hooks/**/*.ts",
+        "secret-pane/hooks/**/*.ts",
+        "todos/hooks/**/*.ts",
+      ],
       rules: {
+        "typescript/no-misused-promises": "off",
         "typescript/no-unsafe-argument": "off",
         "typescript/no-unsafe-assignment": "off",
         "typescript/no-unsafe-call": "off",

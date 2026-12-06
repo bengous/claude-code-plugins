@@ -52,9 +52,14 @@
     },
     {
       "files": [
-        "atlas/hooks/**/*.ts"
+        "atlas/hooks/**/*.ts",
+        "griller/hooks/**/*.ts",
+        "pinpoint/hooks/**/*.ts",
+        "secret-pane/hooks/**/*.ts",
+        "todos/hooks/**/*.ts"
       ],
       "rules": {
+        "typescript/no-misused-promises": "off",
         "typescript/no-unsafe-argument": "off",
         "typescript/no-unsafe-assignment": "off",
         "typescript/no-unsafe-call": "off",
