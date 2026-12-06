@@ -139,6 +139,11 @@ function comment(
   return { created_at: at, user: { login }, performed_via_github_app: app };
 }
 
+/** A move of the pull request under the owner's login with no app, at a time. */
+function turn(event: string, at: string): ApiEvent {
+  return { event, created_at: at, actor: { login: OWNER }, performed_via_github_app: null };
+}
+
 const refusing: Gh = () => Promise.reject(new Error("gh api: Server Error (HTTP 502)"));
 
 const issue = (fields: Partial<ApiIssue> = {}): ApiIssue => ({
@@ -257,26 +262,44 @@ describe("close", () => {
     },
   );
 
-  test("a comment of his the report answered since, by a new round, leaves its issue open on a close alone", async () => {
-    const ready: ApiEvent = {
-      event: "ready_for_review",
-      created_at: "2026-12-06T02:00:00Z",
-      actor: { login: OWNER },
-      performed_via_github_app: null,
-    };
+  test.each<[string, ApiEvent]>([
+    ["marked ready", turn("ready_for_review", "2026-12-06T02:00:00Z")],
+    ["reopened", turn("reopened", "2026-12-06T02:00:00Z")],
+  ])(
+    "a comment of his from before the report was last %s leaves its issue open on a close alone",
+    async (_, since) => {
+      const { gh, writes } = fakeGh({
+        "repos/o/r/pulls/9": pull(),
+        [events(9)]: [[labeled("exploratory", OWNER, APP), closedBy("someone"), since, closedBy()]],
+        [comments(9)]: [[comment(OWNER, null, "2026-12-06T01:00:00Z")]],
+        [events(5)]: [[]],
+        "repos/o/r/issues/5": issue(),
+      });
 
+      expect(await close(gh, "o/r", 9, OWNER)).toBe(
+        "#9, a report, carries no comment of bengous without an app: its issues stay as they are",
+      );
+      expect(writes).toEqual([]);
+    },
+  );
+
+  test("his comment after the report was last marked ready, then his close, closes its issue", async () => {
     const { gh, writes } = fakeGh({
       "repos/o/r/pulls/9": pull(),
-      [events(9)]: [[labeled("exploratory", OWNER, APP), ready, closedBy()]],
-      [comments(9)]: [[comment(OWNER, null, "2026-12-06T01:00:00Z")]],
+      [events(9)]: [
+        [
+          labeled("exploratory", OWNER, APP),
+          turn("ready_for_review", "2026-12-06T01:00:00Z"),
+          closedBy(),
+        ],
+      ],
+      [comments(9)]: [[comment(OWNER, null, "2026-12-06T02:00:00Z")]],
       [events(5)]: [[]],
-      "repos/o/r/issues/5": issue(),
+      "repos/o/r/issues/5": issue({ labels: [] }),
     });
 
-    expect(await close(gh, "o/r", 9, OWNER)).toBe(
-      "#9, a report, carries no comment of bengous without an app: its issues stay as they are",
-    );
-    expect(writes).toEqual([]);
+    expect(await close(gh, "o/r", 9, OWNER)).toBe("#9, a report closed unmerged, closes #5");
+    expect(writes.length).toBe(1);
   });
 
   test("a pull request that is no report, closed without a merge, leaves its issue open", async () => {
