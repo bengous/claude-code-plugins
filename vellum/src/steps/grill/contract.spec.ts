@@ -111,7 +111,7 @@ describe("the events the grill hears are the others' as their contracts type the
     // @ts-expect-error -- the grill hears the step's `answerProposal`, not its `propose`.
     const row = refuse("propose", "no", grillIsOpen, 409, "no");
 
-    expect(String(row.event)).toBe("propose");
+    expect<string>(row.event).toBe("propose");
   });
 
   test("a guard on the step's answer reading a field the step's contract does not give it does not compile", () => {

@@ -162,6 +162,7 @@ export function treeOf(map: AtlasMap): Tree {
     }
 
     if (rank !== undefined && !(Number.isInteger(rank) && rank >= 0)) {
+      // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- the map's data is untyped at runtime: Number() tells a number from a string that merely reads as one
       const shown = Object.is(Number(rank), rank) ? String(rank) : JSON.stringify(rank);
       refuse(
         `node ${id}: rank ${shown} is not an integer from 0; give 0 to the first band, 1 to the next, or no rank`,

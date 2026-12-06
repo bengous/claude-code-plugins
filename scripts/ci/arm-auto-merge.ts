@@ -131,7 +131,13 @@ export function appJwt(appId: string, privateKey: string, nowSeconds: number): s
   return `${header}.${payload}.${base64url(signature)}`;
 }
 
-export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+/** A request whose body is a string and whose headers a record: every call here sends JSON text, and `call` spreads the headers into its own. */
+export type TextRequest = Omit<RequestInit, "body" | "headers"> & {
+  readonly body?: string;
+  readonly headers?: Readonly<Record<string, string>>;
+};
+
+export type Fetch = (url: string, init: TextRequest) => Promise<Response>;
 
 export interface Env {
   readonly api: string;
@@ -143,11 +149,7 @@ export interface Env {
 }
 
 /** The body of GitHub's answer, or an error that carries its status and body. */
-export async function call(
-  fetch: Fetch,
-  url: string,
-  init: Omit<RequestInit, "headers"> & { readonly headers?: Readonly<Record<string, string>> },
-): Promise<string> {
+export async function call(fetch: Fetch, url: string, init: TextRequest): Promise<string> {
   const response = await fetch(url, {
     ...init,
     headers: {

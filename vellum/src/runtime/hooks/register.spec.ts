@@ -47,7 +47,9 @@ describe("the tool.call hooks of register.ts", () => {
   });
 
   test("their matchers name vellum's own tools and the registry's refusals, and nothing else", () => {
-    const named = TOOL_CALLS.flatMap((head) => [...head.matchAll(/"([^"]+)"/gu)].map((m) => m[1]));
+    const named = TOOL_CALLS.flatMap((head) =>
+      [...head.matchAll(/"([^"]+)"/gu)].flatMap((m) => m[1] ?? []),
+    );
 
     const registry = engineExtensions.flatMap((extension) => [
       ...(extension.tools ?? []).map((tool) => `mcp__vellum__${tool.name}`),

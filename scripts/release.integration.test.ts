@@ -575,7 +575,7 @@ describe("a release", () => {
     const head = commit("test(vellum): b");
     const tags = plannedTags(repo, shipped(), head);
 
-    expect(tags.map(({ tag, commit: at }) => [`${tag}`, at])).toEqual([
+    expect(tags.map(({ tag, commit: at }): string[] => [tag, at])).toEqual([
       ["vellum-v0.2.1", setThree],
     ]);
     expect(
@@ -610,7 +610,7 @@ describe("a release", () => {
     const again = commit("chore(release): vellum@0.2.0 (#2)");
 
     expect(
-      plannedTags(repo, shipped(), again).map(({ tag, commit: at }) => [`${tag}`, at]),
+      plannedTags(repo, shipped(), again).map(({ tag, commit: at }): string[] => [tag, at]),
     ).toEqual([["vellum-v0.2.0", again]]);
   });
 
@@ -828,7 +828,7 @@ describe("a release with bumps", () => {
 
       expect(
         outcome.kind === "released"
-          ? outcome.tags.map(({ tag, commit: at }) => [`${tag}`, at])
+          ? outcome.tags.map(({ tag, commit: at }): string[] => [tag, at])
           : outcome,
       ).toEqual([
         ["vellum-v0.2.0", head],

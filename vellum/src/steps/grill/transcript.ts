@@ -232,7 +232,10 @@ export function appendReply(
 ): string | null {
   const typed = new Map(answers.map(({ id, text }) => [id, quotedReviewer(text.trim())]));
 
-  const lines = unanswered(doc).map((id) => `${id}: ${typed.get(id) || TAKEN_BY_DEFAULT}`);
+  const lines = unanswered(doc).map(
+    // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- an empty answer is no answer, so the question is taken by default
+    (id) => `${id}: ${typed.get(id) || TAKEN_BY_DEFAULT}`,
+  );
 
   if (note.trim() !== "") lines.push(`${NOTE}${quotedReviewer(note.trim())}`);
 

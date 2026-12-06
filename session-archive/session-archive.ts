@@ -188,6 +188,7 @@ export function parseArgs(argv: string[]): Options {
     hook: false,
     max: 0, // 0 = unlimited (resolved later for hook mode)
     verbose: false,
+    // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- an empty SESSION_ARCHIVE_VAULT is unset, so it falls back to the default vault
     vaultRoot: process.env["SESSION_ARCHIVE_VAULT"] || DEFAULT_VAULT,
   };
 
