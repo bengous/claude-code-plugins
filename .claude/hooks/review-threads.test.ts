@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
+  firstTelling,
   type Gh,
   type Thread,
   type ThreadComment,
@@ -76,6 +80,16 @@ describe("wakeMessage", () => {
   });
 });
 
+describe("firstTelling", () => {
+  test("tells a set of threads once, and a different set again", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "review-threads-")), "told");
+
+    expect(await firstTelling(file, "#7 a,b")).toBe(true);
+    expect(await firstTelling(file, "#7 a,b")).toBe(false);
+    expect(await firstTelling(file, "#7 a,b,c")).toBe(true);
+  });
+});
+
 /** A gh that answers each read by the start of its path, in turn where a list of answers is given. */
 interface FakeGh {
   readonly gh: Gh;
@@ -112,15 +126,24 @@ const CHECKS = `repos/${REPO}/commits/${HEAD}/check-runs?check_name=review`;
 
 const open = [{ number: 7, draft: false, head: { sha: HEAD } }];
 
-const review = (status: string, suite: number) => ({
-  check_runs: [{ id: suite, status, check_suite: { id: suite } }],
+const ENDED = "2026-12-06T01:00:00Z";
+
+const review = (status: string, suite: number, completedAt = ENDED) => ({
+  check_runs: [
+    {
+      id: suite,
+      status,
+      completed_at: status === "completed" ? completedAt : null,
+      check_suite: { id: suite },
+    },
+  ],
 });
 
 /** An older review run that ended, and a newer one in `status`. */
 const runs = (status: string) => ({
   check_runs: [
-    { id: 1, status: "completed", check_suite: { id: 4 } },
-    { id: 2, status, check_suite: { id: 9 } },
+    { id: 1, status: "completed", completed_at: ENDED, check_suite: { id: 4 } },
+    { id: 2, status, completed_at: status === "completed" ? ENDED : null, check_suite: { id: 9 } },
   ],
 });
 
@@ -187,6 +210,24 @@ describe("wakeOf", () => {
 
     expect(await wakeOf(gh, REPO, BRANCH, false, recorder(slept))).toBeNull();
     expect(slept).toHaveLength(1);
+  });
+
+  test("a review run that held the draft and ended before the ready is waited past", async () => {
+    const slept: number[] = [];
+
+    const { gh } = fakeGh({
+      [PULLS]: [open],
+      [`repos/${REPO}/issues/7/events`]: [
+        [[{ event: "ready_for_review", created_at: "2026-12-06T01:05:00Z" }]],
+      ],
+      [CHECKS]: [review("completed", 5), review("completed", 8, "2026-12-06T01:09:00Z")],
+      graphql: [[graphPage(thread("PRRT_1", [NIT]))]],
+    });
+
+    const wake = await wakeOf(gh, REPO, BRANCH, false, recorder(slept));
+
+    expect(slept).toHaveLength(1);
+    expect(wake?.key).toBe("#7 PRRT_1");
   });
 
   test("gives up waiting after its budget, and still reads the threads", async () => {

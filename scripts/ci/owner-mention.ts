@@ -58,12 +58,6 @@ export interface ApiPull {
   readonly requested_reviewers: readonly { readonly login: string }[];
 }
 
-/** A review as `GET /repos/{repo}/pulls/{n}/reviews` returns it, the fields read here. */
-export interface ApiReview {
-  readonly user: { readonly login: string } | null;
-  readonly state: string;
-}
-
 /** A check run as `GET /repos/{repo}/commits/{sha}/check-runs` returns it, the fields read here. */
 export interface ApiCheckRun {
   readonly id: number;
@@ -211,52 +205,60 @@ const CODE_OWNER =
 
 /**
  * Whether GitHub awaits the owner's own review, an Approve, before any merge: the ruleset requires the code owner's
- * review on a change to a path of `CODEOWNERS`, and GitHub requests it when the pull request is someone else's. A
- * push dismisses his approval, and he gives it again: his last review dismissed waits too. His own pull requests
- * never wait on it.
+ * review on a change to a path of `CODEOWNERS`. GitHub requests it when the pull request is someone else's, and
+ * its `reviewDecision` stays `REVIEW_REQUIRED` while the review is missing, after a comment of his that took the
+ * request away or a push that dismissed his approval too, and `CHANGES_REQUESTED` while he asks for changes. His own
+ * pull requests never wait on it.
  */
 export function waitsOnReview(
   pull: Pick<ApiPull, "user" | "requested_reviewers">,
-  reviews: readonly ApiReview[],
+  decision: string | null,
   owner: string,
 ): boolean {
   if (pull.user?.login === owner) return false;
 
-  if (pull.requested_reviewers.some((reviewer) => reviewer.login === owner)) return true;
-
-  const last = reviews
-    .filter(
-      (review) =>
-        review.user?.login === owner && review.state !== "COMMENTED" && review.state !== "PENDING",
-    )
-    .at(-1);
-
-  return last?.state === "DISMISSED";
+  return (
+    pull.requested_reviewers.some((reviewer) => reviewer.login === owner) ||
+    decision === "REVIEW_REQUIRED" ||
+    decision === "CHANGES_REQUESTED"
+  );
 }
 
 export function markerOf(head: string, wait: Wait = "label"): string {
   return `<!-- factory:${MARKERS[wait]} ${head} -->`;
 }
 
-/** The review threads of one pull request, a page of `THREADS_QUERY` as `gh api graphql --paginate --slurp` gives it. */
+/**
+ * The review threads of one pull request and GitHub's review decision on it, a page of `THREADS_QUERY` as
+ * `gh api graphql --paginate --slurp` gives it.
+ */
 export interface ApiThreadPage {
   readonly data: {
     readonly repository: {
       readonly pullRequest: {
+        readonly reviewDecision: string | null;
         readonly reviewThreads: { readonly nodes: readonly { readonly isResolved: boolean }[] };
       };
     };
   };
 }
 
-/** REST names no review thread nor whether it is resolved: GraphQL does, for the job's own token. */
+/** REST names no review thread, whether it is resolved, nor the review decision: GraphQL does, for the job's token. */
 export const THREADS_QUERY = `query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
-  repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $pr) { reviewDecision
     reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { isResolved } }
   } } }`;
 
-/** How many review threads of the pull request are not resolved: each one holds its merge, whatever its checks say. */
-export async function openThreadsOf(gh: Gh, repo: string, pull: number): Promise<number> {
+/** What the reviews hold of a pull request: its threads not resolved, and GitHub's review decision. */
+export interface ReviewState {
+  /** Each one holds its merge, whatever its checks say. */
+  readonly threads: number;
+  /** `APPROVED`, `CHANGES_REQUESTED`, `REVIEW_REQUIRED`, or `null` when no review is required. */
+  readonly decision: string | null;
+}
+
+/** The review state of the pull request, read through GraphQL. */
+export async function reviewStateOf(gh: Gh, repo: string, pull: number): Promise<ReviewState> {
   const [owner, name] = repo.split("/");
 
   // SAFETY: `--slurp` wraps the pages of `THREADS_QUERY` in one array, each in the shape `ApiThreadPage` names.
@@ -277,9 +279,12 @@ export async function openThreadsOf(gh: Gh, repo: string, pull: number): Promise
     ]),
   ) as ApiThreadPage[];
 
-  return pages
-    .flatMap((page) => page.data.repository.pullRequest.reviewThreads.nodes)
-    .filter((thread) => !thread.isResolved).length;
+  return {
+    threads: pages
+      .flatMap((page) => page.data.repository.pullRequest.reviewThreads.nodes)
+      .filter((thread) => !thread.isResolved).length,
+    decision: pages[0]?.data.repository.pullRequest.reviewDecision ?? null,
+  };
 }
 
 /** Whether `a` is newer than `b` for GitHub's merge gate: the newer workflow run's suite, then its latest attempt. */
@@ -513,20 +518,6 @@ async function briefStateOf(
   return missed === null ? "listed" : { missed };
 }
 
-/** `waitsOnReview`, with the pull request's reviews read from GitHub. */
-async function waitsOnReviewOf(
-  gh: Gh,
-  repo: string,
-  pull: ApiPull,
-  owner: string,
-): Promise<boolean> {
-  const reviews = (
-    await pagesOf<ApiReview[]>(gh, `repos/${repo}/pulls/${pull.number}/reviews?per_page=100`)
-  ).flat();
-
-  return waitsOnReview(pull, reviews, owner);
-}
-
 /** Mentions the owner on each pull request that waits on him alone, and says what it did with each. */
 export async function mention(
   gh: Gh,
@@ -556,11 +547,13 @@ export async function mention(
       await pagesOf<ApiComment[]>(gh, `repos/${repo}/issues/${pull.number}/comments?per_page=100`)
     ).flat();
 
-    const threads = pull.draft ? 0 : await openThreadsOf(gh, repo, pull.number);
+    const reviews = pull.draft
+      ? { threads: 0, decision: null }
+      : await reviewStateOf(gh, repo, pull.number);
 
-    const review = !pull.draft && (await waitsOnReviewOf(gh, repo, pull, owner));
+    const review = !pull.draft && waitsOnReview(pull, reviews.decision, owner);
 
-    const decision = decide(pull, runs, comments, owner, state, threads, review);
+    const decision = decide(pull, runs, comments, owner, state, reviews.threads, review);
 
     if (decision.kind === "mention") {
       await gh([

@@ -134,21 +134,53 @@ export async function pullOf(gh: Gh, repo: string, branch: string): Promise<Pull
   return pull === undefined ? null : { number: pull.number, draft: pull.draft, sha: pull.head.sha };
 }
 
-/** Whether the newest `review` check of the head has ended, as GitHub's merge gate reads it. */
-export async function reviewEnded(gh: Gh, repo: string, sha: string): Promise<boolean> {
+/** When the pull request was last marked ready, or null when it never was a draft. */
+async function readyAtOf(gh: Gh, repo: string, pull: number): Promise<string | null> {
+  // SAFETY: `--slurp` wraps the pages of `GET .../issues/{n}/events` in one array of arrays of events.
+  const pages = JSON.parse(
+    await gh(["api", "--paginate", "--slurp", `repos/${repo}/issues/${pull}/events?per_page=100`]),
+  ) as { event: string; created_at: string }[][];
+
+  return (
+    pages
+      .flat()
+      .filter((event) => event.event === "ready_for_review")
+      .map((event) => event.created_at)
+      .toSorted()
+      .at(-1) ?? null
+  );
+}
+
+/**
+ * Whether the review the head is waiting for has ended: the newest `review` check of the head, as GitHub's merge
+ * gate reads it, completed after the pull request was last marked ready. A push to a draft leaves a `review` run
+ * that holds the draft and ends at once; the round the ready starts adds its run minutes later.
+ */
+export async function reviewEnded(gh: Gh, repo: string, pull: Pull): Promise<boolean> {
   // SAFETY: `GET .../check-runs` answers `check_runs`, of which these fields are read.
   const page = JSON.parse(
     await gh([
       "api",
-      `repos/${repo}/commits/${sha}/check-runs?check_name=${REVIEW_CHECK}&filter=all&per_page=100`,
+      `repos/${repo}/commits/${pull.sha}/check-runs?check_name=${REVIEW_CHECK}&filter=all&per_page=100`,
     ]),
-  ) as { check_runs: { id: number; status: string; check_suite: { id: number } }[] };
+  ) as {
+    check_runs: {
+      id: number;
+      status: string;
+      completed_at: string | null;
+      check_suite: { id: number };
+    }[];
+  };
 
   const newest = page.check_runs
     .toSorted((a, b) => a.check_suite.id - b.check_suite.id || a.id - b.id)
     .at(-1);
 
-  return newest?.status === "completed";
+  if (newest?.status !== "completed" || newest.completed_at === null) return false;
+
+  const readyAt = await readyAtOf(gh, repo, pull.number);
+
+  return readyAt === null || newest.completed_at > readyAt;
 }
 
 const THREADS_QUERY = `query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
@@ -271,7 +303,7 @@ export async function wakeOf(
 
     if (pull === null) return null;
 
-    const reviewing = !cloud && !pull.draft && !(await reviewEnded(gh, repo, pull.sha));
+    const reviewing = !cloud && !pull.draft && !(await reviewEnded(gh, repo, pull));
 
     if (!reviewing || waited >= waitMs) {
       const waiting = (await threadsOf(gh, repo, pull.number, cloud)).filter((thread) =>
@@ -285,6 +317,20 @@ export async function wakeOf(
 
     await sleep(POLL_MS);
   }
+}
+
+/**
+ * Whether `key` is told for the first time, and records it in `file`: the same set of threads, told once, cannot wake
+ * the session in a loop over an answer it chose not to give.
+ */
+export async function firstTelling(file: string, key: string): Promise<boolean> {
+  const told = Bun.file(file);
+
+  if ((await told.exists()) && (await told.text()) === key) return false;
+
+  await writeAtomic(file, key);
+
+  return true;
 }
 
 async function ghCli(args: readonly string[]): Promise<string> {
@@ -319,12 +365,9 @@ if (import.meta.main) {
     if (wake === null) process.exit(HOOK_EXIT.ALLOW);
 
     const gitDir = await gitRead(["-C", checkout, "rev-parse", "--absolute-git-dir"], { env });
-    const told = join(gitDir, TOLD_FILE);
-    const file = Bun.file(told);
 
-    if ((await file.exists()) && (await file.text()) === wake.key) process.exit(HOOK_EXIT.ALLOW);
+    if (!(await firstTelling(join(gitDir, TOLD_FILE), wake.key))) process.exit(HOOK_EXIT.ALLOW);
 
-    await writeAtomic(told, wake.key);
     console.error(wake.message);
     process.exit(HOOK_EXIT.BLOCK);
   } catch (error) {

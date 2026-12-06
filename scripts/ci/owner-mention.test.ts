@@ -10,7 +10,6 @@ import {
   type ApiCheckRunPage,
   type ApiComment,
   type ApiPull,
-  type ApiReview,
   type ApiThreadPage,
   decide,
   type Gh,
@@ -81,8 +80,6 @@ const renovate: Partial<ApiPull> = {
   user: { login: "renovate[bot]" },
   requested_reviewers: [{ login: "bengous" }],
 };
-
-const byOwner = (state: string): ApiReview => ({ user: { login: "bengous" }, state });
 
 describe("decide", () => {
   test("a ready tier:human pull request with test and review green gets one mention of the owner", () => {
@@ -296,15 +293,20 @@ type Page =
   | ApiBriefIssue
   | (ApiCheckRunPage & { readonly total_count: number })
   | readonly ApiComment[]
-  | readonly ApiReview[]
   | ApiThreadPage;
 
 /** A page of a pull request's review threads, resolved or not, as GraphQL returns it. */
 function threadPage(...resolved: readonly boolean[]): ApiThreadPage {
+  return reviewPage(null, ...resolved);
+}
+
+/** The same, with GitHub's review decision on the pull request. */
+function reviewPage(decision: string | null, ...resolved: readonly boolean[]): ApiThreadPage {
   return {
     data: {
       repository: {
         pullRequest: {
+          reviewDecision: decision,
           reviewThreads: { nodes: resolved.map((isResolved) => ({ isResolved })) },
         },
       },
@@ -418,30 +420,21 @@ describe("decide with review threads open", () => {
 });
 
 describe("waitsOnReview", () => {
+  const other = { user: { login: "renovate[bot]" } };
+
   test("someone else's pull request on which GitHub requests the owner's review waits on it", () => {
-    expect(waitsOnReview(pull(7, [], renovate), [], "bengous")).toBe(true);
+    expect(waitsOnReview(pull(7, [], renovate), null, "bengous")).toBe(true);
   });
 
-  test("his own pull request, or one nobody requests him on, does not", () => {
-    expect(waitsOnReview(pull(7, []), [], "bengous")).toBe(false);
-    expect(waitsOnReview(pull(7, [], { user: { login: "renovate[bot]" } }), [], "bengous")).toBe(
-      false,
-    );
+  test("a review still required or changes requested waits, though no request is left: a comment of his took it away", () => {
+    expect(waitsOnReview(pull(7, [], other), "REVIEW_REQUIRED", "bengous")).toBe(true);
+    expect(waitsOnReview(pull(7, [], other), "CHANGES_REQUESTED", "bengous")).toBe(true);
   });
 
-  test("his approval dismissed by a push waits again; approved again, or only commented, it does not", () => {
-    const other = { user: { login: "renovate[bot]" } };
-
-    expect(
-      waitsOnReview(pull(7, [], other), [byOwner("APPROVED"), byOwner("DISMISSED")], "bengous"),
-    ).toBe(true);
-    expect(
-      waitsOnReview(
-        pull(7, [], other),
-        [byOwner("DISMISSED"), byOwner("APPROVED"), byOwner("COMMENTED")],
-        "bengous",
-      ),
-    ).toBe(false);
+  test("approved, no review required, or his own pull request: no wait", () => {
+    expect(waitsOnReview(pull(7, [], other), "APPROVED", "bengous")).toBe(false);
+    expect(waitsOnReview(pull(7, [], other), null, "bengous")).toBe(false);
+    expect(waitsOnReview(pull(7, []), "REVIEW_REQUIRED", "bengous")).toBe(false);
   });
 });
 
@@ -587,13 +580,13 @@ describe("mention", () => {
     expect(body).toContain("has 2 review thread(s) still open");
   });
 
-  test("reads the reviews of someone else's pull request: his dismissed approval brings the review's mention", async () => {
+  test("reads GitHub's review decision through GraphQL: a review still required brings the review's mention", async () => {
     const other = { user: { login: "renovate[bot]" }, ...armed };
 
     const { gh } = fakeGh({
       "repos/o/r/pulls?state=open&base=dev": [[pull(7, ["tier:human", "human-approved"], other)]],
       [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: allGreen() }],
-      "repos/o/r/pulls/7/reviews": [[byOwner("APPROVED"), byOwner("DISMISSED")]],
+      "query=": [reviewPage("REVIEW_REQUIRED")],
     });
 
     expect(await mention(gh, "o/r", "bengous", "dev")).toEqual([
