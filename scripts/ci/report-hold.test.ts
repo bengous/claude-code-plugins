@@ -131,8 +131,12 @@ const events = (number: number): string => `repos/o/r/issues/${number}/events?pe
 /** The pages of an issue's comments, as `--paginate --slurp` wraps them. */
 const comments = (number: number): string => `repos/o/r/issues/${number}/comments?per_page=100`;
 
-function comment(login = OWNER, app: ApiComment["performed_via_github_app"] = null): ApiComment {
-  return { user: { login }, performed_via_github_app: app };
+function comment(
+  login = OWNER,
+  app: ApiComment["performed_via_github_app"] = null,
+  at = "2026-12-06T01:00:00Z",
+): ApiComment {
+  return { created_at: at, user: { login }, performed_via_github_app: app };
 }
 
 const refusing: Gh = () => Promise.reject(new Error("gh api: Server Error (HTTP 502)"));
@@ -252,6 +256,28 @@ describe("close", () => {
       expect(writes).toEqual([]);
     },
   );
+
+  test("a comment of his the report answered since, by a new round, leaves its issue open on a close alone", async () => {
+    const ready: ApiEvent = {
+      event: "ready_for_review",
+      created_at: "2026-12-06T02:00:00Z",
+      actor: { login: OWNER },
+      performed_via_github_app: null,
+    };
+
+    const { gh, writes } = fakeGh({
+      "repos/o/r/pulls/9": pull(),
+      [events(9)]: [[labeled("exploratory", OWNER, APP), ready, closedBy()]],
+      [comments(9)]: [[comment(OWNER, null, "2026-12-06T01:00:00Z")]],
+      [events(5)]: [[]],
+      "repos/o/r/issues/5": issue(),
+    });
+
+    expect(await close(gh, "o/r", 9, OWNER)).toBe(
+      "#9, a report, carries no comment of bengous without an app: its issues stay as they are",
+    );
+    expect(writes).toEqual([]);
+  });
 
   test("a pull request that is no report, closed without a merge, leaves its issue open", async () => {
     const { gh, writes } = fakeGh({
