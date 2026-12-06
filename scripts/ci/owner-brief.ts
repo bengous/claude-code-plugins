@@ -18,7 +18,7 @@
  *   own merge of a Renovate `major`;
  * - each open issue he wrote that no `ready` or `in-progress` label moves yet;
  * - each ready pull request against the base labelled `exploratory` without `merge-report`: a report
- *   `report-hold.ts` holds for him to read and close, which no comment of his approves.
+ *   `report-hold.ts` holds for him to read, comment and close, which no comment of his on the brief approves.
  *
  * A brief with nothing to list is not posted. A posted brief mentions him once, says how his comment decides it
  * (`owner-decision.ts`), and closes the previous one. Each
@@ -347,7 +347,7 @@ export function render(listed: Brief, owner: string, since: Date, diagrams = tru
 
     for (const pull of listed.reports) {
       lines.push(
-        `- [#${pull.number}](${pull.url}) ${quote(pull.title)}: read it, then close it; no comment here approves it, your \`${RELEASE_LABEL}\` label lands it. <!-- brief:report ${pull.number} -->`,
+        `- [#${pull.number}](${pull.url}) ${quote(pull.title)}: read it, then comment on it and close it; no comment here approves it, your \`${RELEASE_LABEL}\` label lands it. <!-- brief:report ${pull.number} -->`,
       );
     }
   }
