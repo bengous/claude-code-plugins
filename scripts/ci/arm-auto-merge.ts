@@ -143,7 +143,11 @@ export interface Env {
 }
 
 /** The body of GitHub's answer, or an error that carries its status and body. */
-export async function call(fetch: Fetch, url: string, init: RequestInit): Promise<string> {
+export async function call(
+  fetch: Fetch,
+  url: string,
+  init: Omit<RequestInit, "headers"> & { readonly headers?: Readonly<Record<string, string>> },
+): Promise<string> {
   const response = await fetch(url, {
     ...init,
     headers: {

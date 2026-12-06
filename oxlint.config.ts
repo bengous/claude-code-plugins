@@ -38,6 +38,11 @@ export default defineConfig({
     // rejection assertion as an `await` of nothing, and its fix leaves that assertion unawaited.
     "typescript/await-thenable": "off",
 
+    // A type parameter named once correlates a key with its value (`PARAMS[key].read` in
+    // atlas's navigation.ts), and where it stands for a caller's own type, anti-slop's
+    // no-unknown-parameters and no-unknown-returns refuse the `unknown` the rule would put there.
+    "typescript/no-unnecessary-type-parameters": "off",
+
     // A `default` here is the answer to every member the switch does not name, on purpose.
     "typescript/switch-exhaustiveness-check": [
       "error",
@@ -47,13 +52,10 @@ export default defineConfig({
     // Off until the code they report is fixed, in the commits that follow on this branch.
     "typescript/no-base-to-string": "off",
     "typescript/no-deprecated": "off",
-    "typescript/no-duplicate-type-constituents": "off",
     "typescript/no-floating-promises": "off",
-    "typescript/no-generated-empty-object-type": "off",
     "typescript/no-misused-spread": "off",
     "typescript/no-unnecessary-template-expression": "off",
     "typescript/no-unnecessary-type-conversion": "off",
-    "typescript/no-unnecessary-type-parameters": "off",
     "typescript/prefer-nullish-coalescing": "off",
     "typescript/require-array-sort-compare": "off",
     "typescript/require-await": "off",
