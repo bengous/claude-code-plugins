@@ -76,7 +76,8 @@ Each repository has its own environment on claude.ai, which keeps its own copy o
 
 | Label | On | Set by | Meaning |
 |-------|----|--------|---------|
-| `ready` | issue | the owner, without an app; `dispatch.yml` from his comment on his brief; `trunk-red.yml` and `renovate-red.yml` on their own issues; `trunk-red.yml` on an issue blocked by the trunk | Start a Worker on it |
+| `proposed` | issue | an agent, after reading the issue | The brief lists it to start; the owner's `go` on his brief labels it `ready`, at most two per comment |
+| `ready` | issue | the owner, without an app; `dispatch.yml` from his `go` on his brief; `trunk-red.yml` and `renovate-red.yml` on their own issues; `trunk-red.yml` on an issue blocked by the trunk | Start a Worker on it |
 | `in-progress` | issue | the Worker; removed by `unclaim.yml` when the issue closes | Claimed |
 | `blocked` | issue | the Worker; removed by `trunk-red.yml` beside `blocked-by-trunk` | Something outside the issue stops it |
 | `blocked-by-trunk` | issue | the Worker; removed by `trunk-red.yml` | The block is the red default branch: the next green run restarts the issue |

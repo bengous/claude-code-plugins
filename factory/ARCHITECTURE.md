@@ -119,7 +119,7 @@ What this repository runs and `factory/templates` does not ship yet, so an insta
 | `owner-mention.yml` | mentions the owner on a pull request that waits on him alone | no |
 | `owner-brief.yml` | the brief, twice a day | no |
 | `renovate-red.yml` | a repair issue per red Renovate update | no |
-| The brief's decision in `dispatch.yml` and `owner-gate.yml` | the owner's comment on his brief approves and starts what it lists | the label `ready` and `human-approved` alone |
+| The brief's decision in `dispatch.yml` and `owner-gate.yml` | the owner's `ok` on his brief approves the pull requests it lists, and his `go` starts at most two of its proposed issues | the label `ready` and `human-approved` alone |
 | The report hold: `report-hold.ts` in `owner-gate.yml` and `unclaim.yml`, `worker.md`, `CLAUDE.md` *Owner gate* | holds the pull request of an `exploratory` issue until the owner's `merge-report`; his unmerged close, with a comment of his on it, closes the issue | none: such a pull request merges from its tier |
 | `owner-gate (signed)` | opened and closed by the App, required by the ruleset | no signed check; the install's ruleset requires three checks |
 | The environment `factory` | holds the App's key, read by `auto-merge.yml`, `dispatch.yml` and `owner-gate.yml` | `github.ts apply` creates it and the install guides the key into it, but no templated workflow reads it yet |

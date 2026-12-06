@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 
 /**
- * The owner's answer on his brief (`owner-brief.ts`): one comment decides every item the brief lists. `dispatch.yml`
- * runs this from `dev` on each comment on a brief, and `owner-gate.yml` runs its `gate` on each pull request:
+ * The owner's answer on his brief (`owner-brief.ts`): one comment decides one kind of item the brief lists, its
+ * pull requests or its proposed issues. `dispatch.yml` runs this from `dev` on each comment on a brief, and
+ * `owner-gate.yml` runs its `gate` on each pull request:
  *
  *   bun ./scripts/ci/owner-decision.ts decide --repo <owner/name> --owner <login> --comment <id>
  *   bun ./scripts/ci/owner-decision.ts gate --repo <owner/name> --owner <login> --pr <number> --head <sha>
