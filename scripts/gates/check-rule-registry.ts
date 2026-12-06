@@ -505,7 +505,7 @@ async function importData<T>(path: string): Promise<T> {
 }
 
 async function pluginCommands(repoRoot: string): Promise<string[]> {
-  // SAFETY: validate-marketplace holds marketplace.json to the shape `Catalog` names.
+  // SAFETY: marketplace.json is this repository's catalog; validate-marketplace, which runs beside this gate, refuses a field of another shape.
   const catalog = (await Bun.file(
     join(repoRoot, ".claude-plugin/marketplace.json"),
   ).json()) as Catalog;

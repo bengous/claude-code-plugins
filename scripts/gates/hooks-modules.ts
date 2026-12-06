@@ -10,7 +10,7 @@ interface HooksFile {
 
 /** The catalog's plugins that carry a hooks module, in catalog order, by directory. */
 export async function hooksModulePlugins(repoRoot: string): Promise<string[]> {
-  // SAFETY: validate-marketplace holds marketplace.json to the shape `Catalog` names.
+  // SAFETY: marketplace.json is this repository's catalog; validate-marketplace, which runs beside this gate, refuses a field of another shape.
   const catalog = (await Bun.file(
     join(repoRoot, ".claude-plugin/marketplace.json"),
   ).json()) as Catalog;
