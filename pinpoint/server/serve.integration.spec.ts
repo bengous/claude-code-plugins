@@ -524,12 +524,15 @@ describe("the server", () => {
     const response = await postImage(one, PNG);
 
     expect(response.status).toBe(201);
+
     // SAFETY: a 201 of this route carries an `ImageAccepted`.
     const { id } = (await response.json()) as ImageAccepted;
     const kept = join(one.dir, "sessions/s1/images", `${id}.png`);
+
     expect(new Uint8Array(await readFile(kept))).toEqual(PNG);
 
     await post(one, "api/batch", zoneBatch({ id }));
+
     expect(one.lines[1]?.type === "batch" && one.lines[1].text).toContain(`\n     image: ${kept}`);
   });
 
@@ -591,7 +594,9 @@ describe("the server", () => {
     );
 
     const one = await serve(dir);
+
     expect(await (await post(one, "api/batch", BATCH)).json()).toEqual({ seq: 101 });
+
     await post(one, "api/delivery", { seq: 101, outcome: "delivered" }, null);
 
     expect(await (await outcomes(one, [1, 2, 101])).json()).toEqual([
@@ -621,7 +626,9 @@ describe("the server", () => {
     const one = await serve(null, null, null, [], null, { relayed: 5 });
 
     expect(await (await post(one, "api/batch", BATCH)).json()).toEqual({ seq: 6 });
+
     await rm(join(one.dir, "sessions"), { recursive: true });
+
     expect(await (await post(one, "api/batch", BATCH)).json()).toEqual({ seq: 7 });
   });
 
@@ -662,9 +669,13 @@ describe("the server", () => {
     const one = await serve(dir);
 
     expect(await fresh()).toBe(true);
+
     await session(dir, "s1", { seq: 40 });
+
     expect(await fresh()).toBe(false);
+
     await fetch(url(one, "api/heartbeat"), { method: "POST" });
+
     expect(await fresh()).toBe(true);
   });
 
@@ -739,6 +750,7 @@ describe("the server", () => {
     await post(one, "api/batch", BATCH);
 
     expect((await post(one, "api/close", {}, null)).status).toBe(204);
+
     await Bun.sleep(5);
 
     expect(existsSync(join(one.dir, "sessions/s1"))).toBe(false);
@@ -1033,9 +1045,13 @@ describe("a server with a target app", () => {
     expect(await page.opened).toBe(true);
     expect(page.socket.protocol).toBe("vite-hmr");
     expect(await page.next()).toBe("hello");
+
     page.socket.send("ping");
+
     expect(await page.next()).toBe("ping");
+
     page.socket.send(new Uint8Array([0, 255]));
+
     expect(await page.next()).toEqual(new Uint8Array([0, 255]).buffer);
     expect(target.handshakes).toEqual([
       {
@@ -1054,6 +1070,7 @@ describe("a server with a target app", () => {
     const abrupt = connect(one, "/hmr");
 
     expect(await Promise.all([clean.opened, abrupt.opened])).toEqual([true, true]);
+
     clean.socket.send("end");
     abrupt.socket.send("end abruptly");
     const [cleanEnd, abruptEnd] = await Promise.all([clean.ended, abrupt.ended]);
@@ -1069,6 +1086,7 @@ describe("a server with a target app", () => {
 
     expect(await page.opened).toBe(true);
     expect(target.ends).toEqual([]);
+
     page.socket.close(4002, "bye");
     await page.ended;
 
@@ -1294,6 +1312,7 @@ describe("switching the app", () => {
 
     expect(refused.status).toBe(400);
     expect(await refused.text()).toContain("is this pinpoint server");
+
     await fetch(`${site(one)}old`, { redirect: "manual" });
 
     expect(before.asked).toEqual(["GET /old"]);
@@ -1313,6 +1332,7 @@ describe("switching the app", () => {
 
     expect(refused.status).toBe(409);
     expect(one.lines.filter((line) => line.type === "target")).toEqual([]);
+
     await fetch(`${site(one)}old`, { redirect: "manual" });
 
     expect(before.asked).toEqual(["GET /old"]);
@@ -1324,6 +1344,7 @@ describe("switching the app", () => {
       const one = await serve();
 
       expect((await retarget(one, `http://${name}:${one.started.port}/`)).status).toBe(204);
+
       const looped = await fetch(site(one), { signal: AbortSignal.timeout(2_000) });
 
       expect(looped.status).toBe(508);

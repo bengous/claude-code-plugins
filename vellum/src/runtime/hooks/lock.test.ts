@@ -53,6 +53,7 @@ describe("lockVerdict", () => {
 
   test("a file that lands outside the project is the session's to decide", () => {
     const scratchpad = "/tmp/claude-1000/project/session/scratchpad/issue.md";
+
     expect(lockVerdict("x", WORKDIR, landedOn(scratchpad))).toEqual({ kind: "check" });
   });
 

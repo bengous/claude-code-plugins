@@ -10,11 +10,13 @@ function block(tag: string, lines: string): LinedBlock {
 describe("markedIndices", () => {
   test("a passage on one line marks the innermost block holding it", () => {
     const blocks = [block("blockquote", "1-3"), block("p", "1-1"), block("p", "3-3")];
+
     expect([...markedIndices(blocks, [[3, 3]])]).toEqual([2]);
   });
 
   test("a passage over two blocks marks both", () => {
     const blocks = [block("p", "1-1"), block("p", "3-3")];
+
     expect([...markedIndices(blocks, [[1, 3]])]).toEqual([0, 1]);
   });
 
@@ -24,6 +26,7 @@ describe("markedIndices", () => {
 
   test("a table row is marked, never its cell", () => {
     const blocks = [block("tr", "2-2"), block("td", "2-2")];
+
     expect([...markedIndices(blocks, [[2, 2]])]).toEqual([0]);
   });
 
@@ -33,6 +36,7 @@ describe("markedIndices", () => {
 
   test("a diagram inside a list item is marked, never the item", () => {
     const blocks = [block("li", "1-6"), block("figure", "2-6")];
+
     expect([...markedIndices(blocks, [[3, 3]])]).toEqual([1]);
   });
 });

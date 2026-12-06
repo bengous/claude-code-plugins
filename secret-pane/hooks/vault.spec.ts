@@ -35,6 +35,7 @@ describe("tagOf and valueOf", () => {
     vault.tagOf("A", "one-value", 7);
     vault.tagOf("A", "one-value", 8);
     vault.tagOf("B", "another-value", 7);
+
     expect(vault.values()).toEqual(["one-value", "another-value"]);
   });
 
@@ -43,6 +44,7 @@ describe("tagOf and valueOf", () => {
     const tag = vault.tagOf("A", "one-value", 7);
 
     vault.clear();
+
     expect(vault.isEmpty()).toBe(true);
     expect(vault.valueOf(tag)).toBeUndefined();
     expect(vault.hide("one-value")).toBe("one-value");
@@ -64,6 +66,7 @@ describe("hide", () => {
 
     vault.tagOf("WORD", "secret-p", 7);
     vault.tagOf("NAME", "PARENT_REPO_PAT", 7);
+
     expect(vault.hide(`token ${PAT}`)).toBe(`token ${pat}`);
     expect(vault.hide(`again ${pat}`)).toBe(`again ${pat}`);
   });

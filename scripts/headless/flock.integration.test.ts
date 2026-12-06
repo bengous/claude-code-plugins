@@ -51,6 +51,7 @@ test("closing the holder's file frees the lock", () => {
   const second = open();
 
   expect(tryLock(first, "exclusive")).toBe(true);
+
   closeSync(opened.shift() ?? first);
 
   expect(tryLock(second, "exclusive")).toBe(true);
@@ -61,6 +62,7 @@ test("unlock frees it while the file stays open", () => {
   const second = open();
 
   expect(tryLock(first, "exclusive")).toBe(true);
+
   unlock(first);
 
   expect(tryLock(second, "exclusive")).toBe(true);
@@ -72,6 +74,7 @@ test("a lock another process holds keeps this one out until that process ends", 
 
   expect(tryLock(fd, "exclusive")).toBe(false);
   expect(tryLock(fd, "shared")).toBe(false);
+
   await held.release();
 
   expect(tryLock(fd, "exclusive")).toBe(true);

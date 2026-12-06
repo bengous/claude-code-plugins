@@ -117,6 +117,7 @@ describe("scanRepo", () => {
     });
 
     const scan = await scanRepo(host, ROOT, ["TODO", "FIXME"], NOW);
+
     expect(scan.failures).toEqual([]);
     expect(scan.scannedAt).toBe(NOW);
     expect(scan.todos.map((item) => [item.source, item.text, item.commit])).toEqual([
@@ -133,6 +134,7 @@ describe("scanRepo", () => {
     });
 
     const scan = await scanRepo(host, ROOT, ["TODO"], NOW);
+
     expect(scan.failures).toEqual([]);
     expect(scan.todos).toEqual([
       {
@@ -156,6 +158,7 @@ describe("scanRepo", () => {
     });
 
     const scan = await scanRepo(host, ROOT, ["TODO"], NOW);
+
     expect(scan.failures).toEqual(["git blame a.ts: fatal: bad revision"]);
     expect(scan.todos).toHaveLength(1);
   });
@@ -207,12 +210,14 @@ describe("scanRepo", () => {
   test("finds nothing when git grep matches nothing and there is no TODO.md", async () => {
     const { host, calls } = fakeHost({ grep: failed(1, "") });
     const scan = await scanRepo(host, ROOT, ["TODO"], NOW);
+
     expect(scan.todos).toEqual([]);
     expect(calls.filter((argv) => argv[1] === "blame")).toEqual([]);
   });
 
   test("throws when git grep fails", () => {
     const { host } = fakeHost({ grep: failed(128, "fatal: not a git repository") });
+
     expect(scanRepo(host, ROOT, ["TODO"], NOW)).rejects.toThrow(
       "git grep failed: fatal: not a git repository",
     );
@@ -226,6 +231,7 @@ describe("scanRepo", () => {
 
     await scanRepo(host, ROOT, ["TODO", "FIXME"], NOW);
     const grep = calls.find((argv) => argv[1] === "grep") ?? [];
+
     expect(grep).toContain("--no-recurse-submodules");
     expect(grep).toContain("--no-color");
     expect(grep).toContain(":(exclude,icase)*.md");

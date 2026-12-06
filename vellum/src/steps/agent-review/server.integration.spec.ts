@@ -166,9 +166,11 @@ describe("a review asked from the page", () => {
     const drafting = await serving(dir);
 
     expect((await drafting.post("request", { version: 1 })).status).toBe(409);
+
     const { post, request } = await reviewing();
 
     expect((await post("request", { version: 2 })).status).toBe(409);
+
     await request(1);
 
     expect((await post("request", { version: 1 })).status).toBe(409);
@@ -387,6 +389,7 @@ describe("what the server keeps", () => {
     const read = state?.(new Request("http://127.0.0.1/"));
 
     expect(await Promise.race([read, Bun.sleep(100).then(() => "waited")])).toBe("waited");
+
     write.resolve();
 
     expect((await read)?.status).toBe(200);
@@ -402,6 +405,7 @@ describe("a run holds the review", () => {
     const refusal = { error: `${HELD}: plan.md waits; you are told when it ends` };
 
     expect(await (await gate()).json()).toEqual(refusal);
+
     await post("launched", { seq, agentId: "agent-1", model: OPUS });
 
     expect(await (await gate()).json()).toEqual(refusal);
@@ -409,6 +413,7 @@ describe("a run holds the review", () => {
       error: `${HELD}: no step is proposed until it ends`,
     });
     expect(existsSync(join(dir, WIP, ".review/v2.md"))).toBe(false);
+
     await post("ended", { seq, outcome: { kind: "answer", text: VERDICT } });
 
     expect((await gate()).status).toBe(200);

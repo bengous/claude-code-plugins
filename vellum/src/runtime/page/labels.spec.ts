@@ -52,6 +52,7 @@ describe("planLabel", () => {
 
   test("once approved it prints the approved version", () => {
     const dir = "plans/2026-09-15/notification-settings/" as never;
+
     expect(planLabel({ kind: "approved", dir, version: 4 as never, notes: false })).toBe("v4");
   });
 });

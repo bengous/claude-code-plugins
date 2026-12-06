@@ -37,6 +37,7 @@ describe("isCandidate", () => {
 describe("findOffences", () => {
   test("reports a directive with no reason", () => {
     const offences = findOffences("a.mjs", `const x = 1;\n${BARE}\n`);
+
     expect(offences).toEqual([{ path: "a.mjs", line: 2, text: BARE }]);
   });
 

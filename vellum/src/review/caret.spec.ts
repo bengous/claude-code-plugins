@@ -27,6 +27,7 @@ describe("lineOfOffset", () => {
 
   test("offsetOfLine and lineOfOffset are inverse on a line's first character", () => {
     const text = "one\ntwo\nthree\n";
+
     expect(lineOfOffset(text, offsetOfLine(text, 3))).toBe(3);
   });
 });

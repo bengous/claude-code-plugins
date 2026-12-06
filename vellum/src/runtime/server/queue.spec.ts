@@ -191,6 +191,7 @@ const ON_LINE = {
 describe("Queue", () => {
   test("gate without plan.md answers the error the model reads", async () => {
     const { events } = setup();
+
     expect(await events.gate(RECORD, "claude")).toEqual({
       ok: false,
       rule: "no-plan",
@@ -202,6 +203,7 @@ describe("Queue", () => {
   test("plan.md deleted after a version: the turn's end and submit are refused, not kept (F-A1)", async () => {
     const s = await gated();
     rmSync(join(s.root, WIP, "plan.md"));
+
     expect(await s.events.gate({ unchanged: "keep" }, "claude")).toEqual(NO_PLAN);
     expect(await s.events.gate(RECORD, "claude")).toEqual(NO_PLAN);
   });
@@ -210,14 +212,18 @@ describe("Queue", () => {
     const s = await gated();
     await send(s, SAY_NO);
     rmSync(join(s.root, WIP, "plan.md"));
+
     expect(await s.events.gate(RECORD, "claude")).toEqual(NO_PLAN);
     expect(await s.events.gate(RECORD, "reviewer")).toEqual(NO_PLAN);
   });
 
   test("gate writes vN.md from plan.md and answers the version", async () => {
     const { events, root } = await gated();
+
     expect(read(root, `${WIP}.review/v1.md`)).toBe(PLAN);
+
     writeFileSync(join(root, WIP, "plan.md"), `${PLAN}more\n`);
+
     expect(await events.gate(RECORD, "claude")).toEqual({
       ok: true,
       version: 2 as never,
@@ -228,8 +234,11 @@ describe("Queue", () => {
 
   test("the same plan.md keeps its version under review, and reopens it after a batch", async () => {
     const s = await gated();
+
     expect(await s.events.gate(RECORD, "claude")).toEqual({ ok: true, version: V1, kept: true });
+
     await send(s, SAY_NO);
+
     expect(await s.events.gate(RECORD, "claude")).toEqual({
       ok: true,
       version: 2 as never,
@@ -241,6 +250,7 @@ describe("Queue", () => {
   test("asked to keep an unchanged plan.md, the gate keeps its version after a batch too", async () => {
     const s = await gated();
     await send(s, SAY_NO);
+
     expect(await s.events.gate({ unchanged: "keep" }, "claude")).toEqual({
       ok: true,
       version: V1,
@@ -256,6 +266,7 @@ describe("Queue", () => {
   test("a Send writes its batch and tells the channel, and the version stays under review", async () => {
     const s = await gated();
     const file = `${WIP}.review/v1.feedback-1.md`;
+
     expect(await send(s, SAY_NO)).toEqual({
       ok: true,
       file: file as never,
@@ -271,6 +282,7 @@ describe("Queue", () => {
     const s = await gated();
     await send(s, SAY_NO);
     await send(s, { annotations: [ANOTHER] });
+
     expect(await told(s.review)).toEqual([
       { kind: "sent", file: `${WIP}.review/v1.feedback-1.md` },
       { kind: "sent", file: `${WIP}.review/v1.feedback-2.md` },
@@ -283,6 +295,7 @@ describe("Queue", () => {
     const s = await gatedTwice();
     const annotations = [{ ...GENERAL_NO, doc: `${WIP}.review/v2.md` as never }];
     await send(s, { annotations, edit: EDIT_OF_V2 });
+
     expect(await s.review.workspace()).toMatchObject({ kind: "inReview", version: 3, batches: 1 });
     expect(read(s.root, `${WIP}.review/v3.md`)).toBe(EDITED);
     expect(read(s.root, `${WIP}plan.md`)).toBe(EDITED);
@@ -295,6 +308,7 @@ describe("Queue", () => {
     const s = await gated();
     const other = { ...ANOTHER, doc: `${WIP}notes.md` as never };
     await send(s, { annotations: [GENERAL_NO, other], edit: EDIT_OF_V1 }, SEND_NOW);
+
     expect(read(s.root, `${WIP}.review/v1.feedback-1.md`)).toContain("Nor this.");
     expect(read(s.root, `${WIP}.review/v1.feedback-1.md`)).not.toContain("No.");
     expect(JSON.parse(read(s.root, DRAFT))).toMatchObject({
@@ -305,6 +319,7 @@ describe("Queue", () => {
 
   test("a comment named that the draft no longer holds refuses the Send, and nothing is written", async () => {
     const s = await gated();
+
     expect(await send(s, SAY_NO, { annotations: ["a", "gone"] })).toEqual({
       ok: false,
       refusal: {
@@ -322,6 +337,7 @@ describe("Queue", () => {
     const lines = (): string[] => read(s.root, `${WIP}.review/events.jsonl`).trimEnd().split("\n");
     const before = lines().length;
     await send(s, SAY_NO, { annotations: ["a", "gone"] });
+
     expect(lines()).toHaveLength(before + 1);
     expect(JSON.parse(lines().at(-1) ?? "")).toMatchObject({
       actor: "reviewer",
@@ -333,6 +349,7 @@ describe("Queue", () => {
 
   test("a Send with nothing in it is refused and writes nothing", async () => {
     const s = await gated();
+
     expect(await send(s, {})).toEqual({ ok: false, refusal: { reason: "empty" }, status: 409 });
     expect(await told(s.review)).toEqual([]);
   });
@@ -349,12 +366,15 @@ describe("Queue", () => {
     };
 
     writeFileSync(join(s.root, DRAFT), '{"annotations":3}');
+
     expect(await s.events.send(all)).toEqual({
       ok: false,
       refusal: { reason: "unreadable" },
       status: 409,
     });
+
     await s.events.decide(APPROVE);
+
     expect(await s.events.send(all)).toEqual({
       ok: false,
       refusal: { reason: "refused", rule: "approved", text: "the plan is approved" },
@@ -365,6 +385,7 @@ describe("Queue", () => {
   test("approve with an edit leaves the edited text in the final plan.md, links rewritten", async () => {
     const { events, root } = await gated();
     const result = await events.decide({ ...APPROVE, edit: EDIT_OF_V1 });
+
     expect(result).toMatchObject({ ok: true, workspace: { kind: "approved", version: 2 } });
     expect(read(root, `${FINAL}plan.md`)).toEndWith("edited by the reviewer\n");
     expect(read(root, `${FINAL}plan.md`)).toContain(`${FINAL}mockup.html`);
@@ -374,12 +395,15 @@ describe("Queue", () => {
   test("after a Send with an edit, the gate keeps v3 for the edit and opens v4 for Claude's revision", async () => {
     const s = await gatedTwice();
     await send(s, { edit: EDIT_OF_V2 });
+
     expect(await s.events.gate({ unchanged: "keep" }, "claude")).toEqual({
       ok: true,
       version: 3 as never,
       kept: true,
     });
+
     writeFileSync(join(s.root, WIP, "plan.md"), `${EDITED}revised by Claude\n`);
+
     expect(await s.events.gate({ unchanged: "keep" }, "claude")).toMatchObject({
       version: 4,
       kept: false,
@@ -393,8 +417,11 @@ describe("Queue", () => {
     const failed = await events.decide({ ...APPROVE, edit: EDIT_OF_V1 });
     release();
     const stuck = { kind: "inReview", version: 2, finalizeError: RENAME_FAILED };
+
     expect(failed).toMatchObject({ ok: false, workspace: stuck });
+
     const retried = await events.decide(APPROVE);
+
     expect(retried).toMatchObject({ ok: true, workspace: { kind: "approved", version: 2 } });
     expect(read(root, `${FINAL}plan.md`)).toEndWith("edited by the reviewer\n");
     expect(read(root, `${FINAL}.review/v1.md`)).toBe(PLAN.replaceAll(WIP, FINAL));
@@ -403,11 +430,14 @@ describe("Queue", () => {
   test("approve with a note writes the notes file before the rename: the final directory holds it, links rewritten", async () => {
     const { review, events, root } = await gated();
     const result = await events.decide({ ...APPROVE, notes: `Start from ${WIP}mockup.html.` });
+
     expect(result).toMatchObject({ ok: true, workspace: { kind: "approved", notes: true } });
     expect(read(root, `${FINAL}.review/v1.notes.md`)).toBe(
       `${NOTES_TITLE} (v1)\n\nStart from ${FINAL}mockup.html.\n`,
     );
+
     const notes = `${FINAL}.review/v1.notes.md`;
+
     expect(await told(review)).toEqual([{ kind: "approved", version: 1, dir: FINAL, notes }]);
   });
 
@@ -417,6 +447,7 @@ describe("Queue", () => {
     await events.decide({ kind: "approve", edit: EDIT_OF_V1, notes: "Slice 1 only." });
     release();
     const retried = await events.decide(APPROVE);
+
     expect(retried).toMatchObject({ ok: true, workspace: { version: 2, notes: true } });
     expect(read(root, `${FINAL}.review/v2.notes.md`)).toBe(
       `${NOTES_TITLE} (v2)\n\nThe reviewer edited plan.md directly (v1 → v2): read plan.md again.\n\nSlice 1 only.\n`,
@@ -425,6 +456,7 @@ describe("Queue", () => {
 
   test("a Send that lands deletes the draft; a refused one keeps it", async () => {
     const s = await gated();
+
     expect(await send(s, { ...SAY_NO, edit: EDIT_OF_V2 })).toMatchObject({ ok: false });
     expect(existsSync(join(s.root, DRAFT))).toBe(true);
     expect((await send(s, SAY_NO)).ok).toBe(true);
@@ -434,6 +466,7 @@ describe("Queue", () => {
   test("a Send while drafting deletes the draft too", async () => {
     const s = setup();
     await send(s, SAY_NO);
+
     expect(existsSync(join(s.root, DRAFT))).toBe(false);
   });
 
@@ -441,6 +474,7 @@ describe("Queue", () => {
     const { events, root } = await gated();
     writeFileSync(join(root, DRAFT), "{}");
     await events.decide(APPROVE);
+
     expect(existsSync(join(root, FINAL, ".review/v1.md"))).toBe(true);
     expect(existsSync(join(root, FINAL, ".review/draft.json"))).toBe(false);
   });
@@ -450,6 +484,7 @@ describe("Queue", () => {
     const scratch = ".review/.draft.json.4242.0f8e3c1a-5b2d-4e6f-9a7b-1c2d3e4f5a6b.tmp";
     writeFileSync(join(root, WIP, scratch), '{"annotations":[');
     await events.decide(APPROVE);
+
     expect(existsSync(join(root, FINAL, ".review/v1.md"))).toBe(true);
     expect(existsSync(join(root, FINAL, scratch))).toBe(false);
   });
@@ -457,6 +492,7 @@ describe("Queue", () => {
   test("approve renames the directory at once and tells the channel, moved with it, its name", async () => {
     const { review, events, root } = await gated();
     const result = await events.decide(APPROVE);
+
     expect(result).toEqual({
       ok: true,
       workspace: { kind: "approved", dir: FINAL as never, version: V1, notes: false },
@@ -482,6 +518,7 @@ describe("Queue", () => {
     const release = refuseRename(root);
     const result = await events.decide(APPROVE);
     release();
+
     expect(result).toMatchObject({
       ok: false,
       workspace: { kind: "inReview", finalizeError: RENAME_FAILED },
@@ -496,6 +533,7 @@ describe("Queue", () => {
       const release = refuseRename(root);
       setTimeout(release, 300);
       const result = await events.decide(APPROVE);
+
       expect(result).toMatchObject({ ok: true, workspace: { kind: "approved", dir: FINAL } });
     },
   );
@@ -508,6 +546,7 @@ describe("Queue", () => {
       const result = await events.decide(APPROVE);
       release();
       const held = `rename ${WIP} → ${FINAL} failed: a program holds ${WIP} (a terminal, File Explorer, an editor or a background command open in it); close it, then Retry approval`;
+
       expect(result).toMatchObject({ ok: false, workspace: { finalizeError: held } });
     },
   );
@@ -515,6 +554,7 @@ describe("Queue", () => {
   test("view under review lists the files without the working copy of the plan", async () => {
     const { review } = await gated();
     const view = await review.view();
+
     expect(view.workspace.kind).toBe("inReview");
     expect(view.plan?.doc).toBe(`${WIP}.review/v1.md` as never);
     expect(view.docs).toEqual([
@@ -534,6 +574,7 @@ describe("Queue", () => {
     writeFileSync(join(s.root, WIP, "plan.md"), "# Plan\n\nSee [guide](docs/guide.md).\n");
     await s.events.gate(RECORD, "claude");
     const view = await s.review.view();
+
     expect(view.docs.map((doc) => [doc.path, doc.group])).toEqual([
       [`${WIP}mockup.html` as never, "artifact"],
       ["docs/guide.md" as never, "cited"],
@@ -543,13 +584,17 @@ describe("Queue", () => {
   test("a plan under review that writes `plan.md` does not bring its working copy back", async () => {
     const { review } = await gated("# Plan\n\nThe working copy is `plan.md`.\n");
     const view = await review.view();
+
     expect(view.docs.map((doc) => doc.path)).toEqual([`${WIP}mockup.html` as never]);
   });
 
   test("view names the working copy the version was taken from, renamed once approved", async () => {
     const { review, events } = await gated();
+
     expect((await review.view()).plan?.workingCopy).toBe(`${WIP}plan.md` as never);
+
     await events.decide(APPROVE);
+
     expect((await review.view()).plan?.workingCopy).toBe(`${FINAL}plan.md` as never);
   });
 
@@ -558,6 +603,7 @@ describe("Queue", () => {
     writeFileSync(join(s.root, WIP, "plan.md"), "# Plan\n\nStill as in `.review/v1.md`.\n");
     await s.events.gate(RECORD, "claude");
     const view = await s.review.view();
+
     expect(view.plan?.doc).toBe(`${WIP}.review/v2.md` as never);
     expect(view.docs.map((doc) => doc.path)).toEqual([`${WIP}mockup.html` as never]);
   });
@@ -569,6 +615,7 @@ describe("Queue", () => {
     writeFileSync(join(s.root, WIP, "plan.md"), "# Plan\n\nSee [notes](docs/notes.review.md).\n");
     await s.events.gate(RECORD, "claude");
     const view = await s.review.view();
+
     expect(view.docs.map((doc) => doc.path)).toEqual([
       `${WIP}mockup.html` as never,
       "docs/notes.review.md" as never,
@@ -579,15 +626,19 @@ describe("Queue", () => {
     const s = await gated("# Plan\n\nThe answer is in `.review/v1.feedback-1.md`.\n");
     writeFileSync(join(s.root, WIP, ".review", "v1.feedback-1.md"), "# Changes\n");
     const view = await s.review.view();
+
     expect(view.workspace).toMatchObject({ kind: "inReview", batches: 1 });
     expect(view.docs.map((doc) => doc.path)).toEqual([`${WIP}mockup.html` as never]);
   });
 
   test("view carries no previous text at v1, and v1's text at v2", async () => {
     const { review, events, root } = await gated();
+
     expect((await review.view()).plan?.previous).toBeNull();
+
     writeFileSync(join(root, WIP, "plan.md"), `${PLAN}more\n`);
     await events.gate(RECORD, "claude");
+
     expect((await review.view()).plan?.previous).toEqual({ version: V1, text: PLAN });
   });
 
@@ -596,6 +647,7 @@ describe("Queue", () => {
     writeFileSync(join(root, WIP, "unlinked.md"), "# Unlinked\n");
     await events.decide(APPROVE);
     const view = await review.view();
+
     expect(view.plan?.doc).toBe(`${FINAL}.review/v1.md` as never);
     expect(view.docs.map((doc) => doc.path)).toEqual([
       `${FINAL}mockup.html` as never,
@@ -611,6 +663,7 @@ describe("Queue", () => {
     mkdirSync(join(root, WIP, "sub"));
     writeFileSync(join(root, WIP, "sub", "a.md"), "# A\n");
     const view = await review.view();
+
     expect(view.plan).toBeNull();
     expect(view.docs.map((doc) => doc.path)).toEqual([
       `${WIP}plan.md` as never,
@@ -623,6 +676,7 @@ describe("Queue", () => {
     const { review, root } = setup();
     writeFileSync(join(root, WIP, "plan.md"), "# Draft\n");
     const view = await review.view();
+
     expect(view.docs.map((doc) => [doc.path, doc.group])).toEqual([
       [`${WIP}plan.md` as never, "plan"],
       [`${WIP}mockup.html` as never, "artifact"],
@@ -634,6 +688,7 @@ describe("Queue", () => {
     await send(s, SAY_NO);
     writeFileSync(join(s.root, WIP, "plan.md"), PLAN);
     await s.events.gate(RECORD, "claude");
+
     expect(await told(s.review)).toEqual([
       { kind: "sent", file: `${WIP}.review/v0.feedback-1.md` },
     ]);
@@ -642,9 +697,12 @@ describe("Queue", () => {
   test("each Send while drafting writes the next batch, and is an entry of its own", async () => {
     const s = setup();
     await send(s, SAY_NO);
+
     expect(await s.review.workspace()).toMatchObject({ kind: "drafting", batches: 1 });
     expect(read(s.root, `${WIP}.review/v0.feedback-1.md`)).toStartWith("# Drafting feedback 1");
+
     await send(s, SAY_NO);
+
     expect(await told(s.review)).toEqual([
       { kind: "sent", file: `${WIP}.review/v0.feedback-1.md` },
       { kind: "sent", file: `${WIP}.review/v0.feedback-2.md` },
@@ -724,6 +782,7 @@ describe("a Send and the extensions", () => {
   test("questions no answer takes refuse the Send, with their ids, until the reviewer agrees to those", async () => {
     const round = rounding(["Q2", "Q3"]);
     const s = setup([round.extension]);
+
     expect(await send(s, SAY_NO)).toEqual({
       ok: false,
       refusal: { reason: "unanswered", ids: ["Q2", "Q3"] },
@@ -739,6 +798,7 @@ describe("a Send and the extensions", () => {
     const s = setup([round.extension]);
     await send(s, SAY_NO);
     const file = `${WIP}.review/v0.feedback-1.md`;
+
     expect(read(s.root, file)).toBe(
       `# Drafting feedback 1\n\n## Round\n\nReviewer: Q1: yes\n\n## Comments\n\n1. \`${WIP}.review/v1.md\`, general\n   No.\n`,
     );
@@ -749,6 +809,7 @@ describe("a Send and the extensions", () => {
   test("a part alone is a batch, and its reaction hears it holds nothing more", async () => {
     const round = rounding();
     const s = setup([round.extension]);
+
     expect((await send(s, {})).ok).toBe(true);
     expect(round.heard).toEqual([{ carried: "Q1: yes", comments: "false" }]);
   });
@@ -757,6 +818,7 @@ describe("a Send and the extensions", () => {
     const round = rounding();
     const s = setup([round.extension]);
     const layout = { layout: { option: "d", label: "D", description: ARTICLE } };
+
     expect((await send(s, { choices: { [`${WIP}layout.html`]: layout } })).ok).toBe(true);
     expect(round.heard).toEqual([{ carried: "Q1: yes", comments: "true" }]);
     expect(read(s.root, `${WIP}.review/v0.feedback-1.md`)).toContain("## Choices\n\n1. ");
@@ -768,6 +830,7 @@ describe("a Send and the extensions", () => {
     const s = setup([round.extension]);
     const typed = { ...EMPTY_TYPED, general: "taken by the part", composer: { x: "kept" } };
     await send(s, { annotations: [GENERAL_NO, ANOTHER], typed }, { annotations: ["a"] });
+
     expect(JSON.parse(read(s.root, DRAFT))).toEqual({
       annotations: [ANOTHER],
       edit: null,
@@ -780,6 +843,7 @@ describe("a Send and the extensions", () => {
     const round = rounding(["Q2"]);
     const s = setup([round.extension]);
     await send(s, { annotations: [GENERAL_NO, ANOTHER] }, SEND_NOW);
+
     expect(read(s.root, `${WIP}.review/v0.feedback-1.md`)).not.toContain("## Round");
     expect(round.heard).toEqual([]);
   });
@@ -811,6 +875,7 @@ describe("a Send and the extensions", () => {
     };
 
     const s = setup([broken]);
+
     expect(await send(s, SAY_NO)).toMatchObject({ ok: true, seq: 1 });
   });
 });
@@ -849,6 +914,7 @@ describe("a review an extension holds", () => {
     hold.reason = "grill 1 is open";
 
     expect((await send(s, SAY_NO)).ok).toBe(true);
+
     hold.reason = null;
     writeFileSync(join(s.root, WIP, "plan.md"), PLAN);
     await s.events.gate(RECORD, "claude");
@@ -874,7 +940,9 @@ describe("a review an extension holds", () => {
     });
     expect(existsSync(join(s.root, WIP, ".review/v2.md"))).toBe(false);
     expect(read(s.root, `${WIP}plan.md`)).toBe(PLAN);
+
     const batch = read(s.root, `${WIP}.review/v1.feedback-1.md`);
+
     expect([
       batch.includes("Nor this."),
       batch.includes("No."),
@@ -908,6 +976,7 @@ describe("a review an extension holds", () => {
     hold.reason = "grill 1 is open";
 
     expect((await review.view()).workflow.held).toBe("grill 1 is open");
+
     hold.reason = null;
 
     expect((await review.view()).workflow.held).toBeNull();
@@ -918,6 +987,7 @@ describe("a review an extension holds", () => {
     const { review } = setup([{ id: "quiet" }, hold.extension]);
 
     expect(heldIn(await review.context.workflow())).toBeNull();
+
     hold.reason = "grill 1 is open";
 
     expect(heldIn(await review.context.workflow())).toBe("grill 1 is open");
@@ -989,7 +1059,9 @@ describe("an extension started from another's route", () => {
     });
 
     expect(await first).toBe("opened");
+
     await second;
+
     expect(order).toEqual(['start {"subject":"a"}', "caller", "next step"]);
   });
 
@@ -1084,6 +1156,7 @@ describe("the channel as the server opens it", () => {
     mkdirSync(join(s.root, WIP, ".review/channel.jsonl"));
 
     await expect(send(s, SAY_NO)).rejects.toThrow();
+
     rmSync(join(s.root, WIP, ".review/channel.jsonl"), { recursive: true });
     writeFileSync(join(s.root, WIP, ".review/channel.jsonl"), "");
     await s.review.openChannel();
@@ -1147,6 +1220,7 @@ describe("the channel as the server opens it", () => {
     const id = await review.openChannel();
 
     expect(await review.openChannel()).toBe(id);
+
     await events.decide(APPROVE);
 
     expect(await review.openChannel()).toBe(id);

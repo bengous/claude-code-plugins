@@ -226,6 +226,7 @@ describe("whatever the order of events", () => {
       while (nextOf(st) !== null || st.drawing !== null) {
         st = st.drawing === null ? stage(st, START) : layOutInFlight(st, runs);
         guard += 1;
+
         expect(guard).toBeLessThan(100);
       }
 

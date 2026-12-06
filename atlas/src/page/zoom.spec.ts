@@ -32,6 +32,7 @@ describe("zoomed", () => {
     expect(zoomed(FIT, [0, 0], 2, FIT)).toEqual(FIT);
 
     const narrowest = zoomed(FIT, [500, 500], 1 / (MAX_ZOOM * 4), FIT);
+
     expect(narrowest.w).toBeCloseTo(FIT.w / MAX_ZOOM);
     expect(aspectOf(narrowest)).toBeCloseTo(aspectOf(FIT));
   });

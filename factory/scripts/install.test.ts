@@ -137,6 +137,7 @@ describe("main", () => {
     const setup = join(root, ".github/factory/setup.sh");
 
     expect(run("environment", "--target", root)).toBe(0);
+
     writeAtomicSync(setup, "readonly PACKAGES=(jq)\n");
 
     expect(run("repo", ...REPO_FLAGS, "--target", root, "--force")).toBe(0);

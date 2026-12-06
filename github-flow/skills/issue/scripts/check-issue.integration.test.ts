@@ -378,10 +378,12 @@ describe("settings", () => {
 
     mkdirSync(join(root, ".github"));
     writeFileSync(join(root, ".github", "github-flow.json"), "{}");
+
     expect(settingsFile(deep)).toBeNull();
 
     mkdirSync(join(root, "repo", ".github"));
     writeFileSync(join(root, "repo", ".github", "github-flow.json"), "{}");
+
     expect(settingsFile(deep)).toBe(join(root, "repo", ".github", "github-flow.json"));
   });
 });
@@ -459,6 +461,7 @@ describe("CLI", () => {
     expect(Bun.spawnSync(["bun", cli], { cwd: dir }).exitCode).toBe(2);
 
     const run = Bun.spawnSync(["bun", cli, join(dir, "missing.md")], { cwd: dir });
+
     expect(run.exitCode).toBe(2);
     expect(run.stderr.toString()).toStartWith(
       `check-issue: cannot read ${join(dir, "missing.md")}`,

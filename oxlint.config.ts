@@ -40,6 +40,11 @@ export default defineConfig({
     // disagree on "12abc" (12 vs NaN) and "0x10" (0 vs 16).
     "unicorn/prefer-number-coercion": "off",
 
+    // The guards it flags (Number.isNaN on a parsed date, Array.isArray on parsed JSON,
+    // instanceof on a DOM node) reject bad input data, not a call with a wrongly typed
+    // argument, so a TypeError would misname them.
+    "unicorn/prefer-type-error": "off",
+
     // Deferred work carries a TODO(#issue) marker in the source, as in
     // scripts/gates/lint-shell.ts. The rule would reject every one of them.
     "no-warning-comments": "off",
@@ -85,6 +90,12 @@ export default defineConfig({
     "local/no-frozen-facts": "off",
   },
   overrides: [
+    {
+      // bun:test and Playwright share Jest's `describe`, `test` and `expect`, which the plugin reads.
+      files: ["**/*.test.ts", "**/*.spec.ts", "**/*.e2e.ts"],
+      plugins: ["jest"],
+      rules: { "jest/padding-around-all": "error" },
+    },
     {
       // A file of vellum holds one notion; past this size it holds two, and an agent reads the
       // whole of it to change one.

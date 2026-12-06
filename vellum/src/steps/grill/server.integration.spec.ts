@@ -212,7 +212,9 @@ describe("opening a grill", () => {
     await open("auth");
 
     expect((await open("again")).status).toBe(409);
+
     await post("close", { reason: "page" });
+
     expect((await open("again")).status).toBe(204);
     expect(existsSync(join(dir, WIP, "grill-2.md"))).toBe(true);
   });
@@ -366,7 +368,9 @@ describe("a round", () => {
     await post("answer", { text: "Welcome back.", reason: "answer", own: false, asked: false });
 
     expect((await send({ answers: { Q1: "yes" } })).status).toBe(200);
+
     const blocks = await get(`blocks?file=${WIP}grill-1.md`);
+
     expect(await blocks.json()).toContainEqual(
       expect.objectContaining({ id: "Q1", answer: { kind: "typed", text: "yes" } }),
     );
@@ -667,6 +671,7 @@ describe("an open grill holds the review", () => {
     await open("auth");
 
     expect((await send({ comments: [NOTE] })).status, "drafting").toBe(200);
+
     await post("close", { reason: "page" });
     await gate();
     await open("again");

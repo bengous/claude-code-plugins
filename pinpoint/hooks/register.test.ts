@@ -491,6 +491,7 @@ describe("the server's life", () => {
     await $.session.start(SESSION);
 
     expect(seen.children[0]?.argv.slice(-4)).toEqual(KEPT);
+
     seen.children[0]?.write({ type: "batch", seq: 3, text: "three" });
     await seen.clock.settle();
 
