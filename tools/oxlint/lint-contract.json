@@ -182,10 +182,7 @@
     "typescript/consistent-return": "off",
     "typescript/no-base-to-string": "off",
     "typescript/no-confusing-void-expression": "off",
-    "typescript/no-deprecated": "off",
-    "typescript/no-floating-promises": "off",
     "typescript/no-meaningless-void-operator": "off",
-    "typescript/no-misused-spread": "off",
     "typescript/no-redundant-type-constituents": "off",
     "typescript/no-unnecessary-template-expression": "off",
     "typescript/no-unnecessary-type-arguments": "off",
@@ -200,7 +197,6 @@
     "typescript/prefer-nullish-coalescing": "off",
     "typescript/prefer-readonly-parameter-types": "off",
     "typescript/require-array-sort-compare": "off",
-    "typescript/require-await": "off",
     "typescript/restrict-template-expressions": "off",
     "typescript/return-await": "off",
     "typescript/strict-boolean-expressions": "off",
@@ -211,7 +207,6 @@
         "considerDefaultExhaustiveForUnions": true
       }
     ],
-    "typescript/unbound-method": "off",
     "unicorn/no-useless-undefined": [
       "error",
       {
