@@ -287,7 +287,7 @@ export async function startVellum(
       const answer = first.json as SendAnswer;
 
       return first.status === 409 && "reason" in answer && answer.reason === "unanswered"
-        ? api("send", { ...all, takeDefaults: answer.ids })
+        ? await api("send", { ...all, takeDefaults: answer.ids })
         : first;
     },
     batches: async () => {
@@ -299,7 +299,9 @@ export async function startVellum(
       );
     },
     batch: (name) => readFileSync(join(review(), name), "utf8"),
-    writePlan: (text) => writeFileSync(join(workdir, "plan.md"), text),
+    writePlan: (text) => {
+      writeFileSync(join(workdir, "plan.md"), text);
+    },
     writeFile: (name, text) => {
       mkdirSync(dirname(join(workdir, name)), { recursive: true });
       writeFileSync(join(workdir, name), text);
@@ -312,7 +314,7 @@ export async function startVellum(
 
         if (pending === null) throw new Error("no proposal is pending");
 
-        return api("x/proposal/answer", { id: pending.id, answer });
+        return await api("x/proposal/answer", { id: pending.id, answer });
       },
       state: () => api("x/proposal/state"),
       wait: (id) => api("x/proposal/wait", { id }),
@@ -329,7 +331,7 @@ export async function startVellum(
         api("x/grill/answer", { text, reason: "answer", own: true, asked: false, ...turn }),
       close: (reason = "page") => api("x/grill/close", { reason }),
       state: () => api("x/grill/state"),
-      wait: async (first) => api("x/grill/wait", { file: await openGrill(), first }),
+      wait: async (first) => await api("x/grill/wait", { file: await openGrill(), first }),
     },
     review: {
       state: () => api("x/agent-review/state"),
@@ -340,11 +342,13 @@ export async function startVellum(
         return seq;
       },
       ended: async (outcome) =>
-        api("x/agent-review/ended", { seq: (await run("running")).seq, outcome }),
+        await api("x/agent-review/ended", { seq: (await run("running")).seq, outcome }),
     },
     restart: async () => {
       await new Promise<void>((exited) => {
-        serving.once("exit", () => exited());
+        serving.once("exit", () => {
+          exited();
+        });
         serving.kill("SIGKILL");
       });
 
@@ -395,7 +399,9 @@ export async function startVellum(
           return;
         }
 
-        serving.once("exit", () => exited());
+        serving.once("exit", () => {
+          exited();
+        });
         serving.kill("SIGTERM");
       });
       process.off("exit", onExit);

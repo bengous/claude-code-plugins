@@ -120,7 +120,10 @@ export async function start(host: Host, folder: string, port: number): Promise<S
   };
 
   const { promise: timeout, resolve: late } = Promise.withResolvers<"late">();
-  const timer = host.after(START_TIMEOUT_MS, () => late("late"));
+
+  const timer = host.after(START_TIMEOUT_MS, () => {
+    late("late");
+  });
 
   try {
     const first = await Promise.race([lines.next(), timeout]);

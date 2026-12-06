@@ -98,7 +98,7 @@ describe("coalesced", () => {
             });
           });
 
-          return settled;
+          return await settled;
         }
       });
 

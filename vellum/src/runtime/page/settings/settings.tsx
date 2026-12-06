@@ -38,7 +38,9 @@ export function Settings(props: { readonly onClose: () => void }): JSX.Element {
       type="button"
       key={section.id}
       aria-current={section.id === openId ? "page" : undefined}
-      onClick={() => setOpenId(section.id)}
+      onClick={() => {
+        setOpenId(section.id);
+      }}
     >
       {section.label}
     </button>

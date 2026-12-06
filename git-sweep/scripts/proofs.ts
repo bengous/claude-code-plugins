@@ -270,7 +270,7 @@ async function ensureHead(pull: MergedPull): Promise<boolean> {
   if (await hasCommit(pull.headRefOid)) return true;
   await git("fetch", "--no-write-fetch-head", "origin", `refs/pull/${pull.number}/head`);
 
-  return hasCommit(pull.headRefOid);
+  return await hasCommit(pull.headRefOid);
 }
 
 // git cherry and range-diff both skip merge commits, so a range they judge must

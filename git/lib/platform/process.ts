@@ -122,7 +122,9 @@ async function graced(stdout: Reading, stderr: Reading): Promise<readonly [Buffe
   let read = false;
 
   const grace = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), OUTPUT_GRACE_MS);
+    timer = setTimeout(() => {
+      resolve(null);
+    }, OUTPUT_GRACE_MS);
   });
 
   try {

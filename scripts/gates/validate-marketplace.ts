@@ -40,7 +40,9 @@ const RESET = isTTY ? "\u001B[0m" : "";
 
 let errors = 0;
 
-const pass = (msg: string) => console.log(`  ${GREEN}✓${RESET} ${msg}`);
+const pass = (msg: string) => {
+  console.log(`  ${GREEN}✓${RESET} ${msg}`);
+};
 
 const fail = (msg: string) => {
   console.log(`  ${RED}✗${RESET} ${msg}`);

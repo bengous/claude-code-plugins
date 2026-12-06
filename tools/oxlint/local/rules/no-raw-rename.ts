@@ -21,8 +21,8 @@ export const noRawRenameRule = defineRule({
   create(context) {
     if (isPlatformExempt(context.cwd, context.filename)) return {};
 
-    return fsMemberVisitors(context.sourceCode, RENAMES, (node, name, source) =>
-      context.report({ node, messageId: "rawRename", data: { name, source } }),
-    );
+    return fsMemberVisitors(context.sourceCode, RENAMES, (node, name, source) => {
+      context.report({ node, messageId: "rawRename", data: { name, source } });
+    });
   },
 });

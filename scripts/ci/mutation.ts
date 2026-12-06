@@ -394,7 +394,7 @@ export async function mutate(repoRoot: string, module: string): Promise<MutantRe
   // Stryker copies the working directory into its sandbox, and mutates the copy.
   process.chdir(repoRoot);
 
-  return new Runner({ ...config, ...runOptions(module, repoRoot) }).runMutationTest();
+  return await new Runner({ ...config, ...runOptions(module, repoRoot) }).runMutationTest();
 }
 
 async function existsAt(repoRoot: string, sha: string, path: string): Promise<boolean> {

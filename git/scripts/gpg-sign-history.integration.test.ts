@@ -147,7 +147,7 @@ async function commit(repo: Repo, subject: string, signed: boolean): Promise<str
     },
   );
 
-  return git(repo, "rev-parse", "HEAD");
+  return await git(repo, "rev-parse", "HEAD");
 }
 
 async function run(

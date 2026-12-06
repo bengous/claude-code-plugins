@@ -212,7 +212,9 @@ export async function startServer(options: ServeOptions): Promise<Started> {
     frameScript,
     vellumBuild,
     extensionRoutes: extensionRoutes(queue.context),
-    openBrowser: () => openInBrowser(url),
+    openBrowser: () => {
+      openInBrowser(url);
+    },
     heartbeat: () => {
       lastHeartbeat = now();
     },
@@ -262,8 +264,12 @@ export async function startServer(options: ServeOptions): Promise<Started> {
   // lands as the server comes up is announced, and the first stage is read after them.
   if (announce !== undefined) {
     announce({ type: "ready", port: Number(server.url.port), token, pid: process.pid, channel });
-    queue.subscribe((stage) => announce({ type: "stage", ...stage }));
-    queue.onChannel((line) => announce({ type: "channel", line }));
+    queue.subscribe((stage) => {
+      announce({ type: "stage", ...stage });
+    });
+    queue.onChannel((line) => {
+      announce({ type: "channel", line });
+    });
     await queue.inOrder(() => queue.notify());
   }
 

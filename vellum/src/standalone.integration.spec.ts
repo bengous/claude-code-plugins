@@ -46,7 +46,7 @@ async function pageServedFrom(plugin: string): Promise<Response> {
 
   const { value } = await preview.stdout.getReader().read();
 
-  return fetch(new TextDecoder().decode(value).trim());
+  return await fetch(new TextDecoder().decode(value).trim());
 }
 
 describe("the plugin alone", () => {

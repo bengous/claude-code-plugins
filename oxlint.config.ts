@@ -53,13 +53,28 @@ export default defineConfig({
     // anti-slop's require-safety-comment-for-type-assertion asks: the rule refuses every one.
     "typescript/no-unsafe-type-assertion": "off",
 
-    // Off until the code they report is rewritten to their stricter style.
+    // tsgo's noImplicitReturns holds a function to one return on every path; this rule also
+    // refuses a switch exhaustive over a union with no return after it, and an effect whose
+    // cleanup is the only value it returns.
     "typescript/consistent-return": "off",
-    "typescript/no-confusing-void-expression": "off",
+
+    // A branded string (`WipDir`, `ProjectPath`) is a string intersected with a brand, which the
+    // rule reads as an object in a template.
     "typescript/restrict-template-expressions": "off",
-    "typescript/return-await": "off",
-    "typescript/strict-boolean-expressions": "off",
+
+    // An optional text or flag reads as absent when empty or false, on purpose; a nullable number,
+    // an object, `any` and a union of these still have to be compared.
+    "typescript/strict-boolean-expressions": [
+      "off",
+      { allowNullableBoolean: true, allowNullableString: true },
+    ],
+
+    // Off until the code they report is fixed, in the commits that follow on this branch.
     "typescript/strict-void-return": "off",
+
+    // An async function awaits the promise it returns, so a rejection names it in the stack and
+    // a `try` around the return catches it.
+    "typescript/return-await": ["error", "always"],
 
     // Size metrics demand a structural rewrite of the script layer, which is
     // out of scope here. Re-enable them behind a dedicated refactor.
@@ -138,9 +153,11 @@ export default defineConfig({
     },
     {
       // bun:test types its asymmetric matchers (`expect.any`, `expect.stringContaining`) as `any`,
-      // and an expectation holds them or is one by design.
+      // and an expectation holds them or is one by design. It types `expect(…).rejects.toThrow()`
+      // as `void`, which every awaited rejection assertion then reads as.
       files: ["**/*.test.ts", "**/*.spec.ts", "**/*.e2e.ts"],
       rules: {
+        "typescript/no-confusing-void-expression": "off",
         "typescript/no-unsafe-argument": "off",
         "typescript/no-unsafe-assignment": "off",
       },
@@ -155,6 +172,8 @@ export default defineConfig({
         "typescript/no-unsafe-call": "off",
         "typescript/no-unsafe-member-access": "off",
         "typescript/no-unsafe-return": "off",
+        "typescript/strict-boolean-expressions": "off",
+        "typescript/strict-void-return": "off",
       },
     },
     {

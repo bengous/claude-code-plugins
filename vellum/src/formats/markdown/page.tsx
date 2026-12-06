@@ -372,7 +372,9 @@ function MarkdownDoc(props: RendererProps): JSX.Element {
 
     observer.observe(root);
 
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+    };
   }, [content === null]);
 
   // Cleared, not only hidden: a switch turned back on would reopen the old composer.
@@ -558,13 +560,25 @@ function MarkdownDoc(props: RendererProps): JSX.Element {
         className={adding ? "plan adding" : "plan"}
         ref={container}
         tabIndex={-1}
-        onMouseUp={(event) => onMouseUp(event.nativeEvent)}
-        onClick={(event) => onClick(event.nativeEvent)}
-        onClickCapture={(event) => onClickCapture(event.nativeEvent)}
-        onKeyDown={(event) => onKeyDown(event.nativeEvent)}
+        onMouseUp={(event) => {
+          onMouseUp(event.nativeEvent);
+        }}
+        onClick={(event) => {
+          onClick(event.nativeEvent);
+        }}
+        onClickCapture={(event) => {
+          onClickCapture(event.nativeEvent);
+        }}
+        onKeyDown={(event) => {
+          onKeyDown(event.nativeEvent);
+        }}
         onPointerDown={onPointerDown}
-        onPointerMove={(event) => onPointerMove(event.nativeEvent)}
-        onPointerLeave={() => setWash(null)}
+        onPointerMove={(event) => {
+          onPointerMove(event.nativeEvent);
+        }}
+        onPointerLeave={() => {
+          setWash(null);
+        }}
       >
         {content}
       </article>

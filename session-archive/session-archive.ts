@@ -54,7 +54,9 @@ const MARKER_PATH = join(homedir(), ".claude", ".session-archive-last-run");
 let log = console.log;
 
 function useStderrLog() {
-  log = (...args: unknown[]) => console.error(...args);
+  log = (...args: unknown[]) => {
+    console.error(...args);
+  };
 }
 
 // Why a session was kept or a pass failed -- stderr in CLI mode, a log file in background mode,
