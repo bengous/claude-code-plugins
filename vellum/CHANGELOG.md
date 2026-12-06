@@ -2,6 +2,14 @@
 
 What each version of vellum changed for the person using it, newest first.
 
+## 0.18.5 - 2026-12-06
+
+### Changed
+
+- The mermaid runtime dependency is updated to v12.4.1.
+
+Internal changes besides: the Claude Code types are regenerated from Claude Code 2.1.337, and the hook runtime and its test fixtures are changed to match them. The development dependencies are updated: @playwright/test to v1.65.2 and @types/react to v19.3.3.
+
 ## 0.18.4 - 2026-11-23
 
 ### Changed
