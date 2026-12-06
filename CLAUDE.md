@@ -32,11 +32,14 @@ A pull request that changes how this repository's factory is assembled, its work
 
 ## Review comments
 
-Each finding of the review starts with `**Important**` or `**Nit**`.
+Each finding of the review starts with `**Important**` or `**Nit**`. Every thread gets an answer in it, then is resolved, but for an Important finding you dispute (below): GitHub merges only once every thread is resolved.
 
 - An Important finding: fix it. One that names a class of occurrences is fixed in every one of them, by one change.
-- A Nit: reply in its thread with your reason in one line, resolve the thread and push nothing for it.
+- A Nit that names a real defect of the change: fix it as an Important one, and reply with the commit that fixes it.
+- Any other Nit: reply in its thread with your reason in one line, resolve the thread and push nothing for it.
 - A style preference: decline it in one line in its thread and resolve the thread.
+
+The Stop hook `.claude/hooks/review-threads.ts` wakes your session while a thread of your branch's pull request waits on your answer; on the owner's machine it first waits, in the background, for the round's recap on the head.
 
 Each round ends with one review of the factory whose body reads `Tour n/3`, its findings in threads under it. A round with an Important finding turns the pull request back into a draft: fix it, resolve its thread, then mark the pull request ready again. A round with none leaves the pull request ready: its recap says it is ready to merge, or, when it posted Nits, asks you to reply in and resolve each thread, since GitHub merges only once every thread is resolved.
 
