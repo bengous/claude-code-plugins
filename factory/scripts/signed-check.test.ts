@@ -16,9 +16,10 @@ const REPO = "o/r";
 
 const HEAD = "a".repeat(40);
 
-const PEM = generateKeyPairSync("rsa", { modulusLength: 2048 })
-  .privateKey.export({ type: "pkcs1", format: "pem" })
-  .toString();
+const PEM = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
+  type: "pkcs1",
+  format: "pem",
+});
 
 const ENV: Env = {
   api: "https://api.test",
@@ -52,7 +53,7 @@ function github(routes: Routes): FakeGithub {
       method,
       url,
       auth: new Headers(init.headers).get("authorization") ?? "",
-      body: init.body === undefined ? undefined : JSON.parse(String(init.body)),
+      body: init.body === undefined ? undefined : JSON.parse(init.body),
     });
 
     const answer = routes[`${method} ${url}`];

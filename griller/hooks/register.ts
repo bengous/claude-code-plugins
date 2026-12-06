@@ -630,7 +630,7 @@ function drawRound($: EngineInterface, e: Typed, r: Round) {
 
   const changed = (event: Event) => {
     $.ui.invalidate("ui.render");
-    keep($, event);
+    void keep($, event);
   };
 
   /** The answer that completes the round brings Send into view: a long round puts it below the fold. */

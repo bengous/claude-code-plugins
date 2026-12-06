@@ -226,7 +226,7 @@ function drawBox($: EngineInterface, e: Typed, p: Pending) {
     flexDirection: "column",
     paddingX: 1,
     children: [
-      Text({ bold: true, children: `Claude is asking for ${p.name}` }),
+      Text({ weight: "semibold", children: `Claude is asking for ${p.name}` }),
       ...(p.reason === "" ? [] : [Text({ dimColor: true, children: p.reason })]),
       Input({
         key: FIELD,

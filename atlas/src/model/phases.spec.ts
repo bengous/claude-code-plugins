@@ -50,7 +50,8 @@ const tree = treeOf(MAP);
 
 const dimmed = (phase: string | null): Dimmed => dimmedBy(tree, PHASES, phase);
 
-const sorted = <T>(set: ReadonlySet<T>): T[] => [...set].toSorted();
+const sorted = <T>(set: ReadonlySet<T>): T[] =>
+  [...set].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
 describe("dimmedBy", () => {
   test("a phase dims the nodes and links of the phases after it, not those of its own or before", () => {

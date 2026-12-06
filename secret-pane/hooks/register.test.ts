@@ -140,8 +140,8 @@ function stubWorld(
   const unreadable = Object.keys(stats);
 
   if (verdict !== undefined) {
-    // SAFETY: the tests check Bash alone, whose input is `{ command }`; `String(undefined ?? "")` covers any other.
-    on("tool.check", (_$, e) => verdict(String((e.input as { command?: unknown }).command ?? "")));
+    // SAFETY: the tests check Bash alone, whose input is `{ command }`; `?? ""` covers any other.
+    on("tool.check", (_$, e) => verdict((e.input as { command?: string }).command ?? ""));
   }
 
   if (answer !== undefined) {

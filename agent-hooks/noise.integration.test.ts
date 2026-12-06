@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 
 import { CONFIG_RELATIVE_PATH } from "./config.ts";
 import type { NoiseReport } from "./noise.ts";
@@ -68,8 +69,8 @@ function blocked(event: string, command: string, reason: string, cwd = "/r"): st
 }
 
 /** The lines of a transcript as a file stream yields them. */
-async function* linesOf(lines: readonly string[]): AsyncGenerator<string> {
-  yield* lines;
+function linesOf(lines: readonly string[]): AsyncIterable<string> {
+  return Readable.from(lines);
 }
 
 function prompt(cwd = "/r"): string {
@@ -407,7 +408,7 @@ describe("measureNoise", () => {
     // SAFETY: the stand-in forwards its arguments to statSync unchanged, so it returns what each overload does.
     const stats = spyOn(fs, "statSync").mockImplementation(((
       file: fs.PathLike,
-      options?: fs.StatSyncOptions,
+      options?: fs.StatOptions,
     ) => {
       rmSync(removed, { force: true });
 

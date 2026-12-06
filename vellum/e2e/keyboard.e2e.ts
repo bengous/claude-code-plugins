@@ -115,7 +115,7 @@ async function commentWords(
 
 async function choose(page: Page, name: string): Promise<FrameLocator> {
   await page.locator("#rail button", { hasText: name }).first().click();
-  const frame = page.frameLocator(".pane iframe").last();
+  const frame = page.locator(".pane iframe").last().contentFrame();
   await expect(page.locator(".pane iframe").last()).toBeVisible();
 
   return frame;

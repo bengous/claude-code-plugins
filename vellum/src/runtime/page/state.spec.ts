@@ -14,6 +14,7 @@ import { lineDiff } from "../../review/diff.ts";
 import { choicesIn, EMPTY_TYPED, refOf } from "../../review/review.ts";
 import type { SendShare } from "../extension.ts";
 import type { DocGroup, GroupedDoc, ReviewView, VellumBuild, WorkflowView } from "../protocol.ts";
+import type { Notice } from "./notices.ts";
 import type { PageModule } from "./state.ts";
 import {
   createPage,
@@ -46,6 +47,11 @@ function freshFlow(): Flow {
 /** The column as the flow derives it now, off both stores. */
 function noticed(flow: Flow) {
   return flow.selectNotices(flow.store.getState(), flow.flowStore.getState());
+}
+
+/** A notice's text as the page draws it: a literal's code in place. */
+function plain(notice: Notice): string {
+  return notice.text.map((part) => (part instanceof Object ? part.code : part)).join("");
 }
 
 const WIP = "plans/2026-09-15/wip-4c2a9d93/";
@@ -153,9 +159,12 @@ type Listening = {
   readonly addEventListener: (event: string, listener: () => void) => void;
 };
 
+/** The page sends JSON text alone, so a fake reads a body as a string. */
+type TextInit = Omit<RequestInit, "body"> & { readonly body?: string };
+
 /** What the page reads of a browser, each as small as the page's use of it. */
 type Ports = {
-  readonly fetch: (url: string, init?: RequestInit) => Promise<Response>;
+  readonly fetch: (url: string, init?: TextInit) => Promise<Response>;
   readonly EventSource: new (url: string) => Listening;
   readonly location: { readonly pathname: string; readonly reload: () => void };
   /** The window as each of its two readers sees it: `readWindow` its media queries, `start` the page hiding. */
@@ -281,7 +290,7 @@ function serve(answer: Served): Server {
   port("document", shown);
   port("window", { addEventListener: (event, listener) => onWindow.push({ event, listener }) });
 
-  port("fetch", async (url: string, init: RequestInit = {}): Promise<Response> => {
+  port("fetch", async (url: string, init: TextInit = {}): Promise<Response> => {
     const method = init.method ?? "GET";
     server.calls.push(`${method} ${url}`);
     server.tokens.add(new Headers(init.headers).get("x-vellum-token") ?? undefined);
@@ -297,7 +306,7 @@ function serve(answer: Served): Server {
         return new Response("", { status: 400 });
       }
 
-      server.decisions.push(JSON.parse(String(init.body)) as Decision);
+      server.decisions.push(JSON.parse(init.body ?? "") as Decision);
 
       const { refusal } = server.answer;
 
@@ -321,7 +330,7 @@ function serve(answer: Served): Server {
     }
 
     if (url === "/api/send") {
-      server.sends.push(JSON.parse(String(init.body)) as SendRequest);
+      server.sends.push(JSON.parse(init.body ?? "") as SendRequest);
       await server.answer.sending?.();
       const sent = server.answer.send ?? { status: 200, answer: BATCH };
 
@@ -338,7 +347,7 @@ function serve(answer: Served): Server {
         : answerOf(draft);
     }
 
-    server.puts.push(JSON.parse(String(init.body)) as Draft);
+    server.puts.push(JSON.parse(init.body ?? "") as Draft);
     server.keepalive.push(init.keepalive === true);
     await server.answer.put?.();
 
@@ -888,7 +897,7 @@ describe("the editor", () => {
 
     expect(store.getState().editing).not.toBeNull();
     expect(store.getState().edited).toBeNull();
-    expect(noticed(flow).map((notice) => notice.text.join(""))).toEqual([
+    expect(noticed(flow).map((notice) => plain(notice))).toEqual([
       "v2 arrived while you were editing v1. Copy what you need, then Cancel.",
     ]);
   });
@@ -1053,7 +1062,7 @@ describe("start", () => {
         edit: edit(1, "mine\n"),
         choices: {},
         typed: EMPTY_TYPED,
-      } as never,
+      },
       review: versioned({ version: 3 }),
     });
     await page.start();
@@ -1090,7 +1099,7 @@ describe("start", () => {
   test("a restored edit of the version loaded stays pending", async () => {
     const page = freshStore();
     serve({
-      draft: { annotations: [], edit: edit(1, "mine\n"), choices: {}, typed: EMPTY_TYPED } as never,
+      draft: { annotations: [], edit: edit(1, "mine\n"), choices: {}, typed: EMPTY_TYPED },
       review: versioned({ version: 1 }),
     });
     await page.start();
@@ -1109,7 +1118,7 @@ describe("start", () => {
       typed: EMPTY_TYPED,
     };
 
-    serve({ draft: draft as never, review: versioned({ version: 2, text: "mine\n" }) });
+    serve({ draft: draft, review: versioned({ version: 2, text: "mine\n" }) });
     await page.start();
 
     expect(page.store.getState().edited).toBeNull();
@@ -1412,7 +1421,7 @@ describe("start", () => {
 
     expect(flow.store.getState().edited).toBeNull();
     expect(flow.store.getState().editing).not.toBeNull();
-    expect(noticed(flow).map((notice) => [notice.key, notice.text.join("")])).toEqual([
+    expect(noticed(flow).map((notice) => [notice.key, plain(notice)])).toEqual([
       [
         "failure:edit",
         "Your unsent edit of v1 was dropped: another version of the plan arrived. Your comments are kept.",
@@ -1651,7 +1660,7 @@ describe("decide", () => {
 });
 
 function texts(flow: Flow): readonly string[] {
-  return noticed(flow).map((notice) => notice.text.join(""));
+  return noticed(flow).map((notice) => plain(notice));
 }
 
 describe("the approval", () => {
