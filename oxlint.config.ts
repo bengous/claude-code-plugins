@@ -49,13 +49,6 @@ export default defineConfig({
       { considerDefaultExhaustiveForUnions: true },
     ],
 
-    // Off until the code they report is fixed, in the commits that follow on this branch.
-    "typescript/no-base-to-string": "off",
-    "typescript/no-unnecessary-template-expression": "off",
-    "typescript/no-unnecessary-type-conversion": "off",
-    "typescript/prefer-nullish-coalescing": "off",
-    "typescript/require-array-sort-compare": "off",
-
     // Off until the code they report reads its `any` and narrows its assertions.
     "typescript/no-unsafe-argument": "off",
     "typescript/no-unsafe-assignment": "off",
