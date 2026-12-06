@@ -329,6 +329,7 @@ describe("importsOf", () => {
     const value = imports.kind === "read" ? imports.value : [];
 
     expect(value).toEqual(
+      // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types expect.arrayContaining as `any`, a library type this repository cannot change.
       expect.arrayContaining([
         "agent-hooks/core/util/guard.ts",
         "agent-hooks/core/util/json.ts",
@@ -357,6 +358,7 @@ describe("importsOf", () => {
     const value = imports.kind === "read" ? imports.value : [];
 
     expect(value).toEqual(
+      // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types expect.arrayContaining as `any`, a library type this repository cannot change.
       expect.arrayContaining(["tools/foo.ts", "tools/foo/index.ts", "tools/foo.js"]),
     );
   });

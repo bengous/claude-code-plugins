@@ -157,7 +157,7 @@ export function mergedRuleset(current: Ruleset, signer: string | null = null): R
   const complete = (rule: Rule): Rule => {
     if (rule.type === "required_status_checks") {
       const checks = rule.parameters?.["required_status_checks"];
-      const listed = Array.isArray(checks) ? checks : [];
+      const listed: unknown[] = Array.isArray(checks) ? checks : [];
       const have = contextsOf(rule);
       const missing = REQUIRED_CHECKS.filter((check) => !have.includes(check));
 
@@ -188,8 +188,9 @@ export function mergedRuleset(current: Ruleset, signer: string | null = null): R
     }
 
     if (rule.type === "pull_request") {
-      const methods = rule.parameters?.["allowed_merge_methods"];
-      const squash = !Array.isArray(methods) || methods.includes("squash");
+      const allowed = rule.parameters?.["allowed_merge_methods"];
+      const methods: unknown[] | null = Array.isArray(allowed) ? allowed : null;
+      const squash = methods === null || methods.includes("squash");
 
       if (rule.parameters?.["required_review_thread_resolution"] === true && squash) return rule;
 
@@ -198,7 +199,7 @@ export function mergedRuleset(current: Ruleset, signer: string | null = null): R
       return {
         ...rule,
         parameters:
-          Array.isArray(methods) && !squash
+          methods !== null && !squash
             ? { ...parameters, allowed_merge_methods: [...methods, "squash"] }
             : parameters,
       };

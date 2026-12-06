@@ -384,7 +384,11 @@ function readSettings(file: string): SettingsRead {
 
   const declaresKitHook = Object.values(recordField(document, "hooks") ?? {}).some((groups) =>
     (Array.isArray(groups) ? groups : [])
-      .flatMap((group) => (isRecord(group) && Array.isArray(group["hooks"]) ? group["hooks"] : []))
+      .flatMap((group): unknown[] => {
+        const hooks = isRecord(group) ? group["hooks"] : undefined;
+
+        return Array.isArray(hooks) ? hooks : [];
+      })
       .some((hook) => KIT_COMMAND.test((isRecord(hook) ? stringField(hook, "command") : "") ?? "")),
   );
 

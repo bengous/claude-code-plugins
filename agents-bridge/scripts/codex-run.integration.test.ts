@@ -183,11 +183,16 @@ async function cli(h: Harness, args: string[], env: Record<string, string> = {})
   };
 }
 
-function codexCalls(h: Harness): { args: string[]; stdin: string; cwd: string; pin?: string }[] {
+type CodexCall = { args: string[]; stdin: string; cwd: string; pin?: string };
+
+function codexCalls(h: Harness): CodexCall[] {
   return readFileSync(h.log, "utf8")
     .split("\n")
     .filter((line) => line !== "")
-    .map((line) => JSON.parse(line));
+    .map(
+      // SAFETY: each line is the JSON.stringify the fake codex above appends to its log, with exactly these fields.
+      (line) => JSON.parse(line) as CodexCall,
+    );
 }
 
 // A turn whose supervisor is dead, written by hand to stop at a chosen point of its start.
@@ -386,9 +391,16 @@ describe("parseFinalMessage enforces the strict bridge result and the caller sch
 
 describe("bridgeSchema", () => {
   test("embeds the caller schema as the answer property", () => {
+    // SAFETY: bridgeSchema returns the JSON text of the schema it builds around the caller's schema, with this shape.
     const schema = JSON.parse(
       bridgeSchema('{"type":"object","properties":{"v":{"type":"string"}}}'),
-    );
+    ) as {
+      required: string[];
+      properties: {
+        answer: { properties: { v: { type: string } } };
+        blocked: { items: { properties: { cause: { enum: string[] } } } };
+      };
+    };
 
     expect(schema.required).toEqual(["answer", "blocked"]);
     expect(schema.properties.answer.properties.v.type).toBe("string");
@@ -447,7 +459,13 @@ describe("codex-run CLI", () => {
     expect(call?.args).toContain("--approve-for-me");
     expect(call?.stdin.startsWith(WRITE_PREAMBLE)).toBe(true);
     expect(call?.stdin).toContain("Do the thing.");
-    expect(JSON.parse(readFileSync(join(h.runDir, "run.json"), "utf8")).thread_id).toBe("thread-1");
+
+    // SAFETY: run.json is written by codex-run.ts, which records the thread id the fake codex announced.
+    const run = JSON.parse(readFileSync(join(h.runDir, "run.json"), "utf8")) as {
+      thread_id: string;
+    };
+
+    expect(run.thread_id).toBe("thread-1");
   });
 
   test("resume replays the first turn's settings on the same thread", async () => {

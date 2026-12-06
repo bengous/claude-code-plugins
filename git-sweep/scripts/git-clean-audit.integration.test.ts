@@ -1537,15 +1537,20 @@ describe("git-clean-audit", () => {
     const kept = [{ name: "main", reason: "base", detail: null }];
     await proc.stdin.write(JSON.stringify({ manifest, kept }));
     await proc.stdin.end();
-    const out = JSON.parse((await new Response(proc.stdout).text()).trim());
+    // SAFETY: --save-manifest prints one JSON line with an `ok` flag.
+    const out = JSON.parse((await new Response(proc.stdout).text()).trim()) as { ok: boolean };
     const exitCode = await proc.exited;
 
     expect(exitCode).toBe(0);
     expect(out.ok).toBe(true);
 
-    const saved = JSON.parse(await Bun.file(join(gitDir, "git-sweep-manifest.json")).text());
+    // SAFETY: the file is the {manifest, kept} JSON that --save-manifest wrote from the input above.
+    const saved = JSON.parse(await Bun.file(join(gitDir, "git-sweep-manifest.json")).text()) as {
+      manifest: { branches: { name: string }[] };
+      kept: unknown;
+    };
 
-    expect(saved.manifest.branches[0].name).toBe("feature/x");
+    expect(saved.manifest.branches[0]?.name).toBe("feature/x");
     expect(saved.kept).toEqual(kept);
   });
 
@@ -1573,7 +1578,8 @@ describe("git-clean-audit", () => {
       }),
     );
     await proc.stdin.end();
-    const out = JSON.parse((await new Response(proc.stdout).text()).trim());
+    // SAFETY: --save-manifest prints one JSON line with an `ok` flag.
+    const out = JSON.parse((await new Response(proc.stdout).text()).trim()) as { ok: boolean };
 
     expect(await proc.exited).toBe(1);
     expect(out.ok).toBe(false);
@@ -1591,7 +1597,8 @@ describe("git-clean-audit", () => {
 
     await proc.stdin.write(JSON.stringify({ manifest: { branches: "nope" }, kept: [] }));
     await proc.stdin.end();
-    const out = JSON.parse((await new Response(proc.stdout).text()).trim());
+    // SAFETY: --save-manifest prints one JSON line with an `ok` flag.
+    const out = JSON.parse((await new Response(proc.stdout).text()).trim()) as { ok: boolean };
     const exitCode = await proc.exited;
 
     expect(exitCode).toBe(1);

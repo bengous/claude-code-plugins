@@ -90,8 +90,9 @@ export function mergeSettings(current: string | null, fragment: string): Setting
     }
 
     const there: unknown[] = present;
+    const offered: unknown[] = groups;
     const running = new Set(there.flatMap((group) => commandsOf(group)));
-    const missing = groups.filter((group) => !commandsOf(group).every((cmd) => running.has(cmd)));
+    const missing = offered.filter((group) => !commandsOf(group).every((cmd) => running.has(cmd)));
 
     if (missing.length > 0) {
       hooks[event] = [...there, ...missing];

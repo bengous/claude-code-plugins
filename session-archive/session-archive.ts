@@ -705,7 +705,8 @@ export async function loadArchiveIndex(archiveDir: string): Promise<ArchiveIndex
   const indexPath = join(archiveDir, "sessions-index.json");
 
   try {
-    const parsed = await Bun.file(indexPath).json();
+    // SAFETY: saveArchiveIndex writes this file; a damaged one fails the version and entries checks below.
+    const parsed = (await Bun.file(indexPath).json()) as { version: unknown; entries: unknown };
 
     if (parsed.version !== 1 || !Array.isArray(parsed.entries)) {
       return { version: 1, entries: [] };
@@ -1016,7 +1017,8 @@ async function runHookMode(): Promise<void> {
   if (!process.stdin.isTTY) {
     try {
       const stdinText = await Bun.stdin.text();
-      input = JSON.parse(stdinText);
+      // SAFETY: Claude Code writes the hook payload to stdin as JSON with these optional fields.
+      input = JSON.parse(stdinText) as HookInput;
     } catch {
       // Invalid stdin
     }
@@ -1038,7 +1040,8 @@ function isThrottled(): boolean {
   try {
     if (!existsSync(MARKER_PATH)) return false;
     const raw = readFileSync(MARKER_PATH, "utf-8");
-    const marker = JSON.parse(raw);
+    // SAFETY: writeMarker writes this file with a lastRunAt ISO string; a damaged one yields an invalid date below.
+    const marker = JSON.parse(raw) as { lastRunAt: string };
     const lastRun = new Date(marker.lastRunAt).getTime();
 
     if (Number.isNaN(lastRun)) return false;
@@ -1062,7 +1065,8 @@ async function runBackgroundWorker(options: Options): Promise<void> {
 
   try {
     const raw = Buffer.from(options.backgroundWorker!, "base64").toString("utf-8");
-    input = JSON.parse(raw);
+    // SAFETY: runHookMode encodes its own HookInput as the base64 argument of the worker.
+    input = JSON.parse(raw) as HookInput;
   } catch {
     // Corrupt payload: no transcript_path, so the profile check below does nothing
   }

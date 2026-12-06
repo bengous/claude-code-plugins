@@ -621,12 +621,16 @@ describe("git-clean-apply", () => {
     expect(existsSync(manifestFile)).toBe(true);
     expect(result.manifest_remaining).toEqual({ path: manifestFile, operations: 1 });
 
-    const saved = JSON.parse(await Bun.file(manifestFile).text());
+    // SAFETY: the manifest file is the JSON git-clean-apply.ts rewrites with the operations left to do, plus the kept list.
+    const saved = JSON.parse(await Bun.file(manifestFile).text()) as {
+      manifest: { base: string; branches: { name: string }[] };
+      kept: { name: string }[];
+    };
 
     expect(saved.manifest.branches).toHaveLength(1);
-    expect(saved.manifest.branches[0].name).toBe("feature/stale-oid");
+    expect(saved.manifest.branches[0]?.name).toBe("feature/stale-oid");
     expect(saved.manifest.base).toBe("main");
     // The kept list is carried over so a follow-up still reports it.
-    expect(saved.kept[0].name).toBe("main");
+    expect(saved.kept[0]?.name).toBe("main");
   });
 });

@@ -91,8 +91,30 @@ async function sync(home: string, repository: string): Promise<void> {
   expect(await child.exited).toBe(0);
 }
 
-async function readRegistry(home: string): Promise<any> {
-  return JSON.parse(await Bun.file(join(home, ".claude/plugins/installed_plugins.json")).text());
+type RegistryEntry = {
+  scope: string;
+  installPath: string;
+  version: string;
+  installedAt: string;
+  lastUpdated: string;
+  gitCommitSha: string;
+  devMode?: boolean;
+  cachedPath?: string;
+};
+
+async function readRegistryEntry(home: string, key: string): Promise<RegistryEntry> {
+  // SAFETY: installed_plugins.json is written by the plugin-cache-sync script under test, one list of entries per plugin key.
+  const registry = JSON.parse(
+    await Bun.file(join(home, ".claude/plugins/installed_plugins.json")).text(),
+  ) as { plugins: Record<string, RegistryEntry[] | undefined> };
+
+  const entry = registry.plugins[key]?.[0];
+
+  if (entry === undefined) {
+    throw new Error(`installed_plugins.json holds no entry for ${key}`);
+  }
+
+  return entry;
 }
 
 afterEach(async () => {
@@ -132,8 +154,7 @@ describe("plugin-cache-sync sync", () => {
 
     await sync(fixture.home, fixture.repository);
 
-    const registry = await readRegistry(fixture.home);
-    const entry = registry.plugins[`demo@${basename(fixture.repository)}`][0];
+    const entry = await readRegistryEntry(fixture.home, `demo@${basename(fixture.repository)}`);
 
     expect(entry.scope).toBe("user");
     expect(entry.installPath).toBe(fixture.cacheDirectory);
@@ -168,7 +189,7 @@ describe("plugin-cache-sync sync", () => {
 
     await sync(fixture.home, fixture.repository);
 
-    const entry = (await readRegistry(fixture.home)).plugins[key][0];
+    const entry = await readRegistryEntry(fixture.home, key);
 
     expect(entry.scope).toBe("user");
     expect(entry.installedAt).toBe("2026-01-01T00:00:00.000Z");
