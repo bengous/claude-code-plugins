@@ -426,6 +426,12 @@ describe("the guided gestures", () => {
     });
   });
 
+  test("the factory App's gesture says its installation must accept a change of permissions", () => {
+    const app = gestures("o/r", false, false).find(({ name }) => name === GESTURE.factoryApp);
+
+    expect(app?.value).toContain("its installation must accept the change");
+  });
+
   test("an organization's App is registered under the organization", () => {
     expect(appRegistrationUrl("acme/r", true)).toStartWith(
       "https://github.com/organizations/acme/settings/apps/new?",
