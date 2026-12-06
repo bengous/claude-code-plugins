@@ -65,12 +65,9 @@ export default defineConfig({
     // An optional text or flag reads as absent when empty or false, on purpose; a nullable number,
     // an object, `any` and a union of these still have to be compared.
     "typescript/strict-boolean-expressions": [
-      "off",
+      "error",
       { allowNullableBoolean: true, allowNullableString: true },
     ],
-
-    // Off until the code they report is fixed, in the commits that follow on this branch.
-    "typescript/strict-void-return": "off",
 
     // An async function awaits the promise it returns, so a rejection names it in the stack and
     // a `try` around the return catches it.

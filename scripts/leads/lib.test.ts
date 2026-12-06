@@ -614,7 +614,10 @@ describe("what the gate prints", () => {
 
   test("a dry run prints a write's body cut short, and answers issue 0", () => {
     const printed: string[] = [];
-    const gh = dryRun({ call: () => null, list: () => [] }, (line) => printed.push(line));
+
+    const gh = dryRun({ call: () => null, list: () => [] }, (line) => {
+      printed.push(line);
+    });
 
     expect(gh.call("POST", "repos/o/r/issues", { body: "b".repeat(1000) })).toEqual({
       number: 0,

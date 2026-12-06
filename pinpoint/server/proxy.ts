@@ -106,7 +106,9 @@ async function relay(
   };
 
   app.addEventListener("message", ({ data }: MessageEvent<string | Blob | Bun.BufferSource>) => {
-    toPage((open) => open.send(data));
+    toPage((open) => {
+      open.send(data);
+    });
   });
 
   // An end without a closing handshake stays one: Vite's client polls for its restarted server

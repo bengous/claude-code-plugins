@@ -609,7 +609,9 @@ describe("dry run", () => {
 
     const world = contextIn(
       box,
-      dryRun(gh, (line) => printed.push(line)),
+      dryRun(gh, (line) => {
+        printed.push(line);
+      }),
       {
         env,
         npm: npmWith(""),

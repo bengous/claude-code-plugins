@@ -365,7 +365,7 @@ function aspect(): number {
 // The share of the drawing area's height above the ribbon, which floats over its foot on a
 // journey and leaves its size alone: 1 off a journey.
 function aboveRibbon(): number {
-  if (ribbon.hidden) {
+  if (ribbon.hidden !== false) {
     return 1;
   }
 
@@ -846,7 +846,10 @@ svg.addEventListener("pointermove", (e) => {
   }
 
   const r = svg.getBoundingClientRect();
-  const bottom = ribbon.hidden ? r.bottom : Math.min(r.bottom, ribbon.getBoundingClientRect().top);
+
+  const bottom =
+    ribbon.hidden === false ? Math.min(r.bottom, ribbon.getBoundingClientRect().top) : r.bottom;
+
   const area = { x: r.left, y: r.top, w: r.width, h: bottom - r.top };
   setPush(edgePush([e.clientX, e.clientY], area, EDGE.band));
 });
@@ -2483,7 +2486,7 @@ cardsView.addEventListener("click", (e) => {
   if (header instanceof HTMLElement) {
     send({ type: "select", id: header.dataset["select"] ?? "" });
   } else if (cited !== null && citation !== null) {
-    if (panel.hidden) {
+    if (panel.hidden !== false) {
       showPanel(true);
     }
 

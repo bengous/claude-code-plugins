@@ -107,8 +107,12 @@ describe("main", () => {
     mkdirSync(join(root, ".git"));
     out = [];
     err = [];
-    spyOn(console, "log").mockImplementation((line: string) => out.push(line));
-    spyOn(console, "error").mockImplementation((line: string) => err.push(line));
+    spyOn(console, "log").mockImplementation((line: string) => {
+      out.push(line);
+    });
+    spyOn(console, "error").mockImplementation((line: string) => {
+      err.push(line);
+    });
   });
 
   afterEach(() => {

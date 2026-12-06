@@ -265,7 +265,9 @@ function MarkdownDoc(props: RendererProps): JSX.Element {
         passages.map((passage) => passage.lines),
       );
 
-      blocks.forEach((block, index) => block.classList.toggle("marked", marked.has(index)));
+      blocks.forEach((block, index) => {
+        block.classList.toggle("marked", marked.has(index));
+      });
     };
 
     // A passage the edit removed has no text to find and no block to mark: the card says so.

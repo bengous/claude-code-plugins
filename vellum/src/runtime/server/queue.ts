@@ -283,7 +283,9 @@ export class Queue {
   public subscribe(listener: (stage: Stage) => void): () => void {
     this.listeners.add(listener);
 
-    return () => this.listeners.delete(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   public async workspace(): Promise<PlanWorkspace> {
@@ -298,7 +300,9 @@ export class Queue {
   public onChannel(listener: (line: ChannelLine) => void): () => void {
     this.channelListeners.add(listener);
 
-    return () => this.channelListeners.delete(listener);
+    return () => {
+      this.channelListeners.delete(listener);
+    };
   }
 
   /** The channel's entries past `after`, read from where the review lives now. */

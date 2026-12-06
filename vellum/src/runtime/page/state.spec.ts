@@ -252,7 +252,9 @@ function serve(answer: Served): Server {
 
   const shown: { visibilityState: DocumentVisibilityState } & Listening = {
     visibilityState: "visible",
-    addEventListener: (event, listener) => onDocument.push({ event, listener }),
+    addEventListener: (event, listener) => {
+      onDocument.push({ event, listener });
+    },
   };
 
   const server: Server = {
@@ -288,7 +290,11 @@ function serve(answer: Served): Server {
     },
   });
   port("document", shown);
-  port("window", { addEventListener: (event, listener) => onWindow.push({ event, listener }) });
+  port("window", {
+    addEventListener: (event, listener) => {
+      onWindow.push({ event, listener });
+    },
+  });
 
   port("fetch", async (url: string, init: TextInit = {}): Promise<Response> => {
     const method = init.method ?? "GET";
@@ -569,7 +575,9 @@ describe("an equal write", () => {
   test("wakes nobody: a Ctrl held down is one change, not one per event", () => {
     const { store, setHolding } = freshStore();
     const changes: boolean[] = [];
-    store.subscribe((s) => changes.push(s.holding));
+    store.subscribe((s) => {
+      changes.push(s.holding);
+    });
     setHolding(true);
     setHolding(true);
     setHolding(false);
@@ -2345,8 +2353,9 @@ describe("readWindow", () => {
     port("window", {
       matchMedia: (query: string) => ({
         matches: matching.includes(query),
-        addEventListener: (type: string, listener: Listener) =>
-          listeners.set(`${type} of ${query}`, listener),
+        addEventListener: (type: string, listener: Listener) => {
+          listeners.set(`${type} of ${query}`, listener);
+        },
       }),
     });
 

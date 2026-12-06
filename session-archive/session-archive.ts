@@ -715,7 +715,7 @@ export async function loadArchiveIndex(archiveDir: string): Promise<ArchiveIndex
     }
 
     parsed.entries = parsed.entries.filter(
-      (e: ArchiveEntry) => e.sessionId && isSessionUuid(e.sessionId),
+      (e: ArchiveEntry) => e.sessionId !== "" && isSessionUuid(e.sessionId),
     );
 
     // SAFETY: `version === 1` and `Array.isArray(entries)` are checked above,

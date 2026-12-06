@@ -218,13 +218,12 @@
       "always"
     ],
     "typescript/strict-boolean-expressions": [
-      "off",
+      "error",
       {
         "allowNullableBoolean": true,
         "allowNullableString": true
       }
     ],
-    "typescript/strict-void-return": "off",
     "typescript/switch-exhaustiveness-check": [
       "error",
       {
