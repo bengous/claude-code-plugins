@@ -9,10 +9,9 @@
  * session it answered, each run of the owner gate on a pull request that closes it, the merge. The review rounds of
  * those pull requests come from `review.yml`, which marks them with the pull request. What the Worker's session sent
  * of itself is detail, joined by the `ccr.session.id` Claude Code puts on each of its events: how many, from when to
- * when, and whether its prompt names the issue.
+ * when, and whether its prompt names the issue, which it shows only where the environment exports prompts.
  *
- * Two queries per issue, no id copied by hand. Each issue is complete when it was dispatched, its session spoke and
- * named it, and one of its pull requests was gated, reviewed and merged, in that order; anything missing is listed
+ * Two queries per issue, no id copied by hand. Each issue is complete when it was dispatched, its session spoke, and one of its pull requests was gated, reviewed and merged, in that order; anything missing is listed
  * as a gap, a silent session among them. Exits 0 when every issue given is complete, 1 otherwise, 2 on a usage error.
  *
  * Needs `AXIOM_QUERY_TOKEN`, an Axiom API token that can query `claude-logs`, kept off GitHub. Axiom keeps 30 days.
@@ -152,10 +151,8 @@ export function chronology(
 
     lines.push({
       time: first,
-      text: `session ${dispatch.session}: ${events} events until ${last}`,
+      text: `session ${dispatch.session}: ${events} events until ${last}${named ? `, its prompt names #${issue}` : ""}`,
     });
-
-    if (!named) gaps.push(`session ${dispatch.session} never names #${issue} in its prompt`);
   }
 
   for (const gate of gates) {

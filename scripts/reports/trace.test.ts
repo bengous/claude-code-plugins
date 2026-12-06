@@ -77,7 +77,7 @@ test("an issue dispatched, spoken for, gated, reviewed and merged in order is co
   expect(result.gaps).toEqual([]);
   expect(result.lines.map((line) => line.text)).toEqual([
     "dispatch by dispatch, run 100#1 → session cse_abc",
-    "session cse_abc: 420 events until 2026-12-07T10:19:00Z",
+    "session cse_abc: 420 events until 2026-12-07T10:19:00Z, its prompt names #701",
     "owner gate on PR #750 (opened) at 1234567, tier low",
     "review of PR #750 at 1234567, run 200: 90 events",
     "merge of PR #750 at 1234567",
@@ -90,10 +90,13 @@ test("a dispatched session that sent nothing of its own is a silent session", ()
   ]);
 });
 
-test("a session whose prompt never names the issue is a gap", () => {
-  expect(
-    chronology(701, [DISPATCH, GATE, MERGE], [{ ...SESSION, mentions: 0 }, ROUND]).gaps,
-  ).toEqual(["session cse_abc never names #701 in its prompt"]);
+test("a session whose prompt does not name the issue, as where prompts are not exported, is no gap", () => {
+  const result = chronology(701, [DISPATCH, GATE, MERGE], [{ ...SESSION, mentions: 0 }, ROUND]);
+
+  expect(result.gaps).toEqual([]);
+  expect(result.lines.map((line) => line.text)).toContain(
+    "session cse_abc: 420 events until 2026-12-07T10:19:00Z",
+  );
 });
 
 test("a fire that answered no session is a gap", () => {

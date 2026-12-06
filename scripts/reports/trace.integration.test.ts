@@ -174,7 +174,7 @@ test("an issue the workflows and its session recorded end to end reads as one ch
     [
       "#701",
       "  2026-12-07T10:00:00Z  dispatch by dispatch, run 100#1 → session cse_a",
-      "  2026-12-07T10:00:05Z  session cse_a: 300 events until 2026-12-07T10:19:00Z",
+      "  2026-12-07T10:00:05Z  session cse_a: 300 events until 2026-12-07T10:19:00Z, its prompt names #701",
       "  2026-12-07T10:20:00Z  owner gate on PR #750 (opened) at 1234567, tier low",
       "  2026-12-07T10:22:00Z  review of PR #750 at 1234567, run 200: 80 events",
       "  2026-12-07T10:40:00Z  merge of PR #750 at 1234567",
