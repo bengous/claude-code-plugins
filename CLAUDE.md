@@ -67,7 +67,7 @@ The `owner-gate` check gives every pull request a tier from its change. `tier:lo
 
 A pull request against another base than `dev` stays red on `owner-gate` and `review`; after its base is changed to `dev`, a push runs them again.
 
-A pull request that answers an issue labelled `exploratory` carries a report: the gate holds it, whatever its tier, until the owner adds `merge-report`; he reads it and closes it, which closes its issue. Push no fix for that hold, and never add `merge-report` yourself.
+A pull request that answers an issue labelled `exploratory` carries a report: the gate holds it, whatever its tier, until the owner adds `merge-report`; he reads it, comments on it and closes it, which closes its issue. Push no fix for that hold, and never add `merge-report` yourself.
 
 A red `owner-gate` is the owner's to clear: push nothing for it, and never add `human-approved` or `floor-lifted` yourself. A push removes that label, so push to an approved pull request only to fix a red check.
 

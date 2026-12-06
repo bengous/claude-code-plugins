@@ -14,9 +14,10 @@
  * `gate`, the owner gate's first judgement, reads no diff: a pull request it holds gets the label `exploratory`, which
  * says why, loses any tier label, and fails the gate; a released one or one that is no report passes on to the tier.
  *
- * `close`, when a pull request closes without a merge: a held one the owner closed, under his login without an app,
- * closes each open issue its body closes, which a merge alone would have done, and takes their `in-progress` off, since a close by the workflow's own token starts no
- * `unclaim.yml`.
+ * `close`, when a pull request closes without a merge: a held one closed under the owner's login without an app, on
+ * which he commented under his login without an app, closes each open issue its body closes, which a merge alone would
+ * have done, and takes their `in-progress` off, since a close by the workflow's own token starts no `unclaim.yml`. An
+ * owner gesture is proven by a label addition or a comment, never by a removal, a closing or a reopening.
  */
 
 import { $ } from "bun";
@@ -90,6 +91,20 @@ export function closedByOwner(events: readonly ApiEvent[], owner: string): boole
   const last = events.filter((event) => event.event === "closed").at(-1);
 
   return last?.actor?.login === owner && last.performed_via_github_app === null;
+}
+
+/** A comment on a pull request's issue, as `GET /repos/{repo}/issues/{n}/comments` returns it, the fields read here. */
+export interface ApiComment {
+  readonly user: { readonly login: string } | null;
+  /** The app the comment was posted through, `null` when a person posted it. */
+  readonly performed_via_github_app: { readonly slug: string } | null;
+}
+
+/** Whether the owner commented himself: under his login, with no app behind the comment. */
+export function commentedByOwner(comments: readonly ApiComment[], owner: string): boolean {
+  return comments.some(
+    (comment) => comment.user?.login === owner && comment.performed_via_github_app === null,
+  );
 }
 
 /** The hold of a pull request from its events and those of each issue it closes, keyed by number. */
@@ -221,6 +236,14 @@ export async function close(gh: Gh, repo: string, pr: number, owner: string): Pr
   // A Worker, an app or anyone else who closes it leaves its issue to the owner.
   if (!closedByOwner(events, owner)) {
     return `#${pr}, a report, was not closed by ${owner} without an app: its issues stay as they are`;
+  }
+
+  const comments = (
+    await pagesOf<ApiComment[]>(gh, `repos/${repo}/issues/${pr}/comments?per_page=100`)
+  ).flat();
+
+  if (!commentedByOwner(comments, owner)) {
+    return `#${pr}, a report, carries no comment of ${owner} without an app: its issues stay as they are`;
   }
 
   const closed: string[] = [];
