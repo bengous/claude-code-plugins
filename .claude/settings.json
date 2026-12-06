@@ -136,6 +136,17 @@
             "timeout": 900
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun \"$CLAUDE_PROJECT_DIR/.claude/hooks/review-threads.ts\"",
+            "async": true,
+            "asyncRewake": true,
+            "timeout": 1500
+          }
+        ]
       }
     ]
   },
