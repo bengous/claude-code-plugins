@@ -13,12 +13,12 @@ flowchart LR
   subgraph OW["Owner"]
     O1["1 Issue: asks for a change"]
     O2["2 Dispatch: labels his issue ready"]
-    O6["6 Gate: human-approved, ok on his brief, merge-report, floor-lifted"]
+    O6["6 Gate: human-approved, ok on his brief, merge-report, floor-lifted; go on his brief starts the proposed issues"]
     O7["Stop: comments what to do, removes needs-human"]
     O8["8 Release: moves main by fast-forward"]
   end
   subgraph CO["Coordinator"]
-    C1["1 Issue: writes it from the owner's words"]
+    C1["1 Issue: writes it from the owner's words; an agent labels one proposed, after reading it"]
     C3["3 Work: or a direct thread codes it, no issue"]
     C6["6 Gate: tells the owner what waits on him"]
   end
@@ -149,6 +149,7 @@ Who acts, what the factory does, and where it runs. A label row names the label 
 | `merge-report` | the owner, no app | lets a held report be judged and merged from its tier | his GitHub page, read by `report-hold.ts` |
 | `brief` | the factory | the owner's brief, twice a day; his one comment decides what it lists | `owner-brief.yml`, `dispatch.yml` |
 | `brief-approved` | the factory's App | restarts `owner-gate.yml` on a pull request his brief approved | `dispatch.yml` through `scripts/ci/owner-decision.ts` |
+| `proposed` | an agent, after reading the issue | the brief lists the issue to start; the owner's `go` on his brief labels it `ready`, at most two per comment | `owner-brief.yml`, `dispatch.yml` through `scripts/ci/owner-decision.ts` |
 | `major` | Renovate | marks a major update: the classifier judges it, the owner merges it himself, and a red one gets no repair session | `owner-gate.yml`, `renovate-red.yml`, `owner-brief.ts` |
 | `replacement` | Renovate | marks an update that swaps a dependency: past the floor it goes to the classifier, not straight to `tier:low` | `owner-gate.yml` |
 | `flaky` | the factory | an issue per test that failed and then passed on retry | `ci.yml` through `scripts/ci/flaky-report.ts` |
