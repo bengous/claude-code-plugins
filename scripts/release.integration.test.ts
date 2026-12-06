@@ -348,21 +348,32 @@ function githubSquash(pull: FakePull) {
 }
 
 /**
- * `hub`'s `gh` with GitHub's auto-merge armed on the release pull request: right after a read of it
- * answered mergeable, before the script acts on that answer, GitHub squash-merges it.
+ * `hub`'s `gh` where something happens to the release pull request right after a read of it answered
+ * mergeable, before the script acts on that answer: `then` runs on it, and with `failing` every later
+ * `gh pr view` fails.
  */
-function autoMerging(hub: FakeGitHub): Gh {
+function pastMergeable(hub: FakeGitHub, then: (pull: FakePull) => void, failing = false): Gh {
+  let read = false;
+
   return async (args) => {
+    if (read && failing && args[1] === "view") throw new Error("gh pr view exited 1: HTTP 502");
+
     const out = await hub.gh(args);
 
     for (const pull of hub.pulls) {
       if (args[1] === "view" && pull.state === "OPEN" && pull.mergeStateStatus === "CLEAN") {
-        githubSquash(pull);
+        read = true;
+        then(pull);
       }
     }
 
     return out;
   };
+}
+
+/** `hub`'s `gh` with GitHub's auto-merge armed on the release pull request, which merges it once mergeable. */
+function autoMerging(hub: FakeGitHub): Gh {
+  return pastMergeable(hub, githubSquash);
 }
 
 /** The owner adds `human-approved` and the required checks go green: GitHub calls it mergeable. */
@@ -1215,6 +1226,41 @@ describe("a release with bumps", () => {
       expect(commands(hub.asked)).not.toContain("pr merge");
       expect(git(origin, "rev-parse", "refs/heads/main")).toBe(plan.shipped);
       expect(git(origin, "tag", "--list")).toBe("");
+    },
+    SLOW,
+  );
+
+  test.each<readonly [string, (hub: FakeGitHub) => Gh, MergeStop]>([
+    [
+      "closed",
+      (hub) =>
+        pastMergeable(hub, (pull) => {
+          pull.state = "CLOSED";
+        }),
+      { kind: "closed" },
+    ],
+    [
+      "unread",
+      (hub) => pastMergeable(hub, () => {}, true),
+      { kind: "failed", why: "gh pr view exited 1: HTTP 502" },
+    ],
+  ])(
+    "merges nothing when the pull request reads %s after the wait read it mergeable",
+    async (_, gh, wait) => {
+      write("vellum/a.ts", "a\n");
+      const target = commit("fix(vellum): a");
+
+      pushDev();
+      answerVellumMinor();
+
+      const plan = await sealedPlan(target);
+      const hub = github(approve);
+      const outcome = await ship(repo, plan, context(gh(hub)));
+
+      expect(outcome).toEqual({ kind: "not-merged", pr: { number: 1, url: urlOf(1) }, wait });
+      expect(commands(hub.asked)).not.toContain("pr merge");
+      expect(git(origin, "rev-parse", "refs/heads/dev")).toBe(target);
+      expect(git(origin, "rev-parse", "refs/heads/main")).toBe(plan.shipped);
     },
     SLOW,
   );
