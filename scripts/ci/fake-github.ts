@@ -11,7 +11,7 @@ const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
 
 export const { publicKey } = keys;
 
-export const PEM = keys.privateKey.export({ type: "pkcs1", format: "pem" }).toString();
+export const PEM = keys.privateKey.export({ type: "pkcs1", format: "pem" });
 
 export const ENV: Env = {
   api: "https://api.test",
@@ -49,15 +49,13 @@ export function github(routes: Routes): FakeGithub {
       method,
       url,
       auth: headers.get("authorization") ?? "",
-      body: init.body === undefined ? undefined : JSON.parse(String(init.body)),
+      body: init.body === undefined ? undefined : JSON.parse(init.body),
     });
 
     const answer = routes[`${method} ${url}`];
 
     return Promise.resolve(
-      answer === undefined
-        ? new Response("not found", { status: 404 })
-        : answer(String(init.body ?? "")),
+      answer === undefined ? new Response("not found", { status: 404 }) : answer(init.body ?? ""),
     );
   };
 

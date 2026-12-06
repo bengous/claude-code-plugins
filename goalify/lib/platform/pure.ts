@@ -10,6 +10,7 @@ const MOD_ERRNO = / failed: (E[A-Z0-9]+)$/u;
 export function errnoOf(cause: unknown): string | null {
   if (!(cause instanceof Error)) return null;
 
+  // oxlint-disable-next-line typescript/no-base-to-string -- a code that is no errno string reads as one no caller compares against, and a `typeof` here is what anti-slop forbids.
   if ("code" in cause && cause.code !== undefined && cause.code !== null) return String(cause.code);
 
   return MOD_ERRNO.exec(cause.message)?.[1] ?? null;

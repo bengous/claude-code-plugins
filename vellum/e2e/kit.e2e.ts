@@ -258,7 +258,7 @@ test.describe("in a mockup", () => {
     await reviewV1(page, vellum);
     await choose(page, "mockup.html");
     await commentOn(page);
-    await page.frameLocator(".pane iframe").last().locator(".pending").click();
+    await page.locator(".pane iframe").last().contentFrame().locator(".pending").click();
     const popover = page.locator(".popover");
     await expect(popover).toBeVisible();
     const pane = await paneWindow(page);
@@ -274,7 +274,7 @@ test.describe("in a mockup", () => {
     await reviewV1(page, vellum);
     await choose(page, "mockup.html");
     await commentOn(page);
-    const frame = page.frameLocator(".pane iframe").last();
+    const frame = page.locator(".pane iframe").last().contentFrame();
     await frame.locator("h1").click();
     await expect(page.locator(".popover textarea")).toBeFocused();
     await frame.locator("body").click({ position: { x: 4, y: 4 }, modifiers: ["Control"] });
@@ -295,7 +295,7 @@ test.describe("in a mockup", () => {
       await reviewV1(page, vellum);
       await choose(page, "long.html");
       await commentOn(page);
-      const frame = page.frameLocator(".pane iframe").last();
+      const frame = page.locator(".pane iframe").last().contentFrame();
       await frame.locator("body").evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       const archive = frame.locator("#archive");
       await archive.click();
@@ -314,7 +314,13 @@ test.describe("in a mockup", () => {
       await reviewV1(page, vellum);
       await choose(page, "long.html");
       await commentOn(page);
-      const heading = page.frameLocator(".pane iframe").last().locator("section:nth-of-type(3) h2");
+
+      const heading = page
+        .locator(".pane iframe")
+        .last()
+        .contentFrame()
+        .locator("section:nth-of-type(3) h2");
+
       await heading.click();
       const popover = page.locator(".popover");
       await expect(popover).toBeVisible();

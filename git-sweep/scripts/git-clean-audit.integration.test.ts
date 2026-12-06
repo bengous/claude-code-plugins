@@ -1535,7 +1535,7 @@ describe("git-clean-audit", () => {
     });
 
     const kept = [{ name: "main", reason: "base", detail: null }];
-    proc.stdin.write(JSON.stringify({ manifest, kept }));
+    await proc.stdin.write(JSON.stringify({ manifest, kept }));
     await proc.stdin.end();
     const out = JSON.parse((await new Response(proc.stdout).text()).trim());
     const exitCode = await proc.exited;
@@ -1559,7 +1559,7 @@ describe("git-clean-audit", () => {
       stderr: "pipe",
     });
 
-    proc.stdin.write(
+    await proc.stdin.write(
       JSON.stringify({
         manifest: {
           base: "main",
@@ -1589,7 +1589,7 @@ describe("git-clean-audit", () => {
       stderr: "pipe",
     });
 
-    proc.stdin.write(JSON.stringify({ manifest: { branches: "nope" }, kept: [] }));
+    await proc.stdin.write(JSON.stringify({ manifest: { branches: "nope" }, kept: [] }));
     await proc.stdin.end();
     const out = JSON.parse((await new Response(proc.stdout).text()).trim());
     const exitCode = await proc.exited;

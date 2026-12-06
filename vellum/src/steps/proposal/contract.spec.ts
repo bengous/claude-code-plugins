@@ -268,7 +268,7 @@ describe("the rows and the routes name the step's own events, with what each car
     // @ts-expect-error -- the step owns propose, wait, pause and answerProposal, and hears approve, planWritten and sendEdit: `record` is none.
     const row = refuse("record", "no-proposal", noProposalWaits, 409, "no proposal waits");
 
-    expect(String(row.event)).toBe("record");
+    expect<string>(row.event).toBe("record");
   });
 
   test("a guard reading a field its event does not carry does not compile: every pause would throw", () => {
@@ -337,6 +337,6 @@ describe("every event has its transition, every page slot its component (5)", ()
     // @ts-expect-error -- the plugs name the slice `step`.
     const half: PageHalf<ProposalPlugs> = { ...page, id: "grill" };
 
-    expect(String(half.id)).toBe("grill");
+    expect<string>(half.id).toBe("grill");
   });
 });

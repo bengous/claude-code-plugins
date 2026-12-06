@@ -282,7 +282,7 @@ export async function startServer(options: ServeOptions): Promise<Started> {
     stop: () => {
       unwatch();
       clearInterval(watchdog);
-      server.stop(true);
+      void server.stop(true);
     },
   };
 }

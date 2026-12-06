@@ -171,7 +171,7 @@ function spelled([name, value]: Attribute): string {
 export function openingTag(tag: string, attributes: readonly Attribute[]): string {
   const whole = `<${[tag, ...attributes.map((attribute) => spelled(attribute))].join(" ")}>`;
 
-  return [...whole].length > TAG_LIMIT ? `${cut(whole, TAG_LIMIT - 2)}…>` : whole;
+  return Array.from(whole).length > TAG_LIMIT ? `${cut(whole, TAG_LIMIT - 2)}…>` : whole;
 }
 
 const CAPTIONS: ReadonlyMap<string, string> = new Map([

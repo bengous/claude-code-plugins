@@ -159,9 +159,9 @@ const { values } = parseArgs({
 });
 
 async function main(): Promise<void> {
-  const port = parseInt(values.port!, 10);
-  const projectPath = values.project!;
-  const statePath = values.state!;
+  const port = parseInt(values.port, 10);
+  const projectPath = values.project;
+  const statePath = values.state;
 
   try {
     // Check mode - just report if project exists

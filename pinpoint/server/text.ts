@@ -68,7 +68,7 @@ function targetLines(target: Target, imagePath: ImagePath): string[] {
 }
 
 function contextText(context: string): string {
-  const points = [...context];
+  const points = Array.from(context);
 
   return points.length <= CONTEXT_LIMIT
     ? context

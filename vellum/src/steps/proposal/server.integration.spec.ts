@@ -403,7 +403,7 @@ describe("an answer", () => {
 
     const statuses = await Promise.all([post("answer", grill), post("answer", grill)]);
 
-    expect(statuses.map(({ status }) => status).toSorted()).toEqual([204, 409]);
+    expect(statuses.map(({ status }) => status).toSorted((a, b) => a - b)).toEqual([204, 409]);
     expect(existsSync(join(dir, WIP, "grill-2.md"))).toBe(false);
   });
 

@@ -107,7 +107,8 @@ export type Both<Guards extends readonly Guard<never>[]> = Guards extends readon
   ...infer Rest extends readonly Guard<never>[],
 ]
   ? Input & Both<Rest>
-  : Record<never, never>;
+  : // oxlint-disable-next-line typescript/no-generated-empty-object-type -- the empty input ends the intersection: no guard left, no field read.
+    Record<never, never>;
 
 /** Whether `guard` holds on an input that carries every field the combination reads. */
 function holds<Guards extends readonly Guard<never>[]>(
@@ -252,7 +253,7 @@ function worded<I>(reason: Reason<I>): (w: Workflow, input: I) => string {
 }
 
 /** What a row's guard reads of the core's input: its own event's fields, `""` for any it lacks; a heard event as it comes. */
-function readBy<E extends Events>(declared: E, event: string, input: EventInput): EventInput {
+function readBy(declared: Events, event: string, input: EventInput): EventInput {
   return Object.hasOwn(declared, event) ? carried(declared, event, input) : input;
 }
 
@@ -374,10 +375,10 @@ function rulesOf(event: string, all: readonly Row[]): readonly Rule[] {
   );
 }
 
-function declOf<E extends Events, H extends Heard, K extends keyof E & string>(
+function declOf<E extends Events, H extends Heard>(
   owner: string,
   part: SlicePart<E, H>,
-  event: K,
+  event: keyof E & string,
 ): EventDecl {
   const held = part.rules.find((row) => row.event === event && row.kind === "held");
   const ends = part.endsWithoutVerdict?.[event];
@@ -398,9 +399,9 @@ function declOf<E extends Events, H extends Heard, K extends keyof E & string>(
     : { ...decl, endsWithoutVerdict: (input) => ends(carried(part.events, event, input)) };
 }
 
-function transitionOf<E extends Events, H extends Heard, K extends keyof E & string>(
+function transitionOf<E extends Events, H extends Heard>(
   part: SlicePart<E, H>,
-  event: K,
+  event: keyof E & string,
 ): Transition {
   const transition = part.transitions[event];
 
@@ -413,11 +414,9 @@ function heardOf<H extends Heard>(reactions: Reactions<H>): (keyof H & string)[]
   );
 }
 
-function reactionTo<H extends Heard, K extends keyof H & string>(
-  reactions: Reactions<H>,
-  event: K,
-): Transition {
-  return (w, _event, input) => reactions[event]?.(w, readOf<H, K>(input)) ?? unchanged(w);
+function reactionTo<H extends Heard>(reactions: Reactions<H>, event: keyof H & string): Transition {
+  return (w, _event, input) =>
+    reactions[event]?.(w, readOf<H, keyof H & string>(input)) ?? unchanged(w);
 }
 
 /** One reaction for every event: the slice's own for an event it hears, none for the others. */

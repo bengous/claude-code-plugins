@@ -181,6 +181,7 @@ export async function openBrowser(host: Host, url: string): Promise<string | nul
     .run(bunScript(host.pluginRoot, "src/server/open.ts", url))
     .catch((cause: unknown) => ({ exitCode: 1, stderr: String(cause) }));
 
+  // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- an empty stderr is no reason, so it falls back to the exit code
   return ran.exitCode === 0 ? null : ran.stderr.trim() || `open.ts exited ${ran.exitCode}`;
 }
 

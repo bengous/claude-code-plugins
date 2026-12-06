@@ -147,7 +147,7 @@ export const QUOTED_AT_MOST = 120;
 /** A map's text as the context quotes it: on one line, cut past QUOTED_AT_MOST, as a JSON string. */
 function quoted(text: string): string {
   const flat = text.replaceAll(/\s+/gu, " ").trim();
-  const points = [...flat];
+  const points = Array.from(flat);
 
   return JSON.stringify(
     points.length <= QUOTED_AT_MOST ? flat : `${points.slice(0, QUOTED_AT_MOST).join("")}…`,

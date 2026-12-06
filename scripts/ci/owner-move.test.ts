@@ -131,7 +131,7 @@ test("the classifier runs on the owner's pull request or Renovate's, and on noth
   const steps = (await gate()).steps ?? [];
 
   const spenders = steps.filter(
-    (step) => step.name?.includes("Claude Code") || step.id === "judge",
+    (step) => step.name?.includes("Claude Code") === true || step.id === "judge",
   );
 
   expect(spenders).toHaveLength(2);

@@ -448,7 +448,7 @@ describe("gpg-sign-history", () => {
 
     expect(audit.result).toMatchObject({ unsigned_count: 0, rewrite: { count: 0 } });
     expect(audit.result.backups).toEqual(
-      [first.result.backup_ref, second.result.backup_ref].toSorted(),
+      [String(first.result.backup_ref), String(second.result.backup_ref)].toSorted(),
     );
 
     const third = await run(repo, ["apply"]);
