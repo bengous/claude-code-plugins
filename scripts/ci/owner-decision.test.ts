@@ -66,7 +66,7 @@ function pull(number: number, fields: Partial<ApiListedPull> = {}): ApiListedPul
     number,
     state: "open",
     draft: false,
-    head: { sha: HEAD },
+    head: { sha: HEAD, ref: "feature/x" },
     labels: [{ name: "tier:human" }],
     ...fields,
   };
@@ -211,7 +211,7 @@ describe("judgePull and judgeIssue", () => {
   });
 
   test.each<[string, ApiListedPull, ApiApprovalRun[], Verdict]>([
-    ["pushed since", pull(7, { head: { sha: PUSHED } }), waiting(), "stale"],
+    ["pushed since", pull(7, { head: { sha: PUSHED, ref: "feature/x" } }), waiting(), "stale"],
     ["closed", pull(7, { state: "closed" }), waiting(), "stale"],
     [
       "already approved on a brief, its gate green",
@@ -264,7 +264,7 @@ const decideGithub = (said: ApiDecisionComment, listed: ApiBrief = brief()) => (
   "repos/o/r/issues/600": listed,
   "repos/o/r/pulls/7": pull(7),
   "repos/o/r/pulls/8": pull(8),
-  "repos/o/r/pulls/9": pull(9, { head: { sha: PUSHED } }),
+  "repos/o/r/pulls/9": pull(9, { head: { sha: PUSHED, ref: "feature/x" } }),
   [`repos/o/r/commits/${HEAD}/check-runs`]: pages(waiting()),
   "repos/o/r/issues/10": issue(10),
   "repos/o/r/issues/11": issue(11, { created_at: AFTER }),

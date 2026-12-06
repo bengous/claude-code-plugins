@@ -9,7 +9,8 @@
  *   bun ./scripts/ci/arm-auto-merge.ts --repo <owner/name> --pull <number> --owner <login>
  *
  * It reads the pull request as it is now, with `GH_TOKEN`, and leaves alone a draft, which GitHub cannot arm, one
- * Renovate opened, which arms its own and leaves a major unarmed on purpose, one labelled `needs-human`, one the
+ * Renovate opened, which arms its own and leaves a major unarmed on purpose, a release's, which `scripts/release.ts`
+ * merges itself once it has checked what `dev` gained meanwhile, one labelled `needs-human`, one the
  * factory stopped that the owner has not restarted with a comment of his own since, one from a fork and one already
  * armed. Otherwise it mints an installation token from `APP_ID` and `APP_PRIVATE_KEY`, scoped
  * to the repository, arms a squash merge with it and revokes it. A pull request already green, which GitHub refuses to
@@ -21,6 +22,12 @@ import { createSign } from "node:crypto";
 
 export const RENOVATE = "renovate[bot]";
 
+/**
+ * The branch prefix of a release pull request, `RELEASE_BRANCH` of `scripts/release.ts`: the workflow checks out this
+ * file alone, so it cannot import it.
+ */
+export const RELEASE_BRANCH = "release/";
+
 /** A pull request as `GET /repos/{repo}/pulls/{n}` returns it, the fields read here. */
 export interface ApiPull {
   readonly node_id: string;
@@ -28,7 +35,7 @@ export interface ApiPull {
   readonly draft: boolean;
   readonly user: { readonly login: string } | null;
   readonly labels: readonly { readonly name: string }[];
-  readonly head: { readonly repo: { readonly full_name: string } | null };
+  readonly head: { readonly ref: string; readonly repo: { readonly full_name: string } | null };
   readonly auto_merge: object | null;
 }
 
@@ -81,6 +88,13 @@ export function decide(pull: ApiPull, repo: string, held = false): Decision {
 
   if (pull.user?.login === RENOVATE) {
     return { kind: "skip", why: "opened by Renovate, which arms its own" };
+  }
+
+  if (pull.head.ref.startsWith(RELEASE_BRANCH)) {
+    return {
+      kind: "skip",
+      why: "a release, which scripts/release.ts merges after its check of dev",
+    };
   }
 
   if (pull.labels.some((label) => label.name === "needs-human")) {
