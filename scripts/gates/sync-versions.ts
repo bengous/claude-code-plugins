@@ -55,7 +55,8 @@ interface Marketplace {
 let marketplace: Marketplace;
 
 try {
-  marketplace = await Bun.file(marketplaceFile).json();
+  // SAFETY: marketplace.json is this repository's catalog; validate-marketplace, which runs beside this gate, refuses a field of another shape.
+  marketplace = (await Bun.file(marketplaceFile).json()) as Marketplace;
 } catch {
   console.error(`Error: ${marketplaceFile} is not valid JSON`);
   process.exit(2);
@@ -81,7 +82,8 @@ for (const mp of marketplace.plugins) {
   let pluginJson: PluginJson;
 
   try {
-    pluginJson = await Bun.file(pluginJsonPath).json();
+    // SAFETY: a plugin.json is this repository's own manifest; validate-marketplace, which runs beside this gate, refuses a field of another shape.
+    pluginJson = (await Bun.file(pluginJsonPath).json()) as PluginJson;
   } catch {
     continue;
   }

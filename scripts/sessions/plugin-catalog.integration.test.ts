@@ -66,13 +66,27 @@ function run(command = "sync", cwd = repo) {
   return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() };
 }
 
+interface Report {
+  catalog: { kind: string };
+  plugins: {
+    name: string;
+    from: string;
+    to: string;
+    install: string | { failed: string };
+    entry: string | { failed: string };
+  }[];
+  notified: boolean;
+  notifyError?: string;
+}
+
 function report() {
+  // SAFETY: `sync` appends one JSON report a line to its state log, in the shape `Report` names for the fields these tests read.
   return JSON.parse(
     readFileSync(join(root, "state/claude-plugin-catalog/log.jsonl"), "utf8")
       .trim()
       .split("\n")
       .at(-1)!,
-  );
+  ) as Report;
 }
 
 function calls() {
@@ -152,7 +166,7 @@ test("advances a plugin without a bump and reports the source change", () => {
   land();
 
   expect(run().code).toBe(0);
-  expect(report().plugins[0].entry).toBe("same-version");
+  expect(report().plugins[0]?.entry).toBe("same-version");
   expect(calls()).toContain("changed, same version 1.0.0");
   expect(calls()).not.toContain("claude plugin update");
 });
@@ -203,7 +217,7 @@ test("installs dependencies after a lockfile change", () => {
   land();
 
   expect(run().code).toBe(0);
-  expect(report().plugins[0].install).toBe("ok");
+  expect(report().plugins[0]?.install).toBe("ok");
   expect(calls()).toContain(`bun install --cwd ${catalog}/different-folder --frozen-lockfile`);
 });
 
@@ -213,7 +227,9 @@ test("reports an update failure with a critical notification", () => {
   write(join(root, "fail-update"), "");
 
   expect(run().code).toBe(0);
-  expect(report().plugins[0].entry.failed).toContain("update refused");
+  expect(report().plugins[0]?.entry).toMatchObject({
+    failed: expect.stringContaining("update refused"),
+  });
   expect(calls()).toContain("-u critical");
   expect(calls()).toContain("with failures");
 });
@@ -318,7 +334,7 @@ test("leaves the catalog in place when the installed entries are unreadable, so 
 
   expect(run().code).toBe(0);
   expect(git(catalog, "rev-parse", "HEAD")).toBe(target);
-  expect(report().plugins[0].entry).toBe("updated");
+  expect(report().plugins[0]?.entry).toBe("updated");
 });
 
 test("records a notification failure without failing sync", () => {
@@ -345,7 +361,7 @@ test("ignores harmless untracked files and project-only installations", () => {
   land();
 
   expect(run().code).toBe(0);
-  expect(report().plugins[0].entry).toBe("not-installed");
+  expect(report().plugins[0]?.entry).toBe("not-installed");
   expect(calls()).not.toContain("claude plugin update");
   expect(readFileSync(join(catalog, "scratch.txt"), "utf8")).toBe("keep\n");
 });

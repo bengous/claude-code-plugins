@@ -20,7 +20,11 @@ const commands = Object.entries(
   (isRecord(manifest) ? recordField(manifest, "hooks") : undefined) ?? {},
 ).flatMap(([event, groups]) =>
   (Array.isArray(groups) ? groups : [])
-    .flatMap((group) => (isRecord(group) && Array.isArray(group["hooks"]) ? group["hooks"] : []))
+    .flatMap((group): unknown[] => {
+      const hooks = isRecord(group) ? group["hooks"] : undefined;
+
+      return Array.isArray(hooks) ? hooks : [];
+    })
     .flatMap((hook) => {
       const command = isRecord(hook) ? stringField(hook, "command") : undefined;
       const subcommand = /agent-hooks\.ts"\s+(\S+)$/u.exec(command ?? "")?.[1];

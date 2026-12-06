@@ -42,7 +42,8 @@ async function conflict(file: string = WORKFLOWS[0]): Promise<Workflow> {
   // A template's placeholders, such as `{{BRANCH}}`, are no YAML: each reads as `__BRANCH__` here.
   const text = await Bun.file(join(import.meta.dir, "../..", file)).text();
 
-  return parse(text.replaceAll(/\{\{(?<name>\w+)\}\}/gu, "__$<name>__"));
+  // SAFETY: each workflow parses as a mapping of the fields `Workflow` names; a test that reads a missing one fails on its value.
+  return parse(text.replaceAll(/\{\{(?<name>\w+)\}\}/gu, "__$<name>__")) as Workflow;
 }
 
 let dir = "";

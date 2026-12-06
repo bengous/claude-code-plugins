@@ -1,22 +1,35 @@
 import { describe, expect, test } from "bun:test";
 
+import type { JSX } from "react";
+
 import type { DialogProps, PopoverProps } from "./kit.tsx";
 import { Button, Chip, Handle } from "./kit.tsx";
+
+type DrawnProps = {
+  readonly className?: string;
+  readonly "aria-expanded"?: boolean;
+  readonly "aria-label"?: string;
+};
+
+function propsOf(element: JSX.Element): DrawnProps {
+  // SAFETY: React types an element's props as `any`; the kit's components draw the plain props these suites read.
+  return element.props as DrawnProps;
+}
 
 describe("the kit owns its classes", () => {
   test("a chip takes no class at the call, and one forced in loses to the kit's", () => {
     // @ts-expect-error -- `ChipProps` omits `className`: a chip's tone is a prop, never a class spelled at the call.
     const chip = Chip({ className: "chip del", children: "x" });
 
-    expect(chip.props.className).toBe("chip");
+    expect(propsOf(chip).className).toBe("chip");
   });
 
   test("a button's extra class goes through `className`, which the kit joins to its own", () => {
     // @ts-expect-error -- `ButtonProps` takes `className`: a `class` would reach the DOM as an attribute of its own.
     const button = Button({ class: "lit", children: "x" });
 
-    expect(Button({ className: "lit", children: "x" }).props.className).toBe("btn lit");
-    expect(button.props.className).toBe("btn");
+    expect(propsOf(Button({ className: "lit", children: "x" })).className).toBe("btn lit");
+    expect(propsOf(button).className).toBe("btn");
   });
 
   test("a popover closes: `onClose` is no option", () => {
@@ -38,10 +51,10 @@ describe("the kit owns its classes", () => {
     const rail = Handle({ ...folded, side: "left", name: "Documents" });
     const comments = Handle({ ...folded, side: "right", name: "Comments", label: "Comments (3)" });
 
-    expect(rail.props.className).toBe("handle left");
-    expect(comments.props.className).toBe("handle right");
-    expect(rail.props["aria-expanded"]).toBe(false);
-    expect(rail.props["aria-label"]).toBe("Documents");
-    expect(comments.props["aria-label"]).toBe("Comments (3)");
+    expect(propsOf(rail).className).toBe("handle left");
+    expect(propsOf(comments).className).toBe("handle right");
+    expect(propsOf(rail)["aria-expanded"]).toBe(false);
+    expect(propsOf(rail)["aria-label"]).toBe("Documents");
+    expect(propsOf(comments)["aria-label"]).toBe("Comments (3)");
   });
 });

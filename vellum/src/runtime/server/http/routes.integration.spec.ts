@@ -14,6 +14,7 @@ import type { RULES } from "../../../review/contract.ts";
 import { UNREADABLE_DRAFT } from "../../../review/routes.ts";
 import type { ReviewServer } from "../../../review/server.ts";
 import { reviewServer } from "../../../review/server.ts";
+import type { ChannelLine } from "../../../workshop/channel.ts";
 import type { WipDir } from "../../../workshop/paths.ts";
 import { parseWipDir } from "../../../workshop/paths.ts";
 import type { RowKey } from "../../../workshop/rows.ts";
@@ -374,9 +375,10 @@ describe("routes", () => {
   });
 
   test("vellum-build answers this plugin's version and a full commit, behind the token", async () => {
-    const manifest = await Bun.file(
+    // SAFETY: plugin.json is this plugin's own manifest, which carries a string `version`.
+    const manifest = (await Bun.file(
       join(import.meta.dir, "../../../../.claude-plugin/plugin.json"),
-    ).json();
+    ).json()) as { readonly version: string };
 
     expect((await fetch(url("/api/vellum-build"))).status).toBe(401);
 
@@ -384,7 +386,8 @@ describe("routes", () => {
 
     expect(response.status).toBe(200);
 
-    const build = await response.json();
+    // SAFETY: the server under test answers `GET /api/vellum-build` with a `VellumBuild`, which the two asserts below read.
+    const build = (await response.json()) as { readonly version: string; readonly commit: string };
 
     expect(build.version).toBe(manifest.version);
     expect(build.commit).toMatch(/^[0-9a-f]{40}$/u);
@@ -871,7 +874,10 @@ describe("routes", () => {
 
     const channel = await fetch(url("/api/channel?after=0"), { headers: headers() });
 
-    expect((await channel.json()).at(-1)).toMatchObject({
+    // SAFETY: the server under test answers `GET /api/channel` with the lines of its channel file.
+    const lines = (await channel.json()) as readonly ChannelLine[];
+
+    expect(lines.at(-1)).toMatchObject({
       entry: { kind: "approved", version: 1, dir: "plans/2026-09-15/routed-plan/", notes: null },
     });
   });

@@ -618,7 +618,7 @@ describe("the server", () => {
     first.started.stop();
     const second = await serve(first.dir);
 
-    expect(second.lines.slice(1)).toEqual([expect.objectContaining({ type: "batch", seq: 1 })]);
+    expect(second.lines.slice(1)).toMatchObject([{ type: "batch", seq: 1 }]);
     expect(await (await post(second, "api/batch", BATCH)).json()).toEqual({ seq: 2 });
   });
 
@@ -683,11 +683,17 @@ describe("the server", () => {
     const one = await serve();
 
     const answers = await Promise.all(
-      Array.from({ length: 5 }, async () => await (await post(one, "api/batch", BATCH)).json()),
+      Array.from(
+        { length: 5 },
+        // SAFETY: the server under test answers `POST api/batch` with `{ seq }`.
+        async () =>
+          (await (await post(one, "api/batch", BATCH)).json()) as { readonly seq: number },
+      ),
     );
 
-    expect(answers).toHaveLength(5);
-    expect(answers).toEqual(expect.arrayContaining([1, 2, 3, 4, 5].map((seq) => ({ seq }))));
+    expect(answers.toSorted((a, b) => a.seq - b.seq)).toEqual(
+      [1, 2, 3, 4, 5].map((seq) => ({ seq })),
+    );
     expect(one.lines.slice(1).map((line) => line.type === "batch" && line.seq)).toEqual([
       1, 2, 3, 4, 5,
     ]);
@@ -1030,7 +1036,8 @@ describe("a server with a target app", () => {
 
     expect(reply).toStartWith("HTTP/1.1 404");
     expect(reply).toEndWith("not in the app");
-    expect(target.asked).toEqual([expect.stringMatching(/^GET \/+evil\.example\/x$/u)]);
+    expect(target.asked).toHaveLength(1);
+    expect(target.asked[0]).toMatch(/^GET \/+evil\.example\/x$/u);
   });
 
   test("a WebSocket is relayed both ways, under the subprotocol the app chose", async () => {

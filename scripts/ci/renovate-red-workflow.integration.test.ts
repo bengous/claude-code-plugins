@@ -25,7 +25,8 @@ interface Workflow {
 const ROOT = join(import.meta.dir, "../..");
 
 async function workflow(): Promise<Workflow> {
-  return parse(await Bun.file(join(ROOT, ".github/workflows/renovate-red.yml")).text());
+  // SAFETY: renovate-red.yml parses as a mapping of the fields `Workflow` names; a test that reads a missing one fails on its value.
+  return parse(await Bun.file(join(ROOT, ".github/workflows/renovate-red.yml")).text()) as Workflow;
 }
 
 let bin = "";

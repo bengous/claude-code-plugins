@@ -87,7 +87,8 @@ interface Marketplace {
 let marketplace: Marketplace;
 
 try {
-  marketplace = await Bun.file(marketplaceFile).json();
+  // SAFETY: marketplace.json is this repository's own catalog; a missing `plugins` or `source` throws below and fails the gate.
+  marketplace = (await Bun.file(marketplaceFile).json()) as Marketplace;
 } catch {
   console.error(`Error: ${marketplaceFile} is not valid JSON`);
   process.exit(2);
@@ -158,7 +159,8 @@ for (const mp of marketplace.plugins) {
   let pluginJson: PluginJson;
 
   try {
-    pluginJson = await Bun.file(pluginJsonPath).json();
+    // SAFETY: the checks below read each field of `PluginJson` as optional and report a missing or wrong one.
+    pluginJson = (await Bun.file(pluginJsonPath).json()) as PluginJson;
   } catch {
     fail("plugin.json is not valid JSON");
     console.log();
