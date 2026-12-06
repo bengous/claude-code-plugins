@@ -331,13 +331,20 @@ export function decide(
   let wait: Wait;
 
   if (threads > 0) {
-    // A green pull request whose threads are open merges neither on his label nor on its auto-merge: its author
-    // answers them, and the owner learns that it is not his move yet.
+    // A green pull request whose threads are open merges neither on his label nor on its auto-merge until its
+    // author answers them. GitHub merges an armed one as the last thread is resolved, so his label need not wait.
     if (!green || !gate.startsWith("completed/")) {
       return { kind: "skip", why: `${checks}: ${threads} thread(s) open, not green yet` };
     }
 
-    waits = `has ${threads} review thread(s) still open, and GitHub merges it only once each is resolved: its author replies in each in one line and resolves it, and your label or your merge waits until then`;
+    const after =
+      labels.includes("tier:human") && !labels.includes("human-approved") && !approvedOnBrief(runs)
+        ? "Your `human-approved` can come now: the merge follows the last resolution"
+        : pull.auto_merge === null
+          ? "Then it waits on your merge"
+          : "Its auto-merge is armed: the last resolution merges it";
+
+    waits = `has ${threads} review thread(s) still open, and GitHub merges it only once each is resolved: its author replies in each in one line and resolves it. ${after}`;
     wait = "threads";
   } else if (
     labels.includes("tier:human") &&

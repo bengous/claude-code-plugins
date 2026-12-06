@@ -337,13 +337,21 @@ describe("decide with review threads open", () => {
     expect(decision.body).toContain("GitHub merges it only once each is resolved");
     expect(decision.body).toContain(markerOf(HEAD, "threads"));
     expect(decision.body).not.toContain("`human-approved` label alone");
+    expect(decision.body).toContain(
+      "Your `human-approved` can come now: the merge follows the last resolution",
+    );
   });
 
   test("an approved pull request with auto-merge armed, green, held by an open thread, is not silent", () => {
     const approved = pull(7, ["tier:human", "human-approved"], armed);
 
     expect(decide(approved, allGreen(), [], "bengous").kind).toBe("skip");
-    expect(decide(approved, allGreen(), [], "bengous", "off", 1).kind).toBe("mention");
+
+    const decision = decide(approved, allGreen(), [], "bengous", "off", 1);
+
+    expect(decision.kind === "mention" && decision.body).toContain(
+      "Its auto-merge is armed: the last resolution merges it",
+    );
   });
 
   test("with the brief on, an open thread still gets its mention: the brief lists label waits alone", () => {
@@ -575,7 +583,6 @@ describe("owner-mention.yml", () => {
 
     expect(workflow.on).toMatchObject({
       workflow_run: { workflows: watched, types: ["completed"] },
-      pull_request_review_thread: { types: ["resolved"] },
     });
     expect(workflow.concurrency).toEqual({ group: "owner-mention", "cancel-in-progress": false });
 

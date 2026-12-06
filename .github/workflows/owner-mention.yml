@@ -6,13 +6,12 @@ name: Owner mention
 # one. workflow_run runs this file as it is on dev and names no pull request for a pull_request_target run: each run
 # reads every ready pull request against dev at its current head. scripts/ci/owner-mention.ts decides, from dev.
 # A review thread still open holds the merge whatever the checks say: the comment then says the pull request waits on
-# its author's answers. Resolving the last one ends no workflow, so it starts this one: the label's wait comes next.
+# its author's answers, and that the owner's label need not wait, since GitHub merges an armed pull request as its last
+# thread is resolved. No workflow event reports a resolved thread.
 on:
   workflow_run:
     workflows: ["CI", "Code Review", "Owner gate"]
     types: [completed]
-  pull_request_review_thread:
-    types: [resolved]
 # One run at a time, so two checks that end together post one mention: the second run reads the first one's comment.
 concurrency:
   group: owner-mention
