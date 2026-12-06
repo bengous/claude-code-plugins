@@ -40,7 +40,9 @@ async function bunLayouter(): Promise<Layouter> {
         onmessage: null,
         postMessage: (m: Packet) => {
           port = made;
-          setTimeout(() => self.onmessage?.call(self, new MessageEvent("message", { data: m })), 0);
+          setTimeout(() => {
+            self.onmessage?.call(self, new MessageEvent("message", { data: m }));
+          }, 0);
         },
       };
 

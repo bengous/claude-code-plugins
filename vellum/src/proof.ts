@@ -43,7 +43,8 @@ async function walksFound(): Promise<ReadonlyMap<string, WalkOf>> {
   const found = new Map<string, WalkOf>();
 
   for (const file of new Bun.Glob("**/walk.ts").scanSync({ cwd: SRC })) {
-    const { WALK }: { readonly WALK?: WalkOf } = await import(join(SRC, file));
+    // SAFETY: a walk.ts is this repository's own module, and its WalkOf export is typed where it is written.
+    const { WALK } = (await import(join(SRC, file))) as { readonly WALK?: WalkOf };
 
     if (WALK === undefined) throw new Error(`src/${file} exports no WALK`);
 

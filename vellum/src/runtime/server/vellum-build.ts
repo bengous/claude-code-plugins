@@ -52,7 +52,7 @@ function installEntries(
   const lists = isRecord(plugins) ? Object.values(plugins) : [];
 
   return lists
-    .flatMap((list) => (Array.isArray(list) ? list : []))
+    .flatMap((list): unknown[] => (Array.isArray(list) ? list : []))
     .flatMap((entry) =>
       isRecord(entry) && typeof entry["installPath"] === "string"
         ? [

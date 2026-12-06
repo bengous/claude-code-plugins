@@ -228,7 +228,7 @@ export function printed(value: Json, indent = ""): string {
   const inner = `${indent}  `;
 
   const lines = Array.isArray(value)
-    ? value.map((item) => `${inner}${printed(item, inner)}`)
+    ? value.map((item: Json) => `${inner}${printed(item, inner)}`)
     : Object.entries(value).map(
         ([key, item]) => `${inner}${JSON.stringify(key)}: ${printed(item, inner)}`,
       );

@@ -106,6 +106,11 @@ export function ghostIn(tree: Tree, container: string | null, id: string): strin
 export const itemIn = (tree: Tree, container: string | null, id: string): string | null =>
   liftIn(tree, container, id) ?? ghostIn(tree, container, id);
 
+/** `Array.isArray` that keeps the element type the map declares, where its own narrows to `any[]`. */
+function isList<T>(value: T): value is T & readonly unknown[] {
+  return Array.isArray(value);
+}
+
 const STEP_TEXTS = ["trigger", "kind", "carries", "when", "note"] as const;
 
 const KINDS: ReadonlySet<string> = new Set<NonNullable<Step["kind"]>>(["manual", "auto"]);
@@ -226,7 +231,7 @@ export function treeOf(map: AtlasMap): Tree {
   /* oxlint-disable anti-slop/no-runtime-typeof -- the loop below IS the boundary parser of a map's journeys, which check and the page read before tsgo runs, if it ever does: a map's data may hold any shape there, and what crashes them is refused here. */
   const journeys = map.root.journeys ?? [];
 
-  if (!Array.isArray(journeys)) {
+  if (!isList(journeys)) {
     refuse("journeys is not a list");
   }
 
@@ -245,7 +250,7 @@ export function treeOf(map: AtlasMap): Tree {
       refuse(`journey ${id}: label is not text`);
     }
 
-    if (!Array.isArray(sections)) {
+    if (!isList(sections)) {
       refuse(`journey ${id}: sections is not a list`);
     }
 
@@ -264,7 +269,7 @@ export function treeOf(map: AtlasMap): Tree {
         refuse(`${where}: label is not text`);
       }
 
-      if (!Array.isArray(steps)) {
+      if (!isList(steps)) {
         refuse(`${where}: steps is not a list`);
       }
 
