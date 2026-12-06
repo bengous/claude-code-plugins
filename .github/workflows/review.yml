@@ -138,13 +138,16 @@ jobs:
       HEAD: ${{ github.event.pull_request.head.sha }}
       AUTHOR: ${{ github.event.pull_request.user.login }}
       OWNER: bengous
+      # A second identity the owner's agents write under: its own bot, never his login.
+      AGENT: bengous-local-agents[bot]
     steps:
       # The root is dev, whose files run: the review command, the settings, the scripts below.
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 1
       # The review spends the owner's token, so a move of his starts it: a pull request opened under his
-      # login, by his own session or the one his ready label started on an issue, or any other once he
+      # login, by his own session or the one his ready label started on an issue, or under his agents' own
+      # identity, whose labels and comments count as none of his, or any other once he
       # labels it ready, with no app behind the label. A dependency update of Renovate is not read unless
       # he asks, or unless the owner gate holds it for him: a review that runs no code adds little to a
       # manifest and a lockfile, which test and the tier judge, but he approves a held one by hand. The gate
@@ -157,6 +160,8 @@ jobs:
           who=other
           if [ "$AUTHOR" = "$OWNER" ]; then
             who=owner
+          elif [ "$AUTHOR" = "$AGENT" ]; then
+            who=agent
           elif [ "$AUTHOR" = "renovate[bot]" ]; then
             # Anyone with write access can push to a branch Renovate opened. Renovate commits through
             # GitHub's API, which signs for it: a commit of anyone else makes the pull request someone else's.
@@ -169,7 +174,7 @@ jobs:
             --jq '.[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "ready") | "\(.event) \(.performed_via_github_app == null) \(.actor.login)"' | tail -n1)
           if [ "$last" = "labeled true $OWNER" ]; then ready=true; fi
           started=false
-          if [ "$who" = owner ] || [ "$ready" = true ]; then started=true; fi
+          if [ "$who" = owner ] || [ "$who" = agent ] || [ "$ready" = true ]; then started=true; fi
           if [ "$who" = renovate ]; then
             held=$(gh api "repos/$REPO/commits/$HEAD/check-runs?check_name=held%20for%20the%20owner&per_page=100" \
               --jq '[.check_runs[] | select(.app.slug == "github-actions")] | length')
