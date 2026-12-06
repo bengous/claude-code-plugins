@@ -180,8 +180,12 @@ function hostOf($: EngineInterface): Host {
     now: () => $.clock.now(),
     storeSet: (key, value) => $.store.set(key, value),
     settings: () => $.settings.read(),
-    status: (text) => $.ui.status(text),
-    log: (text) => $.ui.log(text),
+    status: (text) => {
+      $.ui.status(text);
+    },
+    log: (text) => {
+      $.ui.log(text);
+    },
   };
 }
 

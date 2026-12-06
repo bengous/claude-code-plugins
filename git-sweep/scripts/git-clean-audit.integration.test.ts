@@ -333,7 +333,7 @@ async function squashMerge(repo: string): Promise<string> {
   await git(repo, "merge", "--squash", MERGED_BRANCH);
   await git(repo, "commit", "-m", "squash: feature");
 
-  return git(repo, "rev-parse", "HEAD");
+  return await git(repo, "rev-parse", "HEAD");
 }
 
 // The shape that defeats both local proofs: main takes the branch's content

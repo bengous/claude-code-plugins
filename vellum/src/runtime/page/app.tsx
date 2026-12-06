@@ -128,7 +128,9 @@ function Panes(): JSX.Element {
     );
   }
 
-  const startEdit = (): void => openEditor(panes.current === null ? 1 : lineAtTop(panes.current));
+  const startEdit = (): void => {
+    openEditor(panes.current === null ? 1 : lineAtTop(panes.current));
+  };
 
   return (
     <main id="doc" className="docs" tabIndex={-1}>

@@ -460,7 +460,9 @@ describe("the page", () => {
     // SAFETY: the server's own `Proposed`, serialized by `Response.json` in step/server.ts.
     const { id } = (await (await propose(request(PROPOSAL))).json()) as Proposed;
     const heard: Promise<Response>[] = [];
-    review.subscribe(() => heard.push(state(request())));
+    review.subscribe(() => {
+      heard.push(state(request()));
+    });
     await answer(request({ id, answer: { kind: "move", move: GRILL } }));
 
     expect(heard).toHaveLength(1);

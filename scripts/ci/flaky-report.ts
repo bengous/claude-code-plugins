@@ -563,7 +563,7 @@ async function knownIssues(gh: Gh, repo: string, ids: readonly string[]): Promis
 
   const markers = ids.map((id) => markerOf(id));
 
-  return Promise.all(
+  return await Promise.all(
     listed
       .filter(({ body }) => markers.some((marker) => body.includes(marker)))
       .toSorted((a, b) => b.number - a.number)

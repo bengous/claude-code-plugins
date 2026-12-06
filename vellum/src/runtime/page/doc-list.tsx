@@ -98,7 +98,9 @@ export function DocList(): JSX.Element {
         key={doc.path}
         title={doc.path}
         aria-current={current?.path === doc.path ? "page" : undefined}
-        onClick={(event) => chooseDoc(doc.path, event.nativeEvent)}
+        onClick={(event) => {
+          chooseDoc(doc.path, event.nativeEvent);
+        }}
       >
         <span className="name">
           <span className="stem">{stem}</span>
@@ -126,7 +128,9 @@ export function DocList(): JSX.Element {
           type="button"
           className="plate"
           aria-current={current?.path === plan.path ? "page" : undefined}
-          onClick={(event) => chooseDoc(plan.path, event.nativeEvent)}
+          onClick={(event) => {
+            chooseDoc(plan.path, event.nativeEvent);
+          }}
         >
           <span className="lead">Plan</span>
           <span className="ver">{planLabel(workspace)}</span>

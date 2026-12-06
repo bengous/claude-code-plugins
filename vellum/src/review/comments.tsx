@@ -136,11 +136,23 @@ function CardWords(props: { readonly annotation: Annotation }): JSX.Element {
         {!locked && (
           <div className="actions">
             {mark.kind === "comment" && (
-              <button type="button" disabled={off} onClick={() => reopen(mark.body)}>
+              <button
+                type="button"
+                disabled={off}
+                onClick={() => {
+                  reopen(mark.body);
+                }}
+              >
                 Edit
               </button>
             )}
-            <button type="button" disabled={off} onClick={() => removeAnnotation(annotation.id)}>
+            <button
+              type="button"
+              disabled={off}
+              onClick={() => {
+                removeAnnotation(annotation.id);
+              }}
+            >
               Delete
             </button>
             <button
@@ -171,10 +183,18 @@ function CardWords(props: { readonly annotation: Annotation }): JSX.Element {
         rows={3}
         aria-label="Comment"
         value={text}
-        onInput={(event) => type(event.currentTarget.value)}
+        onInput={(event) => {
+          type(event.currentTarget.value);
+        }}
       />
       <div className="actions">
-        <button type="button" disabled={text.trim() === ""} onClick={() => setOpen(false)}>
+        <button
+          type="button"
+          disabled={text.trim() === ""}
+          onClick={() => {
+            setOpen(false);
+          }}
+        >
           Done
         </button>
       </div>
@@ -217,7 +237,13 @@ function ChoiceCard(props: { readonly choice: SentChoice }): JSX.Element {
       {gone && <Tag>no longer in the mockup</Tag>}
       {!locked && (
         <div className="actions">
-          <button type="button" disabled={off} onClick={() => unchoose(named)}>
+          <button
+            type="button"
+            disabled={off}
+            onClick={() => {
+              unchoose(named);
+            }}
+          >
             Delete
           </button>
           {!gone && (
@@ -261,11 +287,17 @@ function Card(props: { readonly annotation: Annotation }): JSX.Element {
     <div
       className="card"
       id={`card-${annotation.id}`}
-      onMouseEnter={() => on(false)}
+      onMouseEnter={() => {
+        on(false);
+      }}
       onMouseLeave={off}
-      onFocusCapture={() => on(false)}
+      onFocusCapture={() => {
+        on(false);
+      }}
       onBlurCapture={off}
-      onClick={() => on(true)}
+      onClick={() => {
+        on(true);
+      }}
     >
       <div className="where" title={annotation.doc}>
         {docLabelOf(annotation.doc, view, docs)} · {whereOf(annotation.anchor)}
@@ -387,7 +419,9 @@ export function Comments(props: { readonly doc: GroupedDoc | null }): JSX.Elemen
           placeholder="General feedback on this document"
           disabled={locked || doc === null || editing}
           value={draft}
-          onInput={(event) => setTyped({ general: event.currentTarget.value })}
+          onInput={(event) => {
+            setTyped({ general: event.currentTarget.value });
+          }}
         />
         <div className="row">
           <Button

@@ -273,7 +273,9 @@ describe("run", () => {
 
       const thrown = [
         await run([nowhere]).catch((cause: unknown) => cause),
-        thrownBy(() => runSync([nowhere])),
+        thrownBy(() => {
+          runSync([nowhere]);
+        }),
       ];
 
       expect(thrown.map((cause) => cause instanceof LaunchError && errnoOf(cause))).toEqual([
@@ -292,7 +294,9 @@ describe("run", () => {
 
       const thrown = [
         await run([script]).catch((cause: unknown) => cause),
-        thrownBy(() => runSync([script])),
+        thrownBy(() => {
+          runSync([script]);
+        }),
       ];
 
       expect(thrown.map((cause) => cause instanceof LaunchError && errnoOf(cause))).toEqual([

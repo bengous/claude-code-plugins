@@ -1037,7 +1037,9 @@ export function createPage() {
 
       if (pending !== null) clearTimeout(pending);
 
-      pending = setTimeout(() => write(draftShown()), TYPED_WRITE_MS);
+      pending = setTimeout(() => {
+        write(draftShown());
+      }, TYPED_WRITE_MS);
     });
 
     const leave = (): void => {

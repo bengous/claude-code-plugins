@@ -102,7 +102,9 @@ function sse(queue: Queue, streams: Streams): Response {
       };
 
       streams.open += 1;
-      unsubscribe = queue.subscribe(({ workspace }) => send(workspace));
+      unsubscribe = queue.subscribe(({ workspace }) => {
+        send(workspace);
+      });
       send(await queue.workspace());
     },
     cancel() {

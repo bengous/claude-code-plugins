@@ -221,14 +221,18 @@ export function createView(sessionRoot: string, handlers: Handlers): View {
   const unpin = element("button", "unpin", "Unpin");
   unpin.type = "button";
   unpin.title = "Open the composer beside each pick again";
-  unpin.addEventListener("click", () => handlers.pin(null));
+  unpin.addEventListener("click", () => {
+    handlers.pin(null);
+  });
   grip.append(element("span", "dots"), summary, unpin);
   const chips = element("div", "chips");
 
   for (const label of LABELS) {
     const chip = element("button", "chip", label);
     chip.type = "button";
-    chip.addEventListener("click", () => handlers.label(label));
+    chip.addEventListener("click", () => {
+      handlers.label(label);
+    });
     chips.append(chip);
   }
 
@@ -303,7 +307,9 @@ export function createView(sessionRoot: string, handlers: Handlers): View {
   session.title = sessionTitle(sessionRoot);
   const toggle = element("button", "toggle");
   toggle.type = "button";
-  toggle.addEventListener("click", () => handlers.toggle());
+  toggle.addEventListener("click", () => {
+    handlers.toggle();
+  });
   head.append(dot, name, count, toggle, session);
   const list = element("div", "list");
   const foot = element("div", "foot");
@@ -311,7 +317,9 @@ export function createView(sessionRoot: string, handlers: Handlers): View {
   status.setAttribute("role", "status");
   const send = element("button", "send");
   send.type = "button";
-  send.addEventListener("click", () => handlers.sendAll());
+  send.addEventListener("click", () => {
+    handlers.sendAll();
+  });
   foot.append(status, send);
   panel.append(head, list, foot);
 
@@ -334,7 +342,9 @@ export function createView(sessionRoot: string, handlers: Handlers): View {
     "keypress",
     "input",
   ]) {
-    host.addEventListener(type, (event) => event.stopPropagation());
+    host.addEventListener(type, (event) => {
+      event.stopPropagation();
+    });
   }
 
   document.documentElement.append(host);
@@ -424,20 +434,32 @@ export function createView(sessionRoot: string, handlers: Handlers): View {
         ...tray.items.map((item) => {
           const card = element("div", "card");
           card.tabIndex = 0;
-          card.addEventListener("pointerenter", () => handlers.preview(item.id));
-          card.addEventListener("pointerleave", () => handlers.preview(null));
-          card.addEventListener("focusin", () => handlers.preview(item.id));
-          card.addEventListener("focusout", () => handlers.preview(null));
+          card.addEventListener("pointerenter", () => {
+            handlers.preview(item.id);
+          });
+          card.addEventListener("pointerleave", () => {
+            handlers.preview(null);
+          });
+          card.addEventListener("focusin", () => {
+            handlers.preview(item.id);
+          });
+          card.addEventListener("focusout", () => {
+            handlers.preview(null);
+          });
           const what = element("div", "summary", summaryOf(item.selection.targets));
           const { label } = item.selection;
           const words = element("div", "note", item.selection.note);
           const actions = element("div", "actions");
           const one = element("button", "", "Send");
           one.type = "button";
-          one.addEventListener("click", () => handlers.sendOne(item.id));
+          one.addEventListener("click", () => {
+            handlers.sendOne(item.id);
+          });
           const drop = element("button", "", "Remove");
           drop.type = "button";
-          drop.addEventListener("click", () => handlers.remove(item.id));
+          drop.addEventListener("click", () => {
+            handlers.remove(item.id);
+          });
           actions.append(one, drop);
           card.append(
             what,

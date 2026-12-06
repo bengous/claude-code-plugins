@@ -133,7 +133,7 @@ async function failedRounds(
 ): Promise<string> {
   const [filter = ""] = await roundFilters(file);
 
-  return runJq(
+  return await runJq(
     filter,
     pages.map((runs) => ({ check_runs: runs })),
     since,
@@ -150,7 +150,7 @@ async function headRound(
 ): Promise<string> {
   const [, filter = ""] = await roundFilters(file);
 
-  return runJq(filter, { check_runs: runs }, "", trunk);
+  return await runJq(filter, { check_runs: runs }, "", trunk);
 }
 
 test.each(WORKFLOWS)(

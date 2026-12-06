@@ -54,7 +54,9 @@ const MARKER_PATH = join(homedir(), ".claude", ".session-archive-last-run");
 let log = console.log;
 
 function useStderrLog() {
-  log = (...args: unknown[]) => console.error(...args);
+  log = (...args: unknown[]) => {
+    console.error(...args);
+  };
 }
 
 // Why a session was kept or a pass failed -- stderr in CLI mode, a log file in background mode,
@@ -713,7 +715,7 @@ export async function loadArchiveIndex(archiveDir: string): Promise<ArchiveIndex
     }
 
     parsed.entries = parsed.entries.filter(
-      (e: ArchiveEntry) => e.sessionId && isSessionUuid(e.sessionId),
+      (e: ArchiveEntry) => e.sessionId !== "" && isSessionUuid(e.sessionId),
     );
 
     // SAFETY: `version === 1` and `Array.isArray(entries)` are checked above,

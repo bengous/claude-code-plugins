@@ -264,7 +264,7 @@ async function readFindingsOrFailure(host: Host, root: string): Promise<Buffered
 async function readList(host: Host, root: string): Promise<string | null> {
   const path = `${root}/${LIST_FILE}`;
 
-  return (await host.exists(path)) ? host.read(path) : null;
+  return (await host.exists(path)) ? await host.read(path) : null;
 }
 
 export async function scanRepo(

@@ -231,8 +231,12 @@ function children(on: On, seen: World, spawn: Spawn): void {
       select: (selection) => {
         child.write(JSON.stringify({ type: "selection", ...selection }));
       },
-      exit: (how) => ended({ exit: how }),
-      fail: (cause) => ended({ fail: cause }),
+      exit: (how) => {
+        ended({ exit: how });
+      },
+      fail: (cause) => {
+        ended({ fail: cause });
+      },
       killed: () => life.killed,
       alive: () => life.end === null,
     };

@@ -185,7 +185,7 @@ async function chooseSource(root: PluginDir, plugin: PluginName): Promise<Plugin
 
   return source.kind === "checkout"
     ? source.dir
-    : materialize(main, source.ref, source.hasLocalBranch);
+    : await materialize(main, source.ref, source.hasLocalBranch);
 }
 
 export function claudeArgv(pluginDirs: string[], claudeArgs: string[]): string[] {

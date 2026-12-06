@@ -131,7 +131,9 @@ describe("doctor", () => {
 
     const code = await runDoctor({
       cwd: temp.repo,
-      print: (line) => lines.push(line),
+      print: (line) => {
+        lines.push(line);
+      },
       runner: () => Promise.resolve({ kind: "timedOut", stdout: "", stderr: "", timeoutMs: 1 }),
     });
 
@@ -305,7 +307,13 @@ describe("doctor", () => {
     writeConfig(broken, '{ "fixers": { "f": { "on": "**", "file": "true {file}" } } }');
     const lines: string[] = [];
 
-    const code = await runDoctor({ cwd: broken, home, print: (line) => lines.push(line) });
+    const code = await runDoctor({
+      cwd: broken,
+      home,
+      print: (line) => {
+        lines.push(line);
+      },
+    });
 
     expect(code).toBe(1);
     expect(lines.at(-1)).toStartWith("agent-hooks: git ls-files -z failed (exit 128): fatal:");
@@ -328,7 +336,9 @@ describe("doctor", () => {
     await runDoctor({
       cwd: temp.repo,
       home,
-      print: (line) => lines.push(line),
+      print: (line) => {
+        lines.push(line);
+      },
       probeBudgetMs: 300,
     });
 

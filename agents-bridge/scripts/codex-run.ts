@@ -917,8 +917,12 @@ async function supervise(runDir: string, turn: number): Promise<void> {
     }, INTERRUPT_GRACE_MS).unref();
   };
 
-  process.on("SIGINT", () => interrupt("cancelled"));
-  process.on("SIGTERM", () => interrupt("cancelled"));
+  process.on("SIGINT", () => {
+    interrupt("cancelled");
+  });
+  process.on("SIGTERM", () => {
+    interrupt("cancelled");
+  });
 
   // Its own process group, so one kill reaches the commands codex runs.
   const spawned = spawn(CODEX_BIN, buildCodexArgs(run, spec, turnDir), {
@@ -939,12 +943,18 @@ async function supervise(runDir: string, turn: number): Promise<void> {
   if (existsSync(join(turnDir, "cancel-request")) || readEnding(turnDir) !== null)
     interrupt("cancelled");
 
-  const deadline = setTimeout(() => interrupt("deadline"), spec.deadline_seconds * 1000);
+  const deadline = setTimeout(() => {
+    interrupt("deadline");
+  }, spec.deadline_seconds * 1000);
 
   const codexExit = await new Promise<number>((done) => {
     giveUp = done;
-    spawned.on("error", () => done(127));
-    spawned.on("exit", (code, signal) => done(code ?? (signal === null ? 1 : 128)));
+    spawned.on("error", () => {
+      done(127);
+    });
+    spawned.on("exit", (code, signal) => {
+      done(code ?? (signal === null ? 1 : 128));
+    });
   });
 
   clearTimeout(deadline);
@@ -1278,17 +1288,17 @@ async function main(argv: string[]): Promise<number> {
     case "new":
       return commandNew(args);
     case "start":
-      return commandStart(args);
+      return await commandStart(args);
     case "resume":
-      return commandResume(args);
+      return await commandResume(args);
     case "wait":
-      return commandWait(args);
+      return await commandWait(args);
     case "status":
       report(envelope(runDirArg(args)));
 
       return 0;
     case "cancel":
-      return commandCancel(args);
+      return await commandCancel(args);
     case "models":
       return commandModels();
     case "__supervise":

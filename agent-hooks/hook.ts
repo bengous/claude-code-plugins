@@ -132,10 +132,9 @@ export async function raced<T>(
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const past = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`${hook} ran past its ${deadlineMs} ms deadline`)),
-      remaining,
-    );
+    timer = setTimeout(() => {
+      reject(new Error(`${hook} ran past its ${deadlineMs} ms deadline`));
+    }, remaining);
   });
 
   try {

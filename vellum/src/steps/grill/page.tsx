@@ -345,7 +345,12 @@ function EndedNotice(): JSX.Element | null {
       }}
     >
       <span>{endedOf(notice.decisions)}</span>
-      <Button size="sm" onClick={() => select(notice.file)}>
+      <Button
+        size="sm"
+        onClick={() => {
+          select(notice.file);
+        }}
+      >
         Read the transcript
       </Button>
     </Banner>
@@ -598,7 +603,9 @@ function RoundView(props: {
                 data-state={chip.state}
                 title={chipTitle(chip.state)}
                 aria-current={chip.id === current?.id ? "true" : undefined}
-                onClick={() => props.onPick(chip.id)}
+                onClick={() => {
+                  props.onPick(chip.id);
+                }}
               >
                 {chip.id}
               </Chip>
@@ -613,7 +620,9 @@ function RoundView(props: {
             <Button
               size="sm"
               aria-label={`Previous question, ${previous}`}
-              onClick={() => props.onPick(previous)}
+              onClick={() => {
+                props.onPick(previous);
+              }}
             >
               ‹ {previous}
             </Button>
@@ -623,7 +632,9 @@ function RoundView(props: {
             <Button
               size="sm"
               aria-label={`Next question, ${next}`}
-              onClick={() => props.onPick(next)}
+              onClick={() => {
+                props.onPick(next);
+              }}
             >
               {next} ›
             </Button>
@@ -648,16 +659,18 @@ function OpenGrill(props: { readonly state: Extract<GrillState, { kind: "open" }
   // A note in the draft is never hidden: the idle screen shows the foot that holds it.
   const footShown = phase !== "idle" || noting || own.note.trim() !== "";
 
-  const answer = (id: string, text: string): void =>
+  const answer = (id: string, text: string): void => {
     setTyped({
       grill: {
         ...pageStore.getState().typed.grill,
         [path]: { ...own, answers: { ...own.answers, [id]: text } },
       },
     });
+  };
 
-  const note = (text: string): void =>
+  const note = (text: string): void => {
     setTyped({ grill: { ...pageStore.getState().typed.grill, [path]: { ...own, note: text } } });
+  };
 
   const { open, waiting } = view;
   /** Bumped by All recommended: the question shown is drawn again, its choice read off the draft. */
@@ -690,7 +703,9 @@ function OpenGrill(props: { readonly state: Extract<GrillState, { kind: "open" }
     // once the bar's buttons, loaded with the review, have taken their height off the sheet.
     const frame = requestAnimationFrame(() => round.current?.scrollIntoView({ block: "start" }));
 
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
   }, [firstOpen]);
 
   useEffect(() => {
@@ -712,7 +727,15 @@ function OpenGrill(props: { readonly state: Extract<GrillState, { kind: "open" }
             {phase === "idle" && (
               <div className="row">
                 <EndGrill file={path} look="primary" />
-                {!footShown && <Button onClick={() => setNoting(true)}>Add a note</Button>}
+                {!footShown && (
+                  <Button
+                    onClick={() => {
+                      setNoting(true);
+                    }}
+                  >
+                    Add a note
+                  </Button>
+                )}
               </div>
             )}
             {phase === "stopped" && (
@@ -732,7 +755,9 @@ function OpenGrill(props: { readonly state: Extract<GrillState, { kind: "open" }
                       key={`${block.id}-${chosenAll}`}
                       block={block}
                       typing={own.answers[block.id]}
-                      onType={(text) => answer(block.id, text)}
+                      onType={(text) => {
+                        answer(block.id, text);
+                      }}
                     />
                   ) : (
                     <QuestionCard key={block.id} block={block} />
@@ -749,7 +774,9 @@ function OpenGrill(props: { readonly state: Extract<GrillState, { kind: "open" }
               aria-label="Anything else for Claude"
               placeholder="Anything else for Claude."
               value={own.note}
-              onInput={(event) => note(event.currentTarget.value)}
+              onInput={(event) => {
+                note(event.currentTarget.value);
+              }}
             />
             <p className="note">
               {open.length > 0

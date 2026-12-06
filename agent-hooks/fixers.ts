@@ -110,7 +110,7 @@ export async function runFixer(
   }
 
   if (fixer.run.kind === "file") {
-    return options.runner(argv.argv, {
+    return await options.runner(argv.argv, {
       cwd: options.root,
       timeoutMs: options.deadline.remaining(),
     });

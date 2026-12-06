@@ -19,7 +19,9 @@ function ImageDoc(props: RendererProps): JSX.Element {
           const image = event.currentTarget;
           setZoomable(image.naturalWidth > image.clientWidth);
         }}
-        onClick={() => setReal(zoomable && !real)}
+        onClick={() => {
+          setReal(zoomable && !real);
+        }}
       />
     </div>
   );

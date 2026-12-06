@@ -157,20 +157,28 @@ export class Queue {
 
     this.ports = {
       recordVersion: () => this.recordVersion(),
-      writeFile: async (file, text) =>
-        writeWhole(project, await this.doc(file), text, this.heldRetryMs()),
-      appendFile: async (file, text) => appendText(project, await this.doc(file), text),
-      exists: async (file) => fileExists(project, await this.doc(file)),
-      removeFile: async (file) => removeFile(project, await this.doc(file)),
+      writeFile: async (file, text) => {
+        await writeWhole(project, await this.doc(file), text, this.heldRetryMs());
+      },
+      appendFile: async (file, text) => {
+        await appendText(project, await this.doc(file), text);
+      },
+      exists: async (file) => await fileExists(project, await this.doc(file)),
+      removeFile: async (file) => {
+        await removeFile(project, await this.doc(file));
+      },
       relay: (entry) => this.relay(entry),
       returnToCall: (call, seq, text) => {
         this.returns.set(call, { seq, text });
         this.wake();
       },
       approveDirectory: (dir, notes) => this.approveDirectory(dir, notes),
-      journal: async (line) =>
-        appendText(project, await this.doc(JOURNAL_FILE), journalText(line, new Date())),
-      log: (text) => console.error(text),
+      journal: async (line) => {
+        await appendText(project, await this.doc(JOURNAL_FILE), journalText(line, new Date()));
+      },
+      log: (text) => {
+        console.error(text);
+      },
     };
   }
 
@@ -275,7 +283,9 @@ export class Queue {
   public subscribe(listener: (stage: Stage) => void): () => void {
     this.listeners.add(listener);
 
-    return () => this.listeners.delete(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   public async workspace(): Promise<PlanWorkspace> {
@@ -290,7 +300,9 @@ export class Queue {
   public onChannel(listener: (line: ChannelLine) => void): () => void {
     this.channelListeners.add(listener);
 
-    return () => this.channelListeners.delete(listener);
+    return () => {
+      this.channelListeners.delete(listener);
+    };
   }
 
   /** The channel's entries past `after`, read from where the review lives now. */

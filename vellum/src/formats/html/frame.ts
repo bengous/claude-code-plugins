@@ -481,7 +481,9 @@ document.addEventListener("keydown", onKey);
 document.addEventListener("keyup", onKey);
 
 // The keyup never arrives once the focus left: the page must hear the release from here.
-window.addEventListener("blur", () => hold(false));
+window.addEventListener("blur", () => {
+  hold(false);
+});
 
 let resend = 0;
 

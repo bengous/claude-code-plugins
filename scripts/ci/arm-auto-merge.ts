@@ -261,7 +261,7 @@ export async function arm(
 
   if (decision.kind === "skip") return `#${pull}: left as it is, ${decision.why}`;
 
-  return withAppToken(fetch, env, repo, async (app) => {
+  return await withAppToken(fetch, env, repo, async (app) => {
     const refusal = await mutate(fetch, env.graphql, app, ENABLE_AUTO_MERGE, current.node_id);
 
     if (refusal === null) return `#${pull}: auto-merge armed by the App`;

@@ -96,7 +96,9 @@ if (import.meta.main) {
   // Registered before the copy: one that fails halfway leaves the files it did write.
   let served: () => WipDir | FinalDir = () => dir;
 
-  process.on("exit", () => discard(project, served()));
+  process.on("exit", () => {
+    discard(project, served());
+  });
 
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, () => process.exit(0));

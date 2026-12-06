@@ -109,9 +109,15 @@ function hostOf($: EngineInterface): Host {
     spawnAgent: (args) => $.agent.spawn(args),
     listAgents: () => $.agent.list(),
     callTool: (call) => $.tool.call(call),
-    status: (text) => $.ui.status(text),
-    invalidate: () => $.ui.invalidate("ui.render"),
-    log: (text) => $.ui.log(text),
+    status: (text) => {
+      $.ui.status(text);
+    },
+    invalidate: () => {
+      $.ui.invalidate("ui.render");
+    },
+    log: (text) => {
+      $.ui.log(text);
+    },
     projectCwdFlag: () => $.env.get("CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"),
     setProjectCwdFlag: (value) => $.env.set("CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR", value),
   };
@@ -209,7 +215,9 @@ export const register: Register = (on) => {
         ({ deny }) => {
           if (deny !== undefined) unmoved(deny);
         },
-        (cause: unknown) => unmoved(String(cause)),
+        (cause: unknown) => {
+          unmoved(String(cause));
+        },
       );
     }
 
@@ -277,7 +285,7 @@ export const register: Register = (on) => {
     const host = hostOf($);
     become(host, await restore(host, state, wiring));
 
-    return next(e);
+    return await next(e);
   });
 
   on("skill.prompt", { skill: START_SKILL }, async ($, e, next) => {
@@ -340,7 +348,7 @@ export const register: Register = (on) => {
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
     const drawn = band;
 
-    if (drawn === null || e.props.hasSurvey) return next(e);
+    if (drawn === null || e.props.hasSurvey) return await next(e);
     const { Box, Text, Link } = $.ui.resolve(e);
     const separator = () => Text({ dimColor: true, children: SEPARATOR });
 
@@ -363,7 +371,7 @@ export const register: Register = (on) => {
   on("tool.check", async ($, e, next) => {
     const session = sessionOf(state);
 
-    if (session === null) return next(e);
+    if (session === null) return await next(e);
     const call = SHELLS.has(e.tool) ? shellCall(e.tool, e.input) : null;
     const moved = call === null ? null : shellVerdict(call, session.workdir);
 
@@ -451,13 +459,13 @@ export const register: Register = (on) => {
         }
       }
 
-      if (state.kind !== "live") return next(e);
+      if (state.kind !== "live") return await next(e);
 
       const refusal = engineExtensions
         .map((extension) => extension.refuses?.[name])
         .find((reason) => reason !== undefined);
 
-      return refusal === undefined ? next(e) : { deny: refusal };
+      return refusal === undefined ? await next(e) : { deny: refusal };
     },
   ).catch((_, e, next) => {
     const id = e.tool_use_id;
@@ -483,7 +491,7 @@ export const register: Register = (on) => {
       );
     }
 
-    return next(e);
+    return await next(e);
   });
 
   // The main loop's prompt row is kept just before the turn it starts, a relay's as a typed

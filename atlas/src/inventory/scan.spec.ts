@@ -32,7 +32,12 @@ describe("the patterns stay linear on a crafted file of FILE_BYTES", () => {
     ["Python import list", "b/c.py", `import ${sized("a, ")}`],
     ["environment reads", "a.ts", sized("process.env[")],
   ])("%s", (_, path, text) => {
-    expect(elapsed(() => [importsOf(TREE, path, text), envOf(path, text)])).toBeLessThan(BOUND_MS);
+    expect(
+      elapsed(() => {
+        importsOf(TREE, path, text);
+        envOf(path, text);
+      }),
+    ).toBeLessThan(BOUND_MS);
   });
 
   const repo = { files, goMains: new Set<string>() };
@@ -50,6 +55,10 @@ describe("the patterns stay linear on a crafted file of FILE_BYTES", () => {
     ["a Dockerfile of one long line", "Dockerfile", "Dockerfile", `ENV ${sized("A=1 ")}`],
     ["requirements of one long name", "requirements", "requirements.txt", sized("a")],
   ] as const)("%s", (_, kind, path, text) => {
-    expect(elapsed(() => stated(kind, path, text, repo))).toBeLessThan(BOUND_MS);
+    expect(
+      elapsed(() => {
+        stated(kind, path, text, repo);
+      }),
+    ).toBeLessThan(BOUND_MS);
   });
 });

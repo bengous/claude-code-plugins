@@ -849,7 +849,7 @@ describe("a server that ends", () => {
       spawn: async (child, run) => {
         if (run === 2) await seen.clock.sleep(1_000);
 
-        return STARTS(child, run);
+        return await STARTS(child, run);
       },
     });
 
