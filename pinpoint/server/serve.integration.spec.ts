@@ -691,7 +691,9 @@ describe("the server", () => {
       ),
     );
 
-    expect(answers.map(({ seq }) => seq).toSorted((a, b) => a - b)).toEqual([1, 2, 3, 4, 5]);
+    expect(answers.toSorted((a, b) => a.seq - b.seq)).toEqual(
+      [1, 2, 3, 4, 5].map((seq) => ({ seq })),
+    );
     expect(one.lines.slice(1).map((line) => line.type === "batch" && line.seq)).toEqual([
       1, 2, 3, 4, 5,
     ]);
