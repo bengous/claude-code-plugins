@@ -115,6 +115,11 @@ jobs:
     # owner's token, which pull_request_target would hand to it.
     if: needs.turn.outputs.go == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    # The token that sends the round's trace, which only a run on dev reaches. The job names no other secret of the
+    # environment, so the App's key stays out of it.
+    environment:
+      name: factory
+      deployment: false
     # Read access only: this job hands the pull request's text to a model.
     permissions:
       contents: read
@@ -212,9 +217,28 @@ jobs:
             !**/.claude/skills/
             !**/.claude/commands/
             !**/.claude/agents/
+      # The round's trace: the prompt, every text the reviewer writes, every tool it calls with its arguments, every
+      # call refused and every API request and response, which carry what the tools returned. Claude Code sends it as
+      # it goes, through OpenTelemetry, to the owner's private Axiom dataset, each event marked with the pull request,
+      # its head and this run: one head is one round. None of it reaches this public run: no artifact, and the token
+      # shows masked in the step's listing. Claude Code never exports the model's thinking. Without the token the
+      # trace is off and the review runs as before.
       - uses: anthropics/claude-code-action@v1.0.290
         id: review
         if: steps.start.outputs.started == 'true'
+        env:
+          CLAUDE_CODE_ENABLE_TELEMETRY: ${{ secrets.AXIOM_INGEST_TOKEN != '' && '1' || '0' }}
+          OTEL_LOGS_EXPORTER: otlp
+          OTEL_METRICS_EXPORTER: none
+          OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+          OTEL_EXPORTER_OTLP_ENDPOINT: https://eu-central-1.aws.edge.axiom.co
+          OTEL_EXPORTER_OTLP_HEADERS: Authorization=Bearer ${{ secrets.AXIOM_INGEST_TOKEN }},x-axiom-dataset=claude-logs
+          OTEL_LOGS_EXPORT_INTERVAL: 2000
+          OTEL_LOG_USER_PROMPTS: 1
+          OTEL_LOG_ASSISTANT_RESPONSES: 1
+          OTEL_LOG_TOOL_DETAILS: 1
+          OTEL_LOG_RAW_API_BODIES: 1
+          OTEL_RESOURCE_ATTRIBUTES: factory.job=review,github.repository=${{ github.repository }},github.pr=${{ github.event.pull_request.number }},github.sha=${{ github.event.pull_request.head.sha }},github.run_id=${{ github.run_id }},github.run_attempt=${{ github.run_attempt }}
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # The job's own read token. Without it the action trades an OIDC token for its app's token, and that
