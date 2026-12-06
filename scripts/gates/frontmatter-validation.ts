@@ -179,7 +179,7 @@ export function validateFrontmatter(filePath: string, content: string): Frontmat
   }
 
   try {
-    // SAFETY: a frontmatter block is a YAML mapping of keys to values; the checks below read it as one.
+    // SAFETY: this repository's frontmatter blocks are YAML mappings; one that parses to another value throws in the key checks and fails the gate.
     const frontmatter = parse(yaml, { strict: true }) as NonNullable<
       FrontmatterResult["frontmatter"]
     >;

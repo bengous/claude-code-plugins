@@ -186,7 +186,14 @@ test("a label is named with the line of the file it is on", () => {
     { path: "a.ts", text: 'x\ny\n{\n  label: "paused",\n  move: "add",' },
   ]);
 
-  expect(found.get("paused")).toBe("a.ts:3");
+  expect(found.get("paused")).toBe("a.ts:4");
+
+  const listed = labelsInCode(
+    [{ path: "b.ts", text: 'const OWNERS = [\n  "human-approved",\n  "frozen",\n];' }],
+    new Set(["human-approved"]),
+  );
+
+  expect(listed.get("frozen")).toBe("b.ts:3");
 });
 
 test("a label named inside a longer word is not counted as named", () => {
