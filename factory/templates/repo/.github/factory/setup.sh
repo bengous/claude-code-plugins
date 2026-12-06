@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Setup script of this repository's cloud environment, which .github/factory/environment.json declares.
 #
-# claude.ai keeps its own copy and nothing syncs the two: after a change here, the owner loads this file again in
-# the environment's settings, under Setup script. It runs as root before Claude Code starts, with the environment's
-# variables unset, and its filesystem is cached for the sessions that follow.
+# claude.ai runs it from the clone, through bootstrap.sh beside it, as root before Claude Code starts, with the
+# environment's variables unset, and caches its filesystem for the sessions that follow; .claude/hooks/cloud-tools.sh
+# runs it again at the start of a session whose cache ran another revision of it.
 #
 # It installs what a session cannot install for itself: the system packages of PACKAGES, mise, and the github-flow
 # plugin, which a cloud session does not install from .claude/settings.json as a local one does. The tools of the
@@ -62,8 +62,8 @@ trusted_config_paths = ["/"]
 SETTINGS
 }
 
-# What .claude/hooks/cloud-tools.sh compares with the file in the clone. claude.ai drops the file's final newline, so
-# both sides digest the text without it.
+# What .claude/hooks/cloud-tools.sh compares with the file in the clone. Both sides digest the text without its final
+# newline, which a copy loaded on claude.ai drops.
 write_revision() {
   [[ -f ${BASH_SOURCE[0]} ]] || return 1
 

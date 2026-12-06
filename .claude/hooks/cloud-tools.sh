@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# SessionStart, in a cloud session alone: installs the tools .github/factory/mise.lock records, which the
-# environment's setup script cannot do before the clone exists, and says so when the environment did not run
-# .github/factory/setup.sh as the clone holds it. A repository that declares no tools there installs none. What it
-# prints reaches the session as context. Never blocks the session.
+# SessionStart, in a cloud session alone: runs .github/factory/setup.sh as the clone holds it when the environment's
+# cached setup ran another revision of it, then installs the tools .github/factory/mise.lock records. A repository
+# that declares no tools there installs none. What it prints reaches the session as context. Never blocks the
+# session.
 set -uo pipefail
 
 [[ ${CLAUDE_CODE_REMOTE:-} == true ]] || exit 0
@@ -14,12 +14,37 @@ readonly SETUP=.github/factory/setup.sh
 readonly TOOLS=.github/factory
 readonly BIN_DIR="${HOME}/.local/bin"
 
-# claude.ai drops the final newline of the copy it runs, so both sides digest the text without it.
-text=$(<"${SETUP}")
-expected=$(printf '%s' "${text}" | sha256sum | cut -d ' ' -f 1)
+# The setup script records the digest of its text without the final newline, which a copy on claude.ai drops.
+revision() {
+  local text
+  text=$(<"${SETUP}")
+  printf '%s' "${text}" | sha256sum | cut -d ' ' -f 1
+}
+
+# claude.ai skips the setup while the environment's cache lasts, so a change to the script reaches the cache only
+# when it is rebuilt: until then each session runs the clone's script itself.
+expected=$(revision)
 ran=$(cat "${HOME}/.cloud-env-setup.revision" 2>/dev/null)
+# The setup gets SETUP_SECONDS of the hook's timeout in .claude/settings.json, so the mise install below keeps the rest.
+readonly SETUP_SECONDS=120
 if [[ ${ran} != "${expected}" ]]; then
-  echo "This cloud environment did not run ${SETUP} as this clone holds it (ran: ${ran:-none}). A tool or a package the script installs may be missing: the owner loads the file again in the environment's settings on claude.ai."
+  timeout "${SETUP_SECONDS}" bash "${SETUP}" >/dev/null 2>&1
+  status=$?
+  now=$(cat "${HOME}/.cloud-env-setup.revision" 2>/dev/null)
+  # setup.sh records its revision whatever its steps gave, and logs each step that failed.
+  failed=$(grep -F '[cloud-setup] FAILED' "${HOME}/.cloud-env-setup.log" 2>/dev/null)
+  if [[ ${status} -eq 124 ]]; then
+    echo "This cloud environment's cache ran another ${SETUP} than this clone's (ran: ${ran:-none}), and running the clone's was stopped after ${SETUP_SECONDS} s: a tool or a package it installs may be missing. Its log:"
+    tail -n 20 "${HOME}/.cloud-env-setup.log" 2>/dev/null
+  elif [[ ${now} != "${expected}" ]]; then
+    echo "This cloud environment's cache ran another ${SETUP} than this clone's (ran: ${ran:-none}), and running the clone's did not finish: a tool or a package it installs may be missing. Its log:"
+    tail -n 20 "${HOME}/.cloud-env-setup.log" 2>/dev/null
+  elif [[ -n ${failed} ]]; then
+    echo "This cloud environment's cache ran another ${SETUP} than this clone's (ran: ${ran:-none}), so this session ran the clone's, and a step of it failed: a tool or a package it installs may be missing. From ~/.cloud-env-setup.log:"
+    echo "${failed}"
+  else
+    echo "This cloud environment's cache ran another ${SETUP} than this clone's (ran: ${ran:-none}), so this session ran the clone's; its log is ~/.cloud-env-setup.log."
+  fi
 fi
 
 [[ -f ${TOOLS}/mise.toml ]] || exit 0

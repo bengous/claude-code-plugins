@@ -66,11 +66,11 @@ A cloud session starts from a fresh clone and gets nothing of the owner's machin
 | What a session gets | Declared in | Reaches a session |
 |---|---|---|
 | Hosts it may reach, variables | `.github/factory/environment.json` | once the owner applied it to the environment on claude.ai |
-| System packages, mise | `.github/factory/setup.sh` | once the owner loaded the file in the environment's settings |
+| System packages, mise | `.github/factory/setup.sh` | through the clone: the environment's setup script, `.github/factory/bootstrap.sh`, loaded once, runs it; `.claude/hooks/cloud-tools.sh` runs it at a session start while the environment's cache holds another revision |
 | Tools and their versions | `.github/factory/mise.toml` and its `mise.lock`, where the repository has them | at each session start, by `.claude/hooks/cloud-tools.sh` |
 | Instructions, skills, hooks, MCP servers | `CLAUDE.md`, `.claude/`, `.mcp.json` | with the clone |
 
-Each repository has its own environment on claude.ai, which keeps its own copy of the declaration: only the owner changes it there. A session cannot change it, and names what it lacks instead: a session stopped by a host or a package opens a pull request on the declaration, and `cloud-tools.sh` tells a session when the environment ran another setup script than its clone's. A secret's value never enters `environment.json`: `check.ts` refuses any value but `<redacted>` on a variable whose name has a word ending in `secret`, `token`, `password`, `credential` or `key`.
+Each repository has its own environment on claude.ai, which keeps its own copy of the declaration: only the owner changes it there. A session cannot change it, and names what it lacks instead: a session stopped by a host or a package opens a pull request on the declaration, and `cloud-tools.sh` runs the clone's setup script at the start of a session whose environment ran another one. A secret's value never enters `environment.json`: `check.ts` refuses any value but `<redacted>` on a variable whose name has a word ending in `secret`, `token`, `password`, `credential` or `key`.
 
 ## Labels
 
@@ -116,6 +116,7 @@ templates/
 │   │   ├── deep-review-paths
 │   │   ├── factory/
 │   │   │   ├── environment.json   the cloud environment's network, variables and setup script
+│   │   │   ├── bootstrap.sh       the setup script claude.ai keeps: runs the clone's setup.sh
 │   │   │   ├── setup.sh           what the environment installs before Claude Code starts
 │   │   │   ├── tier.ts            the floor, the Renovate update rule, the call to the classifier, the replay of the cases
 │   │   │   ├── signed-check.ts    signs the owner gate's verdict as the factory's App: `owner-gate (signed)`
@@ -153,7 +154,7 @@ A template changes only after the same change has run in a trial repository. A p
 
 | Script | What it does |
 |--------|--------------|
-| `scripts/install.ts environment [--target] [--force]` | Writes the declaration of the repository's cloud environment, `.github/factory/environment.json` and `.github/factory/setup.sh`, into a working tree: the environment exists before the routine that runs in it. |
+| `scripts/install.ts environment [--target] [--force]` | Writes the declaration of the repository's cloud environment, `.github/factory/environment.json`, `bootstrap.sh` and `setup.sh`, into a working tree: the environment exists before the routine that runs in it. |
 | `scripts/install.ts repo --owner --repo --routine --branch --ci [--target] [--force]` | Renders `templates/repo/` into a working tree, but for the declaration `environment` writes, and merges the factory's hooks into its `.claude/settings.json`, keeping what the file holds. Refuses to overwrite a file that differs unless `--force`; prints `wrote`, `identical`, `overwrote` or `refused` per file, `merged`, `identical` or `refused` for the settings. No GitHub call, no commit. |
 | `scripts/install.ts prompt --repo --branch --dir [--force]` | Renders the routine's `prompt.md` into a directory: the fixed prompt that has the Worker read `.github/factory/worker.md` on the branch and follow it. |
 | `scripts/github.ts plan\|apply\|guide --repo <owner/name> [--app-id <id>]` | `plan` reads, through `gh`, what the factory sets on GitHub by itself and prints each step it would take; `apply` takes them: the labels, auto-merge and squash merge, one ruleset on the default branch (the checks `test`, `review`, `owner-gate`, resolved threads, squash, no bypass actor), created or completed in place with every rule it holds kept, and the protected environment `factory` whose deployment branch is the default one alone. With `--app-id`, once that environment holds `AGENTS_APP_ID` and `AGENTS_APP_KEY`, it adds to the ruleset the check `owner-gate (signed)` from that App alone. A step in place prints `identical`: a second run writes nothing. `guide` prints each gesture only the owner can make, with a link that opens the page, the value to type, why it matters and what it unlocks: the Claude GitHub App, the factory's App through GitHub's registration form filled by URL parameters, its id and key into the environment `factory`, `CLAUDE_CODE_OAUTH_TOKEN`, the cloud environment, the routine's trigger and `ROUTINE_FIRE_TOKEN`, and on a public repository the Actions policy for `pull_request_target`. No secret's value passes through it. |

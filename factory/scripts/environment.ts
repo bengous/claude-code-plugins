@@ -3,8 +3,11 @@
 /** Where a repository declares the cloud environment its sessions run in. */
 export const ENVIRONMENT = ".github/factory/environment.json";
 
-/** The one setup script a declaration names: the file the install writes beside it. */
+/** What installs the environment: the clone's file, which the declared script runs. */
 export const SETUP_SCRIPT = ".github/factory/setup.sh";
+
+/** The one setup script a declaration names and claude.ai keeps: it runs the clone's SETUP_SCRIPT, so it never changes. */
+export const DECLARED_SETUP = ".github/factory/bootstrap.sh";
 
 /** What stands for the value of a secret's variable, whose real value stays on claude.ai. */
 export const REDACTED = "<redacted>";
@@ -100,8 +103,8 @@ export function declarationProblems(text: string): string[] {
     ...keyProblems(parsed, KEYS, ""),
     ...("network" in parsed ? networkProblems(parsed["network"]) : []),
     ...("environment_variables" in parsed ? variableProblems(parsed["environment_variables"]) : []),
-    ...(!("setup_script" in parsed) || parsed["setup_script"] === SETUP_SCRIPT
+    ...(!("setup_script" in parsed) || parsed["setup_script"] === DECLARED_SETUP
       ? []
-      : [`setup_script is not ${SETUP_SCRIPT}`]),
+      : [`setup_script is not ${DECLARED_SETUP}`]),
   ];
 }

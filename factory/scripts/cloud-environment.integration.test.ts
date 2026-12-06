@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { run } from "../lib/platform/process.ts";
-import { SETUP_SCRIPT } from "./environment.ts";
+import { DECLARED_SETUP, SETUP_SCRIPT } from "./environment.ts";
 import { REPO_PREFIX, TEMPLATES_DIR } from "./templates.ts";
 
 const HOOK = join(TEMPLATES_DIR, REPO_PREFIX, ".claude/hooks/cloud-tools.sh");
@@ -24,7 +24,17 @@ const SETUP_TEMPLATE = readFileSync(join(TEMPLATES_DIR, REPO_PREFIX, SETUP_SCRIP
 const TOOLS = ".github/factory";
 
 /** Every program the hook starts but `mise`, so a test chooses whether the session has one. */
-const HOOK_PROGRAMS = ["bash", "sha256sum", "cut", "cat", "tail", "mkdir", "ln"] as const;
+const HOOK_PROGRAMS = [
+  "bash",
+  "sha256sum",
+  "cut",
+  "cat",
+  "tail",
+  "mkdir",
+  "ln",
+  "grep",
+  "timeout",
+] as const;
 
 /** The programs the setup script starts beside the five each test stubs. */
 const SETUP_PROGRAMS = ["mktemp", "rm", "tee"] as const;
@@ -187,16 +197,31 @@ describe("cloud-tools.sh", () => {
     expect(fileOf(join(home, "mise.calls"))).toBe("");
   });
 
-  test("names the setup script when the environment ran another one, or none", async () => {
+  test("runs the clone's setup script when the environment's cache ran another one, or none", async () => {
+    const clone = `${SETUP_TEMPLATE}# a revision the cache never ran\n`;
+
+    writeFileSync(join(project, SETUP_SCRIPT), clone);
     writeFileSync(join(home, ".cloud-env-setup.revision"), "0000\n");
+    linkPrograms(SETUP_PROGRAMS);
 
     expect((await runHook()).stdout).toContain(
-      `did not run ${SETUP_SCRIPT} as this clone holds it (ran: 0000)`,
+      `cache ran another ${SETUP_SCRIPT} than this clone's (ran: 0000), so this session ran the clone's`,
     );
+    expect(fileOf(join(home, ".cloud-env-setup.revision")).trim()).toBe(revisionOf(clone));
+    expect((await runHook()).stdout).toBe("");
+  });
 
+  test("says what failed when the clone's setup script does not record its revision", async () => {
+    writeFileSync(
+      join(project, SETUP_SCRIPT),
+      '#!/usr/bin/env bash\necho "[cloud-setup] FAILED  mise" >"$HOME/.cloud-env-setup.log"\n',
+    );
     rmSync(join(home, ".cloud-env-setup.revision"));
 
-    expect((await runHook()).stdout).toContain("(ran: none)");
+    const { stdout } = await runHook();
+
+    expect(stdout).toContain("(ran: none), and running the clone's did not finish");
+    expect(stdout).toContain("[cloud-setup] FAILED  mise");
   });
 
   test("says so and lets the session start when the environment has no mise", async () => {
@@ -218,6 +243,56 @@ describe("cloud-tools.sh", () => {
     expect(stdout).toContain("mise install failed");
     expect(stdout).toContain("no lockfile URL for linux-x64");
     expect(existsSync(join(home, ".local/bin/bun"))).toBe(false);
+  });
+});
+
+/** A clone claude.ai made under `clones`, whose setup script records that it ran. */
+function makeClone(clones: string, name: string): void {
+  mkdirSync(join(clones, "user", name, TOOLS), { recursive: true });
+  writeFileSync(
+    join(clones, "user", name, SETUP_SCRIPT),
+    `printf '%s' "${name}" >>"$HOME/setup.ran"\n`,
+  );
+}
+
+describe("bootstrap.sh", () => {
+  const BOOTSTRAP = readFileSync(join(TEMPLATES_DIR, REPO_PREFIX, DECLARED_SETUP), "utf8");
+
+  /** Runs the declared script as claude.ai does, with the clones under `clones` in place of claude.ai's clone directory. */
+  function runBootstrap(clones: string): ReturnType<typeof runScript> {
+    const copy = join(root, "bootstrap-as-claude-ai-runs-it.sh");
+
+    writeFileSync(
+      copy,
+      asClaudeAiHoldsIt(BOOTSTRAP.replace(/^readonly HOMES=.*$/mu, `readonly HOMES=${clones}`)),
+    );
+
+    if (!existsSync(join(bin, "tee"))) linkPrograms(["tee"]);
+
+    return runScript(copy, {});
+  }
+
+  test("runs the setup script of the clone claude.ai made before it", async () => {
+    const clones = join(root, "clones");
+
+    makeClone(clones, "repository");
+
+    expect((await runBootstrap(clones)).exitCode).toBe(0);
+    expect(fileOf(join(home, "setup.ran"))).toBe("repository");
+  });
+
+  test("runs none and lets the sessions start when it finds no clone, or two", async () => {
+    const clones = join(root, "clones");
+
+    mkdirSync(clones);
+    expect(await runBootstrap(clones)).toMatchObject({ exitCode: 0 });
+    expect(fileOf(join(home, ".cloud-env-setup.log"))).toContain("FAILED  0 clones hold");
+
+    makeClone(clones, "one");
+    makeClone(clones, "two");
+    expect(await runBootstrap(clones)).toMatchObject({ exitCode: 0 });
+    expect(fileOf(join(home, "setup.ran"))).toBe("");
+    expect(fileOf(join(home, ".cloud-env-setup.log"))).toContain("FAILED  2 clones hold");
   });
 });
 

@@ -19,7 +19,7 @@ import {
   VERIFY_HOOK,
   VERIFY_SKILL,
 } from "./check.ts";
-import { ENVIRONMENT, SETUP_SCRIPT } from "./environment.ts";
+import { DECLARED_SETUP, ENVIRONMENT, SETUP_SCRIPT } from "./environment.ts";
 import { type GhAnswer, LABELS, parseRuleLines } from "./gh.ts";
 import { APP_SECRETS, type AppEnvironment, appEnvironmentOf } from "./github.ts";
 import { CLAUDE_MD_SECTIONS, readTemplates, REPO_PREFIX } from "./templates.ts";
@@ -163,6 +163,9 @@ describe("evaluate", () => {
 
     expect(lines).toContain(
       `missing  ${ENVIRONMENT} on main: run install.ts environment, then land it on main`,
+    );
+    expect(lines).toContain(
+      `missing  ${DECLARED_SETUP} on main: run install.ts environment, then land it on main`,
     );
     expect(lines).toContain(
       `missing  ${SETUP_SCRIPT} on main: run install.ts environment, then land it on main`,
@@ -356,6 +359,13 @@ describe("what the required files say", () => {
     expect(format(evaluate(older))).toContain(
       "remove it and run install.ts repo, which writes the template's",
     );
+  });
+
+  test("a declared setup script that does not run the clone's setup.sh is missing", () => {
+    const copy = withFile(DECLARED_SETUP, "#!/usr/bin/env bash\napt-get install -y jq\n");
+
+    expect(missing(copy)).toEqual([`${DECLARED_SETUP} runs the clone's ${SETUP_SCRIPT}`]);
+    expect(format(evaluate(copy))).toContain("load it once in the environment's settings");
   });
 
   test("a setup script that installs no github-flow plugin is missing, with the step to add", () => {
@@ -730,7 +740,7 @@ describe("the environment factory", () => {
 describe("the report's count", () => {
   test("a repository set up counts every kind ok", () => {
     expect(tally(evaluate(COMPLETE))).toBe(
-      "gestures: automatic 19/19 ok, guided 5/5 ok, owner's 43/43 ok",
+      "gestures: automatic 19/19 ok, guided 5/5 ok, owner's 45/45 ok",
     );
   });
 
@@ -740,7 +750,7 @@ describe("the report's count", () => {
     );
 
     expect(report.split("\n").at(-1)).toBe(
-      "gestures: automatic 9/19 ok, guided 3/5 ok, owner's 43/43 ok",
+      "gestures: automatic 9/19 ok, guided 3/5 ok, owner's 45/45 ok",
     );
   });
 });
