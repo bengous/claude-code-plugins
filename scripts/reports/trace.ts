@@ -78,7 +78,7 @@ export function detailQuery(
   prs: readonly string[],
 ): string {
   const who = [
-    ...(sessions.length > 0 ? [`session in ${list(sessions)}`] : []),
+    ...(sessions.length > 0 ? [`(session in ${list(sessions)} and job == "")`] : []),
     ...(prs.length > 0 ? [`(job == "review" and pr in ${list(prs)})`] : []),
   ];
 
@@ -131,7 +131,7 @@ export function chronology(
     }
 
     const spoke = details.filter(
-      (detail) => detail.session === dispatch.session && detail.job !== "review",
+      (detail) => detail.session === dispatch.session && detail.job === "",
     );
 
     const events = spoke.reduce((sum, detail) => sum + detail.n, 0);

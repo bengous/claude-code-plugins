@@ -81,6 +81,29 @@ const SKELETON = new Map([
 ]);
 
 const DETAIL = [
+  // The fires' own records, which carry the sessions they started and are no event of theirs.
+  {
+    session: "cse_a",
+    job: "dispatch",
+    pr: "",
+    sha: "",
+    run: "100",
+    n: 1,
+    first: "2026-12-07T10:00:00Z",
+    last: "2026-12-07T10:00:00Z",
+    mentions: 0,
+  },
+  {
+    session: "cse_b",
+    job: "dispatch",
+    pr: "",
+    sha: "",
+    run: "101",
+    n: 1,
+    first: "2026-12-07T11:00:00Z",
+    last: "2026-12-07T11:00:00Z",
+    mentions: 0,
+  },
   {
     session: "cse_a",
     job: "",
@@ -187,7 +210,7 @@ test("an issue the workflows and its session recorded end to end reads as one ch
     "/v1/query/_apl?format=tabular",
   ]);
   expect(asked[0]?.auth).toBe("Bearer xaat-read");
-  expect(asked[1]?.apl).toContain(`session in ("cse_a")`);
+  expect(asked[1]?.apl).toContain(`(session in ("cse_a") and job == "")`);
 });
 
 test("a silent session fails the check and is named", async () => {

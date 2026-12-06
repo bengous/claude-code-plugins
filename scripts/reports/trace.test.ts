@@ -71,8 +71,21 @@ const ROUND: Detail = {
   mentions: 0,
 };
 
+/** The fire's own record, which carries the session it started: no event of that session. */
+const FIRED: Detail = {
+  session: "cse_abc",
+  job: "dispatch",
+  pr: "",
+  sha: "",
+  run: "100",
+  n: 1,
+  first: "2026-12-07T10:00:00Z",
+  last: "2026-12-07T10:00:00Z",
+  mentions: 0,
+};
+
 test("an issue dispatched, spoken for, gated, reviewed and merged in order is complete, its steps in time order", () => {
-  const result = chronology(701, [MERGE, GATE, DISPATCH], [ROUND, SESSION]);
+  const result = chronology(701, [MERGE, GATE, DISPATCH], [ROUND, FIRED, SESSION]);
 
   expect(result.gaps).toEqual([]);
   expect(result.lines.map((line) => line.text)).toEqual([
@@ -84,8 +97,8 @@ test("an issue dispatched, spoken for, gated, reviewed and merged in order is co
   ]);
 });
 
-test("a dispatched session that sent nothing of its own is a silent session", () => {
-  expect(chronology(701, [DISPATCH, GATE, MERGE], [ROUND]).gaps).toEqual([
+test("a dispatched session that sent nothing of its own is a silent session, its fire's record aside", () => {
+  expect(chronology(701, [DISPATCH, GATE, MERGE], [FIRED, ROUND]).gaps).toEqual([
     "silent session cse_abc: no event of its own",
   ]);
 });
@@ -147,7 +160,9 @@ test("the skeleton query matches the issue alone among the issues a step answers
 test("the detail query reads the sessions and the review rounds of the pull requests", () => {
   const apl = detailQuery(701, ["cse_abc"], ["750"]);
 
-  expect(apl).toContain(`where session in ("cse_abc") or (job == "review" and pr in ("750"))`);
+  expect(apl).toContain(
+    `where (session in ("cse_abc") and job == "") or (job == "review" and pr in ("750"))`,
+  );
   expect(apl).toContain(`contains "#701"`);
 });
 
