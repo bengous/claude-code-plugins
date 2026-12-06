@@ -60,8 +60,7 @@
         "typescript/no-unsafe-call": "off",
         "typescript/no-unsafe-member-access": "off",
         "typescript/no-unsafe-return": "off",
-        "typescript/strict-boolean-expressions": "off",
-        "typescript/strict-void-return": "off"
+        "typescript/strict-boolean-expressions": "off"
       }
     },
     {
@@ -224,6 +223,7 @@
         "allowNullableString": true
       }
     ],
+    "typescript/strict-void-return": "off",
     "typescript/switch-exhaustiveness-check": [
       "error",
       {

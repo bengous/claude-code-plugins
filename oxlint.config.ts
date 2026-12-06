@@ -73,6 +73,11 @@ export default defineConfig({
     // a `try` around the return catches it.
     "typescript/return-await": ["error", "always"],
 
+    // A promise handed to a `void` callback is no-misused-promises', and a value dropped by an
+    // array method is array-callback-return's; what is left, a `push` or a `delete` answered into
+    // a callback that ignores it, costs this rule about 14 s of each whole-repository lint.
+    "typescript/strict-void-return": "off",
+
     // Size metrics demand a structural rewrite of the script layer, which is
     // out of scope here. Re-enable them behind a dedicated refactor.
     "max-lines": "off",
@@ -170,7 +175,6 @@ export default defineConfig({
         "typescript/no-unsafe-member-access": "off",
         "typescript/no-unsafe-return": "off",
         "typescript/strict-boolean-expressions": "off",
-        "typescript/strict-void-return": "off",
       },
     },
     {
