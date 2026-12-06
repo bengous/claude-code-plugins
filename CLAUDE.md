@@ -32,13 +32,16 @@ A pull request that changes how this repository's factory is assembled, its work
 
 ## Review comments
 
-Each finding of the review starts with `**Important**` or `**Nit**`.
+Each finding of the review starts with `**Important**` or `**Nit**`. Every thread gets an answer in it, then is resolved, but for an Important finding you dispute (below): GitHub merges only once every thread is resolved.
 
 - An Important finding: fix it. One that names a class of occurrences is fixed in every one of them, by one change.
-- A Nit: reply in its thread with your reason in one line, resolve the thread and push nothing for it.
+- A Nit that names a real defect of the change: fix it as an Important one, and reply with the commit that fixes it.
+- Any other Nit: reply in its thread with your reason in one line, resolve the thread and push nothing for it.
 - A style preference: decline it in one line in its thread and resolve the thread.
 
-Each round ends with one review of the factory whose body reads `Tour n/3`, its findings in threads under it. A round with an Important finding turns the pull request back into a draft: fix it, resolve its thread, then mark the pull request ready again. A round with none says it is ready to merge, and the pull request stays ready.
+The Stop hook `.claude/hooks/review-threads.ts` wakes your session while a thread of your branch's pull request waits on your answer; on the owner's machine it first waits, in the background, for the round's recap on the head.
+
+Each round ends with one review of the factory whose body reads `Tour n/3`, its findings in threads under it. A round with an Important finding turns the pull request back into a draft: fix it, resolve its thread, then mark the pull request ready again. A round with none leaves the pull request ready: its recap says it is ready to merge, or, when it posted Nits, asks you to reply in and resolve each thread, since GitHub merges only once every thread is resolved.
 
 The `review` check fails while the review has an Important finding, and only the next review clears it: push a fix. If you think an Important finding is wrong, reply in its thread with your reason, leave the thread open and mark the pull request ready, with no push for it: the review then counts it again only when the code shows your reason wrong.
 
@@ -66,6 +69,8 @@ A failed `conflict` status means the pull request conflicts with `dev`. Merge `d
 The `owner-gate` check gives every pull request a tier from its change. `tier:low` merges once `test` and `review` are green. `tier:human` waits for the owner's `human-approved` label; a change that touches a path of `CODEOWNERS`, other than a test file, is always `human`, and so is a change to a file such a path imports.
 
 A pull request against another base than `dev` stays red on `owner-gate` and `review`; after its base is changed to `dev`, a push runs them again.
+
+A pull request that answers an issue labelled `exploratory` carries a report: the gate holds it, whatever its tier, until the owner adds `merge-report`; he reads it, comments on it and closes it, which closes its issue. Push no fix for that hold, and never add `merge-report` yourself.
 
 A red `owner-gate` is the owner's to clear: push nothing for it, and never add `human-approved` or `floor-lifted` yourself. A push removes that label, so push to an approved pull request only to fix a red check.
 

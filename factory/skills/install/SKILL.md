@@ -41,7 +41,7 @@ A cloud session gets nothing of the owner's machine: no user `CLAUDE.md`, skill,
 "${CLAUDE_PLUGIN_ROOT}/scripts/install.ts" environment
 ```
 
-It writes `.github/factory/environment.json` and `.github/factory/setup.sh`. Read how the repository builds and tests itself, its CI workflow first, then write with the owner what a session needs there and the cloud image lacks. Add nothing a run of the code does not need.
+It writes `.github/factory/environment.json`, `.github/factory/bootstrap.sh` and `.github/factory/setup.sh`. Read how the repository builds and tests itself, its CI workflow first, then write with the owner what a session needs there and the cloud image lacks. Add nothing a run of the code does not need.
 
 - `allowed_hosts` in `environment.json`: each host the build, the tests or the documentation the Worker must read are fetched from, beyond GitHub and the package registries, which `allow_package_managers` covers. A domain alone, with no scheme and no path.
 - `environment_variables`: plain values. The file is as public as the repository: a variable whose name has a word ending in `secret`, `token`, `password`, `credential` or `key`, as `NPM_TOKEN` has and `MAX_OUTPUT_TOKENS` has not, is written with the value `"<redacted>"`, which `check.ts` holds it to, and its real value goes on the environment alone. A secret under another name stays out of the file.
@@ -61,12 +61,12 @@ Only the owner creates it, on claude.ai/code: the environment selector, *New env
 - *Name*: `<repo name>`;
 - *Repositories*: none; remove the one the dialog filled in;
 - *Network access*: *Limited*, the hosts of `environment.json` under *Allowed domains*, *Allow package managers* as the file says;
-- *Setup script*: *Choose file*, `.github/factory/setup.sh`;
+- *Setup script*: *Choose file*, `.github/factory/bootstrap.sh`: it runs the clone's `setup.sh`, so it is loaded once;
 - *Environment variables*: those of `environment.json`, a secret with its real value.
 
 The dialog has no control for `allow_mcp_servers`: leave it `true` in the file.
 
-claude.ai keeps its own copy of all of it: a later change to the declaration reaches a session once the owner applied it there, and `.claude/hooks/cloud-tools.sh` tells a session when the environment ran another setup script than its clone's.
+claude.ai keeps its own copy of the network and the variables: a later change to them reaches a session once the owner applied it there. A change to `setup.sh` reaches the sessions through the clone: `.claude/hooks/cloud-tools.sh` runs the clone's `setup.sh` at the start of a session whose environment's cache ran another one.
 
 The routine needs the environment's `env_…` id: the `schedule` skill prints the account's environments with their ids.
 
@@ -164,7 +164,7 @@ It prints `done` or `failed` and the reason per step; a second run on the same r
 It prints each gesture only the owner can make, in his order: a link that opens the page, what to type there, why it matters and what it unlocks. Give him each one as printed, one at a time, and wait for his word that it is done:
 
 - the Claude GitHub App on the repository, which step 2 already asked for; from Claude Code, `/install-github-app` installs it too, and stops at *Skip for now* once it is in;
-- the factory's GitHub App: the link opens GitHub's registration form filled through its URL parameters, its permissions *Contents*, *Pull requests*, *Issues* and *Checks* on *Read and write* and no webhook; he confirms the name, creates it and installs it on `<REPO>` alone. An owner who already has such an App reuses it;
+- the factory's GitHub App: the link opens GitHub's registration form filled through its URL parameters, its permissions *Contents*, *Pull requests*, *Issues* and *Checks* on *Read and write* and no webhook; he confirms the name, creates it and installs it on `<REPO>` alone. An owner who already has such an App reuses it. Saving new permissions on an App's page is not enough: GitHub asks its installation to accept them, on the installation's page, and until the owner accepts, the App's token keeps the old permissions and `owner-gate (signed)` fails. So when he reuses an App or changes its permissions, he accepts that request too;
 - the App's id and key, which he sets with `gh secret set --env factory` in his terminal, the `.pem` file fed to it and then deleted: the environment `factory` lets only a run on `<BRANCH>` read them, which a repository secret does not. `AGENTS_APP_KEY` is never a repository secret: any workflow a pull request adds reads those, and would sign as the App; `check.ts` reports one;
 - `CLAUDE_CODE_OAUTH_TOKEN`, from `claude setup-token`;
 - the cloud environment and the routine's API trigger with `ROUTINE_FIRE_TOKEN`, which step 2 already gave;
@@ -188,7 +188,7 @@ It adds to the ruleset of `<BRANCH>` the check `owner-gate (signed)`, required f
 
 One line per item, `ok` or `missing` with what fixes it, and a last line that counts them by kind: `automatic`, what `github.ts apply` sets; `guided`, what a gesture of `github.ts guide` sets; `owner's`, what he writes and lands with the install, steps 2 to 5. Exit 1 while one is missing, and exit 2 when a read of GitHub failed: show the owner that error. An item marked `not visible` is one this token cannot read, a secret or a setting: ask the owner whether it is in place. For an `owner's` item:
 
-- **Files**, and the hooks and the `github-flow` plugin of `.claude/settings.json`: steps 3 to 5, then land them. A file that exists but says the wrong thing is an older or adapted version: `owner-gate.yml` must run `tier.ts` and read `human-approved`, `review.yml` name `needs-human`, `CODEOWNERS` list `/.github/` and `/.claude/` and hold path prefixes from the root alone, no glob, the verify skill carry no `disable-model-invocation: true`, `CLAUDE.md` name `needs-human` and `human-approved`, and `.github/factory/environment.json` hold a network, its variables and `.github/factory/setup.sh` as its setup script, with `<redacted>` for the value of each variable named like a secret, and `setup.sh` install the `github-flow` plugin.
+- **Files**, and the hooks and the `github-flow` plugin of `.claude/settings.json`: steps 3 to 5, then land them. A file that exists but says the wrong thing is an older or adapted version: `owner-gate.yml` must run `tier.ts` and read `human-approved`, `review.yml` name `needs-human`, `CODEOWNERS` list `/.github/` and `/.claude/` and hold path prefixes from the root alone, no glob, the verify skill carry no `disable-model-invocation: true`, `CLAUDE.md` name `needs-human` and `human-approved`, and `.github/factory/environment.json` hold a network, its variables and `.github/factory/bootstrap.sh` as its setup script, `bootstrap.sh` run the clone's `setup.sh`, with `<redacted>` for the value of each variable named like a secret, and `setup.sh` install the `github-flow` plugin.
 - **CI workflow**: the workflow `trunk-red.yml` names must exist and hold a job that reports the check `test`, on pull requests, on pushes to `<BRANCH>` and, with a merge queue, on `merge_group`, with no paths filter.
 - **GitHub Actions**: it must be enabled and allow every action, or the three the workflows use: `actions/checkout`, `oven-sh/setup-bun` and `anthropics/claude-code-action`. With selected actions only, `check.ts` prints the line `ok`: have the owner check that those three are allowed. This one is his policy: ask before running its fix.
 

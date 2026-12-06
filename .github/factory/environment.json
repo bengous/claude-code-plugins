@@ -1,10 +1,23 @@
 {
   "network": {
     "access": "limited",
-    "allowed_hosts": ["docs.github.com", "github.blog"],
+    "allowed_hosts": [
+      "docs.github.com",
+      "github.blog",
+      "code.claude.com",
+      "platform.claude.com",
+      "docs.claude.com",
+      "docs.anthropic.com",
+      "claude.dev",
+      "claude.com",
+      "www.claude.com",
+      "www.anthropic.com",
+      "anthropic.com",
+      "support.claude.com"
+    ],
     "allow_package_managers": true,
     "allow_mcp_servers": true
   },
   "environment_variables": {},
-  "setup_script": ".github/factory/setup.sh"
+  "setup_script": ".github/factory/bootstrap.sh"
 }

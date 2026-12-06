@@ -530,3 +530,82 @@ test("a round field the reviewer bent out of its schema reaches the summary esca
   expect(summary).toContain(`Judged against issue: #&lt;b&gt;$(touch ${sentinel})&lt;/b&gt;\n`);
   expect(summary).toContain("Files read: 0\n</pre>\n");
 });
+
+/**
+ * The recap a clean round posts, from the round step run whole against a fake `gh`: every read answers nothing,
+ * the pull request's one commit is its head, and the review it posts is captured.
+ */
+async function cleanRecapOf(nits: number): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "review-recap-"));
+
+  try {
+    const posted = join(dir, "posted.json");
+    const bin = join(dir, "bin");
+    const fake = join(bin, "gh");
+
+    await Bun.write(
+      fake,
+      `#!/usr/bin/env bash
+case "$*" in
+  *--input*) cat >"${posted}" ;;
+  *pulls/7/commits*) echo "$HEAD" ;;
+  *check_name=test*) echo '{"check_runs":[]}' ;;
+esac
+`,
+    );
+    await Bun.spawn(["chmod", "+x", fake]).exited;
+
+    const step = Bun.spawn(["bash", "-c", await roundStep()], {
+      cwd: dir,
+      env: {
+        PATH: `${bin}:${process.env["PATH"] ?? ""}`,
+        REPO: "o/r",
+        PR: "7",
+        HEAD: "abc123",
+        OWNER: "bengous",
+        TRUNK_CI: "CI",
+        STARTED: "true",
+        RESTARTED: "",
+        GITHUB_RUN_ID: "42",
+        GITHUB_STEP_SUMMARY: join(dir, "summary.md"),
+        VERDICT: JSON.stringify({
+          findings: 0,
+          nits,
+          read: [],
+          issue: null,
+          round: "first",
+          comments: [],
+        }),
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    const [code, complaint] = await Promise.all([step.exited, new Response(step.stderr).text()]);
+
+    expect(complaint).toBe("");
+    expect(code).toBe(0);
+
+    return (await Bun.file(posted).json()).body;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+describe("a clean round's recap", () => {
+  test("with no Nit, says the pull request is ready to merge", async () => {
+    expect(await cleanRecapOf(0)).toBe(
+      "<!-- factory:round 42 --> Tour 1/3: no blocking finding. Ready to merge.",
+    );
+  });
+
+  test("with Nits, says their threads hold the merge until each is answered and resolved", async () => {
+    const recap = await cleanRecapOf(2);
+
+    expect(recap).toContain(
+      "Tour 1/3: no blocking finding. 2 Nit(s): reply in each thread in one line and resolve it.",
+    );
+    expect(recap).toContain("GitHub merges only once every thread is resolved.");
+    expect(recap).not.toContain("Ready to merge");
+  });
+});

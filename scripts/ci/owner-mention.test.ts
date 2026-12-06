@@ -10,12 +10,14 @@ import {
   type ApiCheckRunPage,
   type ApiComment,
   type ApiPull,
+  type ApiThreadPage,
   decide,
   type Gh,
   markerOf,
   mention,
   missedBrief,
   parseArgs,
+  waitsOnReview,
 } from "./owner-mention.ts";
 
 const HEAD = "abc1230000000000000000000000000000000000";
@@ -27,12 +29,17 @@ function pull(number: number, labels: readonly string[], fields: Partial<ApiPull
   return {
     number,
     draft: false,
-    head: { sha: HEAD },
+    head: { sha: HEAD, ref: "feature/x" },
     auto_merge: null,
     labels: labels.map((name) => ({ name, color: "ededed" })),
+    user: { login: "bengous" },
+    requested_reviewers: [],
     ...fields,
   };
 }
+
+/** A release pull request's branch, which scripts/release.ts names for the commit it releases. */
+const release: Partial<ApiPull> = { head: { sha: HEAD, ref: "release/77075111b3a6" } };
 
 let nextId = 100;
 
@@ -70,6 +77,12 @@ const allGreen = (): ApiCheckRun[] => [
 const armed = { auto_merge: { merge_method: "squash" } };
 
 const bot = (body: string): ApiComment => ({ user: { login: "github-actions[bot]" }, body });
+
+/** Someone else's pull request to a path of `CODEOWNERS`: GitHub requests the owner's review on it. */
+const renovate: Partial<ApiPull> = {
+  user: { login: "renovate[bot]" },
+  requested_reviewers: [{ login: "bengous" }],
+};
 
 describe("decide", () => {
   test("a ready tier:human pull request with test and review green gets one mention of the owner", () => {
@@ -199,6 +212,26 @@ describe("decide", () => {
     expect(decision.body).toContain(markerOf(HEAD, "merge"));
   });
 
+  test("a release waits on his label, then on scripts/release.ts's merge, never on his", () => {
+    const waiting = decide(pull(7, ["tier:human"], release), allGreen(), [], "bengous");
+
+    expect(waiting.kind === "mention" && waiting.body).toContain(
+      "waits on your `human-approved` label alone",
+    );
+
+    const approved = decide(
+      pull(7, ["tier:human", "human-approved"], release),
+      allGreen(),
+      [],
+      "bengous",
+    );
+
+    expect(approved).toEqual({
+      kind: "skip",
+      why: "labels [tier:human,human-approved], auto-merge off, a release that scripts/release.ts merges: waits on nothing of the owner's",
+    });
+  });
+
   test("the label's mention on this head does not stand for the merge's, once the owner approved it", () => {
     const comments = [bot(`@bengous … label alone.\n\n${markerOf(HEAD)}`)];
 
@@ -282,7 +315,27 @@ type Page =
   | readonly ApiPull[]
   | ApiBriefIssue
   | (ApiCheckRunPage & { readonly total_count: number })
-  | readonly ApiComment[];
+  | readonly ApiComment[]
+  | ApiThreadPage;
+
+/** A page of a pull request's review threads, resolved or not, as GraphQL returns it. */
+function threadPage(...resolved: readonly boolean[]): ApiThreadPage {
+  return reviewPage(null, ...resolved);
+}
+
+/** The same, with GitHub's review decision on the pull request. */
+function reviewPage(decision: string | null, ...resolved: readonly boolean[]): ApiThreadPage {
+  return {
+    data: {
+      repository: {
+        pullRequest: {
+          reviewDecision: decision,
+          reviewThreads: { nodes: resolved.map((isResolved) => ({ isResolved })) },
+        },
+      },
+    },
+  };
+}
 
 /** What a fake `gh` answers: the raw pages of each read, by the start of its path. */
 type Answers = Readonly<Record<string, readonly Page[]>>;
@@ -310,6 +363,177 @@ function fakeGh(answers: Answers): FakeGh {
   return { gh, calls };
 }
 
+describe("decide with review threads open", () => {
+  test("a green tier:human pull request with an open thread waits on its author, not on the label", () => {
+    const decision = decide(pull(7, ["tier:human"]), green(), [], "bengous", "off", 2);
+
+    expect(decision.kind).toBe("mention");
+
+    if (decision.kind !== "mention") return;
+
+    expect(decision.body).toContain("has 2 review thread(s) still open");
+    expect(decision.body).toContain("GitHub merges it only once each is resolved");
+    expect(decision.body).toContain(markerOf(HEAD, "threads"));
+    expect(decision.body).not.toContain("`human-approved` label alone");
+    expect(decision.body).toContain(
+      "Your `human-approved` can come now: it waits on your merge after that, since nothing armed its auto-merge",
+    );
+  });
+
+  test.each<[string, ApiPull, () => ApiCheckRun[], string]>([
+    [
+      "waiting on the label, armed",
+      pull(7, ["tier:human"], armed),
+      green,
+      "Your `human-approved` can come now: its auto-merge is armed, so the last resolution merges it",
+    ],
+    [
+      "approved, armed",
+      pull(7, ["tier:human", "human-approved"], armed),
+      allGreen,
+      "resolves it. Its auto-merge is armed, so the last resolution merges it",
+    ],
+    [
+      "approved, not armed",
+      pull(7, ["tier:human", "human-approved"]),
+      allGreen,
+      "resolves it. It waits on your merge after that, since nothing armed its auto-merge",
+    ],
+    [
+      "a release, approved",
+      pull(7, ["tier:human", "human-approved"], release),
+      allGreen,
+      "resolves it. The release script merges it after that, once it has checked dev",
+    ],
+  ])(
+    "%s, green, held by an open thread, says what follows the last resolution",
+    (_, pr, runs, says) => {
+      const decision = decide(pr, runs(), [], "bengous", "off", 1);
+
+      expect(decision.kind === "mention" && decision.body).toContain(says);
+    },
+  );
+
+  test("a report held for merge-report gets no threads' mention: no resolution merges it", () => {
+    const report = pull(7, ["exploratory"], armed);
+
+    expect(decide(report, allGreen(), [], "bengous", "off", 1)).toEqual({
+      kind: "skip",
+      why: "1 thread(s) open on a report held for merge-report",
+    });
+  });
+
+  test("with the brief on, an open thread still gets its mention: the brief lists label waits alone", () => {
+    expect(decide(pull(7, ["tier:human"]), green(), [], "bengous", "listed", 1).kind).toBe(
+      "mention",
+    );
+  });
+
+  test("an open thread on a pull request whose review is not green yet: no mention", () => {
+    const runs = [run("test", "success"), run("review", null), run("owner-gate", "failure")];
+
+    expect(decide(pull(7, ["tier:human"]), runs, [], "bengous", "off", 1).kind).toBe("skip");
+  });
+
+  test("the threads' mention on this head: no second one, and the label's comes once they are resolved", () => {
+    const comments = [bot(`@bengous … open.\n\n${markerOf(HEAD, "threads")}`)];
+
+    expect(decide(pull(7, ["tier:human"]), green(), comments, "bengous", "off", 1)).toEqual({
+      kind: "skip",
+      why: `bengous was already mentioned on ${HEAD}`,
+    });
+    expect(decide(pull(7, ["tier:human"]), green(), comments, "bengous", "off", 0).kind).toBe(
+      "mention",
+    );
+  });
+});
+
+describe("waitsOnReview", () => {
+  const other = { user: { login: "renovate[bot]" } };
+
+  test("someone else's pull request on which GitHub requests the owner's review waits on it", () => {
+    expect(waitsOnReview(pull(7, [], renovate), null, "bengous")).toBe(true);
+  });
+
+  test("a review still required or changes requested waits, though no request is left: a comment of his took it away", () => {
+    expect(waitsOnReview(pull(7, [], other), "REVIEW_REQUIRED", "bengous")).toBe(true);
+    expect(waitsOnReview(pull(7, [], other), "CHANGES_REQUESTED", "bengous")).toBe(true);
+  });
+
+  test("approved, no review required, or his own pull request: no wait", () => {
+    expect(waitsOnReview(pull(7, [], other), "APPROVED", "bengous")).toBe(false);
+    expect(waitsOnReview(pull(7, [], other), null, "bengous")).toBe(false);
+    expect(waitsOnReview(pull(7, []), "REVIEW_REQUIRED", "bengous")).toBe(false);
+  });
+});
+
+describe("decide with the owner's review required", () => {
+  test("a green tier:human pull request of someone else's says both his label and his review", () => {
+    const decision = decide(
+      pull(7, ["tier:human"], renovate),
+      green(),
+      [],
+      "bengous",
+      "off",
+      0,
+      true,
+    );
+
+    expect(decision.kind === "mention" && decision.body).toContain(
+      "waits on your `human-approved` label and on your Approve review, which GitHub requires it of the code owner",
+    );
+    expect(decision.kind === "mention" && decision.body).toContain(markerOf(HEAD));
+  });
+
+  test("the brief asks for the label alone, so a pull request that also waits on his review keeps its mention", () => {
+    expect(
+      decide(pull(7, ["tier:human"], renovate), green(), [], "bengous", "listed", 0, true).kind,
+    ).toBe("mention");
+  });
+
+  test.each<[string, Partial<ApiPull>, string]>([
+    ["armed", armed, "waits on your Approve review alone: GitHub requires it"],
+    ["not armed", {}, "waits on your Approve review, then on your merge, since nothing armed"],
+  ])("his label given, %s, green: the mention asks for his review", (_, fields, says) => {
+    const pr = pull(7, ["tier:human", "human-approved"], { ...renovate, ...fields });
+    const decision = decide(pr, allGreen(), [], "bengous", "off", 0, true);
+
+    expect(decision.kind === "mention" && decision.body).toContain(says);
+    expect(decision.kind === "mention" && decision.body).toContain(markerOf(HEAD, "review"));
+  });
+
+  test("his label given, a release held for his review: the mention asks for the review alone, release.ts merges", () => {
+    const pr = pull(7, ["tier:human", "human-approved"], { ...renovate, ...release });
+    const decision = decide(pr, allGreen(), [], "bengous", "off", 0, true);
+
+    expect(decision.kind === "mention" && decision.body).toContain(
+      "waits on your Approve review alone: GitHub requires it",
+    );
+  });
+
+  test("his label given, the gate not green yet: no mention", () => {
+    const pr = pull(7, ["tier:human", "human-approved"], { ...renovate, ...armed });
+
+    expect(decide(pr, green(), [], "bengous", "off", 0, true).kind).toBe("skip");
+  });
+
+  test("an open thread names his review among the gestures that can come now", () => {
+    const decision = decide(
+      pull(7, ["tier:human"], renovate),
+      green(),
+      [],
+      "bengous",
+      "off",
+      1,
+      true,
+    );
+
+    expect(decision.kind === "mention" && decision.body).toContain(
+      "Your `human-approved` and your Approve review can come now",
+    );
+  });
+});
+
 describe("mention", () => {
   test("reads the API's raw pages and posts on the one pull request that waits on the owner", async () => {
     const { gh, calls } = fakeGh({
@@ -317,7 +541,7 @@ describe("mention", () => {
         [pull(7, ["tier:human"]), pull(8, ["tier:low"])],
         [
           pull(9, ["tier:human"], { draft: true }),
-          pull(10, ["tier:human"], { head: { sha: EARLIER } }),
+          pull(10, ["tier:human"], { head: { sha: EARLIER, ref: "feature/x" } }),
         ],
       ],
       [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: green() }],
@@ -366,6 +590,44 @@ describe("mention", () => {
     const missed = fakeGh(answers("2026-12-03T18:07:00Z"));
 
     expect(await mention(missed.gh, "o/r", "bengous", "dev", brief, now)).toEqual([
+      `#7: mentioned bengous on ${HEAD}`,
+    ]);
+  });
+
+  test("counts the unresolved threads of each ready pull request through GraphQL, across its pages", async () => {
+    const { gh, calls } = fakeGh({
+      "repos/o/r/pulls?state=open&base=dev": [[pull(7, ["tier:human"])]],
+      [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: green() }],
+      "query=": [threadPage(true, false), threadPage(false)],
+    });
+
+    expect(await mention(gh, "o/r", "bengous", "dev")).toEqual([
+      `#7: mentioned bengous on ${HEAD}`,
+    ]);
+
+    const query = calls.find((call) => call.includes("graphql"));
+
+    expect(query).toEqual(
+      expect.arrayContaining(["--paginate", "--slurp", "-F", "pr=7", "owner=o"]),
+    );
+
+    const body = calls
+      .find((call) => call.includes("POST"))
+      ?.find((arg) => arg.startsWith("body="));
+
+    expect(body).toContain("has 2 review thread(s) still open");
+  });
+
+  test("reads GitHub's review decision through GraphQL: a review still required brings the review's mention", async () => {
+    const other = { user: { login: "renovate[bot]" }, ...armed };
+
+    const { gh } = fakeGh({
+      "repos/o/r/pulls?state=open&base=dev": [[pull(7, ["tier:human", "human-approved"], other)]],
+      [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: allGreen() }],
+      "query=": [reviewPage("REVIEW_REQUIRED")],
+    });
+
+    expect(await mention(gh, "o/r", "bengous", "dev")).toEqual([
       `#7: mentioned bengous on ${HEAD}`,
     ]);
   });

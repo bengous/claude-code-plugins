@@ -1,13 +1,18 @@
 name: Unclaim
 # GitHub closes an issue through the `Closes #N` of the pull request that merges, and keeps its labels. The
 # Worker that labeled it in-progress is not woken by that close, so this workflow takes the claim off: a closed
-# issue carries no label that says a session works on it.
+# issue carries no label that says a session works on it. A pull request held as a report (scripts/ci/report-hold.ts)
+# never merges: the owner reads it, comments on it and closes it, which closes no issue, so the second job closes its issue on his close with a comment of his, and
+# takes the claim off itself, since a close by the workflow's own token starts no run of this workflow.
 on:
   issues:
     types: [closed]
+  pull_request_target:
+    types: [closed]
+    branches: [dev]
 jobs:
   unclaim:
-    if: contains(github.event.issue.labels.*.name, 'in-progress')
+    if: github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'in-progress')
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -29,3 +34,27 @@ jobs:
                 ;;
             esac
           fi
+  report-closed:
+    if: github.event_name == 'pull_request_target' && !github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      OWNER: bengous
+    steps:
+      # The script alone, from dev: no code of the pull request is checked out.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: dev
+          sparse-checkout: |
+            scripts/ci/report-hold.ts
+            scripts/ci/owner-mention.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@v2.2.0
+      - name: Close the issue of a report the owner closed
+        run: bun ./scripts/ci/report-hold.ts close --repo "$REPO" --pr "$PR" --owner "$OWNER"

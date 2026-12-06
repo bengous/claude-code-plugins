@@ -117,8 +117,7 @@ function lines(output: string): string[] {
 
 /**
  * A plugin's manifest. `name` is what the marketplace and the install state
- * index it under, and it is not always the directory name: `orchestration/`
- * declares `claude-orchestration`.
+ * index it under, and it need not be the directory name.
  */
 export interface Manifest {
   name?: string;

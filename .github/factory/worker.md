@@ -26,8 +26,10 @@ Auto-fix wakes you on what happens to the pull request. Read its labels before a
 
 - The label `needs-human`: three rounds failed, the pull request conflicted a third time, or its branch was force-pushed, and the factory stopped. Make no change, push nothing and reply to nothing until the label is gone. The owner restarts it with a comment in the pull request's conversation that says what to do. Read `gh api repos/bengous/claude-code-plugins/issues/<pull request>/comments`: a comment is the owner's when its `user.login` is `bengous` and its `performed_via_github_app` is null. Follow that one.
 - A red `test`, or a finding of the review: fix it, run `verify` again, push.
+- A thread of the review, an Important finding's or a Nit's: answer it and resolve it, as `CLAUDE.md` *Review comments* says, before you end the turn.
 - A failed `conflict` status: the pull request conflicts with `dev`. Merge `dev` into your branch, resolve so that both changes hold, run the tests, push. Never rebase and never force-push: a force-push stops the pull request.
 - A red `owner-gate`: the change waits for the owner's `human-approved` label. Push nothing for it, and never add that label.
+- A pull request labelled `exploratory`: it carries a report, which the owner gate holds for the owner to read, comment on and close, and which merges only on his `merge-report`. Once its `test` and `review` are green, end the run: push nothing for the hold, and never add that label.
 
 ## 5. Blocked
 
@@ -35,7 +37,7 @@ When something outside the issue stops you, such as a test that already fails on
 
 When what blocks you is a test that fails on `dev` itself while its CI is red there, add the label `blocked-by-trunk` beside `blocked`. Once the CI of `dev` is green again, `trunk-red.yml` labels the issue `ready`, takes `blocked` and `blocked-by-trunk` off and fires the routine on it, with no action from the owner. Add it for no other block.
 
-When what stops you is a host this session cannot reach or a system package it lacks, name it in that comment, and commit, on a branch of its own from `dev` and verified with the `verify` skill, a change that adds it to `.github/factory/environment.json` or to `PACKAGES` in `.github/factory/setup.sh` and changes nothing else: it waits for the owner's `human-approved`. The owner then applies it to the cloud environment, which a session cannot change.
+When what stops you is a host this session cannot reach or a system package it lacks, name it in that comment, and commit, on a branch of its own from `dev` and verified with the `verify` skill, a change that adds it to `.github/factory/environment.json` or to `PACKAGES` in `.github/factory/setup.sh` and changes nothing else: it waits for the owner's `human-approved`. Once it lands, a change to `setup.sh` reaches the next session through the clone; the owner applies a change to `environment.json` to the cloud environment, which a session cannot change.
 
 ## 6. Owner
 

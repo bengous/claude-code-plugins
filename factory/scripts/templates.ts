@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
 
-import { ENVIRONMENT, SETUP_SCRIPT } from "./environment.ts";
+import { DECLARED_SETUP, ENVIRONMENT, SETUP_SCRIPT } from "./environment.ts";
 import type { TemplateFile } from "./render.ts";
 
 export const TEMPLATES_DIR = join(import.meta.dir, "..", "templates");
@@ -14,6 +14,7 @@ export const ROUTINE_PROMPT = "routine/prompt.md";
 /** The declaration of a repository's cloud environment, which exists before its routine does. */
 export const ENVIRONMENT_FILES: readonly string[] = [
   `${REPO_PREFIX}${ENVIRONMENT}`,
+  `${REPO_PREFIX}${DECLARED_SETUP}`,
   `${REPO_PREFIX}${SETUP_SCRIPT}`,
 ];
 

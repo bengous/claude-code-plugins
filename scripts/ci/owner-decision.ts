@@ -1,15 +1,17 @@
 #!/usr/bin/env bun
 
 /**
- * The owner's answer on his brief (`owner-brief.ts`): one comment decides every item the brief lists. `dispatch.yml`
- * runs this from `dev` on each comment on a brief, and `owner-gate.yml` runs its `gate` on each pull request:
+ * The owner's answer on his brief (`owner-brief.ts`): one comment decides one kind of item the brief lists, its
+ * pull requests or its proposed issues. `dispatch.yml` runs this from `dev` on each comment on a brief, and
+ * `owner-gate.yml` runs its `gate` on each pull request:
  *
  *   bun ./scripts/ci/owner-decision.ts decide --repo <owner/name> --owner <login> --comment <id>
  *   bun ./scripts/ci/owner-decision.ts gate --repo <owner/name> --owner <login> --pr <number> --head <sha>
  *
  * `decide` reads the comment and acts only when the owner wrote it with no app (an agent writes with his account,
- * through the Claude GitHub App), on an issue labelled `brief` that `github-actions[bot]` opened, and its first
- * word is one of `ACCEPT`. Each `#<number>` it names leaves that item waiting. The brief's body can be edited, so
+ * through the Claude GitHub App), on an issue labelled `brief` that `github-actions[bot]` opened. Its first word
+ * decides one kind of item: one of `ACCEPT` approves the pull requests and starts no issue, one of `START` starts
+ * the issues and approves no pull request. Each `#<number>` it names leaves that item waiting. The brief's body can be edited, so
  * an item counts only when GitHub, read now, shows it as the brief would have listed it, before the brief was
  * posted and still now:
  *
@@ -17,8 +19,9 @@
  *   `test`, `review` and `owner-gate` ended before the brief was posted. It gets an `APPROVAL` check run on that
  *   head, from `github-actions`, naming the comment, and the factory's App puts `RESTART_LABEL` on it, whose
  *   `labeled` event starts a new run of its owner gate, as `dev` holds it, which verifies the comment;
- * - an issue of the owner's that waits on his `ready` alone (`unreadyOf`), opened before the brief, is labelled
- *   `ready`, and its number is printed on stdout, one per line, for the workflow to fire the routine on it.
+ * - an issue of the owner's still proposed that waits on his `ready` alone (`proposedOf`), opened before the brief,
+ *   is labelled `ready`, and its number is printed on stdout, one per line, for the workflow to fire the routine on
+ *   it. When more than `MAX_STARTS` issues would start, none is labelled and the decision says why.
  *
  * The brief's body then ends with what the comment decided. `gate` exits 0 when an `APPROVAL` check run on the
  * head names a comment that, read again, still approves that pull request at that head on a brief that lists it.
@@ -27,7 +30,15 @@
 import { $ } from "bun";
 
 import { appEnv, call, type Env, type Fetch, withAppToken } from "./arm-auto-merge.ts";
-import { ACCEPT, type ApiIssue, type Item, itemsOf, unreadyOf } from "./owner-brief.ts";
+import {
+  ACCEPT,
+  type ApiIssue,
+  type Item,
+  itemsOf,
+  MAX_STARTS,
+  proposedOf,
+  START,
+} from "./owner-brief.ts";
 import {
   ACTIONS_APP,
   APPROVAL,
@@ -69,9 +80,13 @@ export interface ApiApprovalRun extends ApiCheckRun {
   readonly external_id?: string | null;
 }
 
-/** What a comment says: whether its first word accepts, and the numbers it names, which stay waiting. */
+/**
+ * What a comment says: whether its first word approves the pull requests or starts the issues, and the numbers it
+ * names, which stay waiting.
+ */
 export interface Answer {
   readonly accepts: boolean;
+  readonly starts: boolean;
   readonly left: readonly number[];
 }
 
@@ -80,7 +95,7 @@ export function answerOf(body: string | null): Answer {
   const first = /^\p{L}+/u.exec(text)?.[0].toLowerCase() ?? "";
   const left = [...new Set([...text.matchAll(/#(\d+)/gu)].map((match) => Number(match[1])))];
 
-  return { accepts: ACCEPT.includes(first), left };
+  return { accepts: ACCEPT.includes(first), starts: START.includes(first), left };
 }
 
 /** Whether the owner wrote the comment himself: under his login, and through no app, as an agent of his writes. */
@@ -97,8 +112,11 @@ export function isBrief(issue: ApiIssue): boolean {
   );
 }
 
-/** What the comment does to one item: approved or started, left waiting by name, or not the brief's item now. */
-export type Verdict = "accepted" | "left" | "stale" | "late";
+/**
+ * What the comment does to one item: approved or started, left waiting by name, not the brief's item now, or one of
+ * more issues than one comment starts.
+ */
+export type Verdict = "accepted" | "left" | "stale" | "late" | "capped";
 
 const CHECKS = ["test", "review", "owner-gate"];
 
@@ -129,7 +147,7 @@ export function judgePull(
   return ended ? "accepted" : "late";
 }
 
-/** An issue the brief lists: accepted when it is the owner's, waits on his `ready` alone, and predates the brief. */
+/** An issue the brief lists: accepted when it is the owner's, still proposed, waits on his `ready` alone, and predates the brief. */
 export function judgeIssue(
   item: Item,
   issue: ApiIssue,
@@ -139,7 +157,7 @@ export function judgeIssue(
 ): Verdict {
   if (answer.left.includes(item.number)) return "left";
 
-  if (issue.user?.login !== owner || unreadyOf([issue]).length === 0) return "stale";
+  if (issue.user?.login !== owner || proposedOf([issue]).length === 0) return "stale";
 
   return new Date(issue.created_at) <= posted ? "accepted" : "late";
 }
@@ -156,11 +174,15 @@ const WHAT: Readonly<Record<Verdict, Readonly<Record<"pull" | "issue", string>>>
   left: { pull: "Refused, left waiting", issue: "Refused, left waiting" },
   stale: {
     pull: "Not approved: it moved or no longer waits on you",
-    issue: "Not started: it no longer waits on `ready`",
+    issue: "Not started: it is no longer proposed, or no longer waits on `ready`",
   },
   late: {
     pull: "Not approved: it waited on you only after this brief",
     issue: "Not started: opened after this brief",
+  },
+  capped: {
+    pull: "Not approved",
+    issue: `Not started: more than ${MAX_STARTS} issues to start, so none started; name the ones to leave`,
   },
 };
 
@@ -169,7 +191,7 @@ export function decisionOf(comment: ApiDecisionComment, judged: readonly Judged[
   const lines = [`## Decision of [your comment](${comment.html_url})`, ""];
 
   for (const kind of ["pull", "issue"] as const) {
-    for (const verdict of ["accepted", "left", "stale", "late"] as const) {
+    for (const verdict of ["accepted", "left", "stale", "late", "capped"] as const) {
       const numbers = judged.flatMap((one) =>
         one.item.kind === kind && one.verdict === verdict ? [`#${one.item.number}`] : [],
       );
@@ -246,9 +268,9 @@ export async function decide(
 
   const answer = answerOf(comment.body);
 
-  if (!answer.accepts) {
+  if (!answer.accepts && !answer.starts) {
     return {
-      lines: [`comment ${id}: its first word is none of ${ACCEPT.join(", ")}`],
+      lines: [`comment ${id}: its first word is none of ${[...ACCEPT, ...START].join(", ")}`],
       started: [],
     };
   }
@@ -260,10 +282,10 @@ export async function decide(
   const posted = new Date(brief.created_at);
   const judged: Judged[] = [];
   const lines: string[] = [];
-  const started: number[] = [];
+  const starting: Item[] = [];
 
   for (const item of itemsOf(brief.body ?? "")) {
-    if (item.kind === "pull" && item.sha !== null) {
+    if (answer.accepts && item.kind === "pull" && item.sha !== null) {
       const pull = await json<ApiListedPull>(gh, `repos/${repo}/pulls/${item.number}`);
       const verdict = judgePull(item, pull, await runsOf(gh, repo, item.sha), posted, answer);
 
@@ -307,28 +329,43 @@ export async function decide(
       lines.push(
         `#${item.number}: approved at ${item.sha}, ${unstarted === null ? "its owner gate starts again" : `its owner gate did not start again: ${unstarted}`}`,
       );
-    } else if (item.kind === "issue") {
+    } else if (answer.starts && item.kind === "issue") {
       const issue = await json<ApiIssue>(gh, `repos/${repo}/issues/${item.number}`);
       const verdict = judgeIssue(item, issue, posted, owner, answer);
 
-      judged.push({ item, verdict });
-
       if (verdict === "accepted") {
-        await gh([
-          "api",
-          "-X",
-          "POST",
-          `repos/${repo}/issues/${item.number}/labels`,
-          "--silent",
-          "-f",
-          "labels[]=ready",
-        ]);
-        started.push(item.number);
+        starting.push(item);
+      } else {
+        judged.push({ item, verdict });
+        lines.push(`#${item.number}: ${verdict}`);
       }
-
-      lines.push(`#${item.number}: ${verdict === "accepted" ? "labelled ready" : verdict}`);
     }
   }
+
+  // Past the cap, nothing starts: a comment never sets `ready` on more issues than the owner runs at once.
+  const capped = starting.length > MAX_STARTS;
+
+  for (const item of starting) {
+    if (capped) {
+      judged.push({ item, verdict: "capped" });
+      lines.push(`#${item.number}: capped, ${starting.length} issues past ${MAX_STARTS}`);
+      continue;
+    }
+
+    await gh([
+      "api",
+      "-X",
+      "POST",
+      `repos/${repo}/issues/${item.number}/labels`,
+      "--silent",
+      "-f",
+      "labels[]=ready",
+    ]);
+    judged.push({ item, verdict: "accepted" });
+    lines.push(`#${item.number}: labelled ready`);
+  }
+
+  const started = capped ? [] : starting.map((item) => item.number);
 
   await gh([
     "api",

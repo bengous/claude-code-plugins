@@ -1,7 +1,8 @@
 name: Dispatch
-# The owner starts an issue with his ready label, or with his comment on his brief (scripts/ci/owner-brief.ts), which
-# also approves the pull requests it lists: scripts/ci/owner-decision.ts, from dev, verifies the comment, labels
-# each issue it starts ready, and this fires the routine on each. A label the workflow's own token adds starts no run.
+# The owner starts an issue with his ready label, or with his comment on his brief (scripts/ci/owner-brief.ts): its
+# first word either approves the pull requests the brief lists or starts the issues it proposes, at most two, never
+# both. scripts/ci/owner-decision.ts, from dev, verifies the comment, labels each issue it starts ready, and this fires
+# the routine on each. A label the workflow's own token adds starts no run.
 on:
   issues:
     types: [labeled]

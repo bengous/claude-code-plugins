@@ -1,6 +1,6 @@
 name: Owner brief
-# At the hours the owner chose, one issue from github-actions[bot] lists the pull requests that wait on his
-# human-approved label, what merged without him since the previous brief, and his issues that wait on his ready label:
+# At the hours the owner chose, one issue from github-actions[bot] lists the pull requests ready to merge that wait on
+# his human-approved label, what merged without him since the previous brief, and the issues proposed to start:
 # he looks once per brief, and owner-mention.yml no longer mentions him on each pull request that waits on his label.
 # A schedule's cron is in UTC and cannot read a variable, and GitHub may delay or drop a scheduled run, so this runs
 # twice an hour and scripts/ci/owner-brief.ts, from dev, posts once, at one of the owner's hours. Repository

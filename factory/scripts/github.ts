@@ -442,7 +442,7 @@ export function gestures(
     {
       name: GESTURE.factoryApp,
       link: appRegistrationUrl(repo, ownerIsOrganization),
-      value: `the form comes filled: Contents, Pull requests, Issues and Checks on Read and write, no webhook, only on this account; keep or change the name ${name}-factory, then Create. On its page: Install App, on ${repo} alone`,
+      value: `the form comes filled: Contents, Pull requests, Issues and Checks on Read and write, no webhook, only on this account; keep or change the name ${name}-factory, then Create. On its page: Install App, on ${repo} alone. An App you already have, or whose permissions you change later, needs each of these on Read and write, and its installation must accept the change: GitHub asks on the installation's page, and until you accept, the App's token keeps the old permissions and the signed owner gate fails`,
       why: "a merge armed with a workflow's own GITHUB_TOKEN starts no push run of CI on the default branch, which trunk-red.yml reads; the App's token does, and only its own check run cannot be faked by a workflow a pull request adds",
       unlocks: "auto-merge that starts CI, and the signed owner gate",
     },
@@ -463,7 +463,7 @@ export function gestures(
     {
       name: GESTURE.cloudEnvironment,
       link: "https://claude.ai/code",
-      value: `the environment selector, New environment: the name ${name}, no repository, Limited network with the hosts of .github/factory/environment.json, Setup script .github/factory/setup.sh, the variables of environment.json, a secret with its real value`,
+      value: `the environment selector, New environment: the name ${name}, no repository, Limited network with the hosts of .github/factory/environment.json, Setup script .github/factory/bootstrap.sh, the variables of environment.json, a secret with its real value`,
       why: "a cloud session gets nothing of your machine: what the Worker reaches and installs is that environment, which only you can edit",
       unlocks: "the routine, which runs in it",
     },

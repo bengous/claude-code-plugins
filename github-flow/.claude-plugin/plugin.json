@@ -1,6 +1,6 @@
 {
   "name": "github-flow",
-  "version": "3.1.2",
+  "version": "4.0.0",
   "description": "GitHub lifecycle through gh: agent-ready issues, review-ready PRs that show the change in diagrams, images and video, issue and PR triage, commit-push-PR in one step, and stacked PRs with gh stack",
   "author": {
     "name": "Augustin BENGOLEA",

@@ -28,7 +28,7 @@ Determine what kind of target was provided:
 **Plugin component** (command, skill, agent, hook):
 - Search for matching `.md` files in commands/, skills/, agents/, hooks/ directories across all plugins
 - Find files by name: `**/commands/$ARGUMENTS.md`, `**/commands/$ARGUMENTS/*.md`, `**/skills/$ARGUMENTS/SKILL.md`, `**/agents/$ARGUMENTS.md`
-- If target contains `:`, split on `:` as `plugin:component`. The plugin part is the `name` in a `.claude-plugin/plugin.json`, which can differ from its directory (e.g., `claude-orchestration:orc` -> `orchestration/commands/orc.md`)
+- If target contains `:`, split on `:` as `plugin:component`. The plugin part is the `name` in a `.claude-plugin/plugin.json`, which can differ from its directory
 
 **File path**:
 - If target contains `/` or ends in `.md`, `.sh`, `.py`, `.ts`, `.js`, treat as a direct file path and Read it

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createVerify } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { parse } from "yaml";
@@ -12,9 +13,11 @@ import {
   arm,
   decide,
   parseArgs,
+  RELEASE_BRANCH,
   stopHolds,
 } from "./arm-auto-merge.ts";
 import { APP_ROUTES, ENV, github, PEM, publicKey, type Routes } from "./fake-github.ts";
+import { RELEASE_BRANCH as MENTION_RELEASE_BRANCH } from "./owner-mention.ts";
 
 const REPO = "o/r";
 
@@ -27,7 +30,7 @@ function pull(fields: Partial<ApiPull> = {}): ApiPull & { readonly title: string
     draft: false,
     user: { login: "bengous" },
     labels: [{ name: "tier:low" }],
-    head: { repo: { full_name: REPO } },
+    head: { ref: "feature/x", repo: { full_name: REPO } },
     auto_merge: null,
     ...fields,
   };
@@ -46,12 +49,32 @@ describe("decide", () => {
       { labels: [{ name: "tier:low" }, { name: "needs-human" }] },
       "labelled needs-human: the factory stopped it",
     ],
-    ["a fork's", { head: { repo: { full_name: "x/r" } } }, "its branch is not in this repository"],
-    ["one whose fork is gone", { head: { repo: null } }, "its branch is not in this repository"],
+    [
+      "a release's",
+      { head: { ref: "release/77075111b3a6", repo: { full_name: REPO } } },
+      "a release, which scripts/release.ts merges after its check of dev",
+    ],
+    [
+      "a fork's",
+      { head: { ref: "feature/x", repo: { full_name: "x/r" } } },
+      "its branch is not in this repository",
+    ],
+    [
+      "one whose fork is gone",
+      { head: { ref: "feature/x", repo: null } },
+      "its branch is not in this repository",
+    ],
     ["one already armed", { auto_merge: { merge_method: "squash" } }, "auto-merge already armed"],
     ["a closed one", { state: "closed" }, "closed, not open"],
   ])("%s is left as it is", (_, fields, why) => {
     expect(decide(pull(fields), REPO)).toEqual({ kind: "skip", why });
+  });
+
+  test("knows a release by the branch prefix scripts/release.ts gives it, as owner-mention.ts does", () => {
+    const release = readFileSync(join(import.meta.dir, "..", "release.ts"), "utf8");
+
+    expect(release).toContain(`const RELEASE_BRANCH = "${RELEASE_BRANCH}";`);
+    expect(MENTION_RELEASE_BRANCH).toBe(RELEASE_BRANCH);
   });
 
   test("a pull request a stop still holds is left as it is", () => {
