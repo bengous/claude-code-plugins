@@ -1,0 +1,334 @@
+#!/usr/bin/env bun
+
+/**
+ * Stop hook, run in the background with `asyncRewake`: wakes the session while a review thread of its branch's pull
+ * request waits on its answer, since GitHub merges only once every thread is resolved and nothing else makes the
+ * author answer one.
+ *
+ * A thread waits on the author while it is not resolved, unless it is an `**Important**` finding the author already
+ * answered: that one stays open for the next round, as `CLAUDE.md` asks. A Nit answered and left open still waits.
+ *
+ * On the owner's machine the review lands minutes after the turn that pushed or marked the pull request ready has
+ * ended, and nothing wakes an idle session: the hook waits for the `review` check of the head to end, then reads the
+ * threads. A cloud session reads them once, at its Stop: auto-fix already wakes it on each review.
+ *
+ * Exit 2 wakes Claude with the list on stderr, even when the session is idle; it tells the same set of threads once,
+ * so an answer the session chose not to give cannot wake it in a loop. Any other ending is silent.
+ */
+
+import { join } from "node:path";
+
+import { writeAtomic } from "../../tools/platform/fs.ts";
+import { gitRead } from "../../tools/platform/git.ts";
+import { run } from "../../tools/platform/process.ts";
+import { messageOf } from "../../tools/platform/pure.ts";
+import { checkoutRoot, gitDiscoveryEnv } from "./checkout.ts";
+import { HOOK_EXIT, inCloudSession } from "./hook-io.ts";
+import { parseStopInput } from "./stop-gates.ts";
+import { FORK_FLAG, repoOf } from "./stop-publish.ts";
+
+export type Gh = (args: readonly string[]) => Promise<string>;
+
+/** One comment of a review thread, oldest first. */
+export interface ThreadComment {
+  readonly login: string;
+  readonly body: string;
+  readonly url: string;
+}
+
+/** A review thread, read through GraphQL on the owner's machine or through the cloud's REST route. */
+export interface Thread {
+  /** What resolves it: the thread's GraphQL id, or the id of its first comment in a cloud session. */
+  readonly id: string;
+  readonly resolved: boolean;
+  readonly path: string;
+  readonly comments: readonly ThreadComment[];
+}
+
+/** The open pull request of a branch, the fields read here. */
+export interface Pull {
+  readonly number: number;
+  readonly draft: boolean;
+  readonly sha: string;
+}
+
+const REVIEW_CHECK = "review";
+
+const POLL_MS = 30_000;
+
+/** How long the hook waits for the review on the owner's machine; settings give it 25 minutes in all. */
+const WAIT_MS = 20 * 60_000;
+
+/** The file, in the checkout's git directory, that holds the set of threads already told. */
+const TOLD_FILE = "review-threads-told";
+
+/**
+ * Whether the thread waits on the author: not resolved, and either a Nit, which is answered and resolved, or one
+ * whose last word is still its first author's.
+ */
+export function waitsOnAuthor(thread: Thread): boolean {
+  if (thread.resolved) return false;
+
+  const first = thread.comments[0];
+  const last = thread.comments.at(-1);
+
+  if (first === undefined || last === undefined) return false;
+
+  if (!first.body.trimStart().startsWith("**Important**")) return true;
+
+  return last.login === first.login;
+}
+
+/** The line that names a thread: its file, its first comment's link and its first line. */
+function lineOf(thread: Thread): string {
+  const first = thread.comments[0];
+  const said = (first?.body ?? "").split("\n")[0]?.slice(0, 160) ?? "";
+
+  return `- \`${thread.path}\` (thread ${thread.id}): ${first?.url ?? ""}\n  ${said}`;
+}
+
+/** How a thread is resolved where the session runs. */
+export function resolveCommand(repo: string, pull: number, cloud: boolean): string {
+  return cloud
+    ? `gh api -X POST repos/${repo}/pulls/${pull}/ccr/comments/<thread>/resolve`
+    : `gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: "<thread>"}) { thread { isResolved } } }'`;
+}
+
+/** What wakes the session: the threads that wait on it and what to do with each. */
+export function wakeMessage(
+  repo: string,
+  pull: Pull,
+  waiting: readonly Thread[],
+  cloud: boolean,
+): string {
+  return [
+    `Pull request #${pull.number} of ${repo} has ${waiting.length} review thread(s) waiting on your answer; GitHub merges it only once every thread is resolved.`,
+    "Answer each one in its thread: fixed, with the commit that fixes it, pushed; or declined, with your reason in one line. A Nit that names a real defect of the change is fixed like an Important finding. Then resolve the thread, except an Important finding you dispute, which stays open for the next round.",
+    `Resolve with: ${resolveCommand(repo, pull.number, cloud)}`,
+    ...waiting.map((thread) => lineOf(thread)),
+  ].join("\n");
+}
+
+/** The key of the set of threads told: the same key is not told twice. */
+export function toldKey(pull: Pull, waiting: readonly Thread[]): string {
+  return `#${pull.number} ${waiting
+    .map((thread) => thread.id)
+    .toSorted()
+    .join(",")}`;
+}
+
+/** The open pull request of the branch, or null. */
+export async function pullOf(gh: Gh, repo: string, branch: string): Promise<Pull | null> {
+  const owner = repo.split("/")[0] ?? "";
+  const head = encodeURIComponent(`${owner}:${branch}`);
+
+  // SAFETY: `GET /repos/{repo}/pulls` answers an array of pull requests, of which these fields are read.
+  const pulls = JSON.parse(await gh(["api", `repos/${repo}/pulls?state=open&head=${head}`])) as {
+    number: number;
+    draft: boolean;
+    head: { sha: string };
+  }[];
+
+  const pull = pulls[0];
+
+  return pull === undefined ? null : { number: pull.number, draft: pull.draft, sha: pull.head.sha };
+}
+
+/** Whether the newest `review` check of the head has ended, as GitHub's merge gate reads it. */
+export async function reviewEnded(gh: Gh, repo: string, sha: string): Promise<boolean> {
+  // SAFETY: `GET .../check-runs` answers `check_runs`, of which these fields are read.
+  const page = JSON.parse(
+    await gh([
+      "api",
+      `repos/${repo}/commits/${sha}/check-runs?check_name=${REVIEW_CHECK}&filter=all&per_page=100`,
+    ]),
+  ) as { check_runs: { id: number; status: string; check_suite: { id: number } }[] };
+
+  const newest = page.check_runs
+    .toSorted((a, b) => a.check_suite.id - b.check_suite.id || a.id - b.id)
+    .at(-1);
+
+  return newest?.status === "completed";
+}
+
+const THREADS_QUERY = `query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+    reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }
+      nodes { id isResolved path comments(first: 100) { nodes { author { login } body url } } } }
+  } } }`;
+
+interface GraphPage {
+  readonly data: {
+    readonly repository: {
+      readonly pullRequest: {
+        readonly reviewThreads: {
+          readonly nodes: readonly {
+            readonly id: string;
+            readonly isResolved: boolean;
+            readonly path: string;
+            readonly comments: {
+              readonly nodes: readonly {
+                readonly author: { readonly login: string } | null;
+                readonly body: string;
+                readonly url: string;
+              }[];
+            };
+          }[];
+        };
+      };
+    };
+  };
+}
+
+/** The threads through GraphQL, as on the owner's machine. */
+async function graphThreads(gh: Gh, repo: string, pull: number): Promise<Thread[]> {
+  const [owner, name] = repo.split("/");
+
+  // SAFETY: `--slurp` wraps the pages of `THREADS_QUERY` in one array, each in the shape `GraphPage` names.
+  const pages = JSON.parse(
+    await gh([
+      "api",
+      "graphql",
+      "--paginate",
+      "--slurp",
+      "-F",
+      `owner=${owner ?? ""}`,
+      "-F",
+      `name=${name ?? ""}`,
+      "-F",
+      `pr=${pull}`,
+      "-f",
+      `query=${THREADS_QUERY}`,
+    ]),
+  ) as GraphPage[];
+
+  return pages
+    .flatMap((page) => page.data.repository.pullRequest.reviewThreads.nodes)
+    .map((node) => ({
+      id: node.id,
+      resolved: node.isResolved,
+      path: node.path,
+      comments: node.comments.nodes.map((comment) => ({
+        login: comment.author?.login ?? "",
+        body: comment.body,
+        url: comment.url,
+      })),
+    }));
+}
+
+/** The threads through the cloud's REST route, which names no body: the comments come from REST. */
+async function cloudThreads(gh: Gh, repo: string, pull: number): Promise<Thread[]> {
+  // SAFETY: the cloud's `ccr/review_threads` answers one entry per thread with these fields.
+  const threads = JSON.parse(
+    await gh(["api", `repos/${repo}/pulls/${pull}/ccr/review_threads`]),
+  ) as { resolved: boolean; path: string; comment_ids: number[] }[];
+
+  // SAFETY: `--slurp` wraps the pages of `GET .../pulls/{n}/comments` in one array of arrays of review comments.
+  const pages = JSON.parse(
+    await gh(["api", "--paginate", "--slurp", `repos/${repo}/pulls/${pull}/comments?per_page=100`]),
+  ) as { id: number; user: { login: string } | null; body: string; html_url: string }[][];
+
+  const byId = new Map(pages.flat().map((comment) => [comment.id, comment]));
+
+  return threads.map((thread) => ({
+    id: String(thread.comment_ids[0] ?? ""),
+    resolved: thread.resolved,
+    path: thread.path,
+    comments: thread.comment_ids.flatMap((id) => {
+      const comment = byId.get(id);
+
+      return comment === undefined
+        ? []
+        : [{ login: comment.user?.login ?? "", body: comment.body, url: comment.html_url }];
+    }),
+  }));
+}
+
+/** The review threads of the pull request, read the way the session's GitHub access allows. */
+export function threadsOf(gh: Gh, repo: string, pull: number, cloud: boolean): Promise<Thread[]> {
+  return cloud ? cloudThreads(gh, repo, pull) : graphThreads(gh, repo, pull);
+}
+
+export interface Wake {
+  readonly key: string;
+  readonly message: string;
+}
+
+/**
+ * What wakes the session about its branch's pull request, or null. Off the cloud, while the pull request is ready
+ * and the review of its head has not ended, it waits for it, up to `waitMs`; the head is read again each time.
+ */
+export async function wakeOf(
+  gh: Gh,
+  repo: string,
+  branch: string,
+  cloud: boolean,
+  sleep: (ms: number) => Promise<void>,
+  waitMs = WAIT_MS,
+): Promise<Wake | null> {
+  for (let waited = 0; ; waited += POLL_MS) {
+    const pull = await pullOf(gh, repo, branch);
+
+    if (pull === null) return null;
+
+    const reviewing = !cloud && !pull.draft && !(await reviewEnded(gh, repo, pull.sha));
+
+    if (!reviewing || waited >= waitMs) {
+      const waiting = (await threadsOf(gh, repo, pull.number, cloud)).filter((thread) =>
+        waitsOnAuthor(thread),
+      );
+
+      return waiting.length === 0
+        ? null
+        : { key: toldKey(pull, waiting), message: wakeMessage(repo, pull, waiting, cloud) };
+    }
+
+    await sleep(POLL_MS);
+  }
+}
+
+async function ghCli(args: readonly string[]): Promise<string> {
+  const call = await run(["gh", ...args]);
+
+  if (call.kind !== "exited" || call.code !== 0) {
+    throw new Error(`gh ${args.slice(0, 2).join(" ")} failed`);
+  }
+
+  return call.stdout;
+}
+
+if (import.meta.main) {
+  const input = parseStopInput(await Bun.stdin.text());
+
+  if (input === null || input.planMode || process.env[FORK_FLAG] === "1") {
+    process.exit(HOOK_EXIT.ALLOW);
+  }
+
+  try {
+    const projectDir = process.env["CLAUDE_PROJECT_DIR"] ?? process.cwd();
+    const checkout = await checkoutRoot(input.cwd, projectDir);
+    const env = await gitDiscoveryEnv();
+    const branch = await gitRead(["-C", checkout, "rev-parse", "--abbrev-ref", "HEAD"], { env });
+    const repo = repoOf(await gitRead(["-C", checkout, "remote", "get-url", "origin"], { env }));
+
+    if (repo === null || ["dev", "main", "HEAD"].includes(branch)) process.exit(HOOK_EXIT.ALLOW);
+
+    const cloud = inCloudSession(process.env);
+    const wake = await wakeOf(ghCli, repo, branch, cloud, (ms) => Bun.sleep(ms));
+
+    if (wake === null) process.exit(HOOK_EXIT.ALLOW);
+
+    const gitDir = await gitRead(["-C", checkout, "rev-parse", "--absolute-git-dir"], { env });
+    const told = join(gitDir, TOLD_FILE);
+    const file = Bun.file(told);
+
+    if ((await file.exists()) && (await file.text()) === wake.key) process.exit(HOOK_EXIT.ALLOW);
+
+    await writeAtomic(told, wake.key);
+    console.error(wake.message);
+    process.exit(HOOK_EXIT.BLOCK);
+  } catch (error) {
+    console.error(`review-threads: ${messageOf(error)}`);
+    process.exit(HOOK_EXIT.ERROR);
+  }
+}

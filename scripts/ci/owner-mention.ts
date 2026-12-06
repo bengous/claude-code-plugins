@@ -1,9 +1,11 @@
 #!/usr/bin/env bun
 
 /**
- * The one mention of the owner on a pull request that waits on him alone: his `human-approved` label, or a merge
- * nothing armed. No check of the gate runs when `test` or `review` turns green, so `owner-mention.yml` runs this
- * each time CI, the review or the owner gate ends, from `dev`:
+ * The one mention of the owner on a pull request that waits on him alone: his `human-approved` label, his Approve
+ * review that GitHub requires of the code owner on someone else's change to a path of `CODEOWNERS`, or a merge
+ * nothing armed; or on the answers of its author to the review threads still open. No check of the gate runs when
+ * `test` or `review` turns green, so `owner-mention.yml` runs this each time CI, the review or the owner gate ends,
+ * from `dev`:
  *
  *   bun ./scripts/ci/owner-mention.ts --repo <owner/name> --owner <login> --base <branch> [--brief on|off [--hours <h,h> --tz <zone>]]
  *
@@ -14,8 +16,11 @@
  * workflow run, so a re-run of an older run that turns green does not hide a newer run that is red. So does a ready `tier:low` one, without `needs-human`,
  * whose `test`, `review` and `owner-gate` are green and whose auto-merge is not armed, such as a major update
  * Renovate leaves for the owner, and a `tier:human` one he labelled `human-approved` in that state: nothing else
- * would merge it, and nothing else would tell him. The comment carries `<!-- factory:owner-waits <head> -->`, or
- * `<!-- factory:owner-merge <head> -->` for a merge, so the label's mention does not stand for the merge's:
+ * would merge it, and nothing else would tell him. So does one GitHub holds for his review (`waitsOnReview`), once
+ * its checks are green: his label does not lift that hold, and a mention of the label alone would hide it. The
+ * comment carries `<!-- factory:owner-waits <head> -->`, or
+ * `<!-- factory:owner-merge <head> -->` for a merge, `<!-- factory:owner-review <head> -->` for his review alone and
+ * `<!-- factory:threads-open <head> -->` for open threads, so the label's mention does not stand for the others':
  * a check that runs again on the same head finds it and posts none. It comes from `github-actions[bot]`, which
  * notifies the owner; one under his own login, as the Worker and his sessions write, would not.
  *
@@ -47,6 +52,16 @@ export interface ApiPull {
   readonly labels: readonly { readonly name: string }[];
   /** The armed auto-merge, `null` while none is. */
   readonly auto_merge: { readonly merge_method: string } | null;
+  /** Who opened it. */
+  readonly user: { readonly login: string } | null;
+  /** The reviews GitHub still awaits: it requests the code owner's on a change to a path of `CODEOWNERS`. */
+  readonly requested_reviewers: readonly { readonly login: string }[];
+}
+
+/** A review as `GET /repos/{repo}/pulls/{n}/reviews` returns it, the fields read here. */
+export interface ApiReview {
+  readonly user: { readonly login: string } | null;
+  readonly state: string;
 }
 
 /** A check run as `GET /repos/{repo}/commits/{sha}/check-runs` returns it, the fields read here. */
@@ -181,13 +196,43 @@ export type Gh = (args: readonly string[]) => Promise<string>;
  * What the pull request waits on: the owner's `human-approved` label, his merge, or the answers of its author to the
  * review threads still open, which GitHub requires resolved before any merge.
  */
-export type Wait = "label" | "merge" | "threads";
+export type Wait = "label" | "merge" | "threads" | "review";
 
 const MARKERS: Readonly<Record<Wait, string>> = {
   label: "owner-waits",
   merge: "owner-merge",
   threads: "threads-open",
+  review: "owner-review",
 };
+
+/** Why the owner's review holds a pull request whose label he gave, or need not give. */
+const CODE_OWNER =
+  "GitHub requires it of the code owner when someone else's change touches a path of `CODEOWNERS`, whatever the labels say";
+
+/**
+ * Whether GitHub awaits the owner's own review, an Approve, before any merge: the ruleset requires the code owner's
+ * review on a change to a path of `CODEOWNERS`, and GitHub requests it when the pull request is someone else's. A
+ * push dismisses his approval, and he gives it again: his last review dismissed waits too. His own pull requests
+ * never wait on it.
+ */
+export function waitsOnReview(
+  pull: Pick<ApiPull, "user" | "requested_reviewers">,
+  reviews: readonly ApiReview[],
+  owner: string,
+): boolean {
+  if (pull.user?.login === owner) return false;
+
+  if (pull.requested_reviewers.some((reviewer) => reviewer.login === owner)) return true;
+
+  const last = reviews
+    .filter(
+      (review) =>
+        review.user?.login === owner && review.state !== "COMMENTED" && review.state !== "PENDING",
+    )
+    .at(-1);
+
+  return last?.state === "DISMISSED";
+}
 
 export function markerOf(head: string, wait: Wait = "label"): string {
   return `<!-- factory:${MARKERS[wait]} ${head} -->`;
@@ -301,8 +346,9 @@ export function waitsOnLabel(
 }
 
 /**
- * Whether the pull request at its head waits on the owner alone, for his label or his merge, or, green, on the
- * answers to its `threads` open review threads, and the comment that says so.
+ * Whether the pull request at its head waits on the owner alone, for his label, his Approve review (`approval`, as
+ * `waitsOnReview` reads it) or his merge, or, green, on the answers to its `threads` open review threads, and the
+ * comment that says so.
  */
 export function decide(
   pull: ApiPull,
@@ -311,6 +357,7 @@ export function decide(
   owner: string,
   brief: BriefState = "off",
   threads = 0,
+  approval = false,
 ): Decision {
   if (pull.draft) return { kind: "skip", why: "a draft" };
 
@@ -353,9 +400,14 @@ export function decide(
         ? "it waits on your merge after that, since nothing armed its auto-merge"
         : "its auto-merge is armed, so the last resolution merges it";
 
-    const after = label
-      ? `Your \`human-approved\` can come now: ${then}`
-      : `${then.charAt(0).toUpperCase()}${then.slice(1)}`;
+    const yours = [label ? "`human-approved`" : "", approval ? "Approve review" : ""]
+      .filter((gesture) => gesture !== "")
+      .join(" and your ");
+
+    const after =
+      yours === ""
+        ? `${then.charAt(0).toUpperCase()}${then.slice(1)}`
+        : `Your ${yours} can come now: ${then}`;
 
     waits = `has ${threads} review thread(s) still open, and GitHub merges it only once each is resolved: its author replies in each in one line and resolves it. ${after}`;
     wait = "threads";
@@ -368,15 +420,31 @@ export function decide(
       return { kind: "skip", why: `${checks}: not waiting on the label alone` };
     }
 
-    if (brief === "listed") {
+    // The brief asks for the label alone: a pull request that also waits on his review keeps its mention.
+    if (brief === "listed" && !approval) {
       return { kind: "skip", why: "waits on the label alone: the owner's brief lists it" };
     }
 
+    const gestures = approval
+      ? `waits on your \`human-approved\` label and on your Approve review, which ${CODE_OWNER}`
+      : "waits on your `human-approved` label alone";
+
     waits =
-      brief === "off"
-        ? "waits on your `human-approved` label alone"
-        : `waits on your \`human-approved\` label alone, and no brief was posted since ${brief.missed.toISOString()}: this mention stands in for it`;
+      brief === "off" || brief === "listed"
+        ? gestures
+        : `${gestures}, and no brief was posted since ${brief.missed.toISOString()}: this mention stands in for it`;
     wait = "label";
+  } else if (approval) {
+    // His label given, or none needed: GitHub still holds the merge until he approves.
+    if (!green || gate !== "completed/success") {
+      return { kind: "skip", why: `${checks}: not waiting on a review alone` };
+    }
+
+    const merge =
+      pull.auto_merge === null ? ", then on your merge, since nothing armed its auto-merge" : "";
+
+    waits = `waits on your Approve review${merge === "" ? " alone" : merge}: ${CODE_OWNER}`;
+    wait = "review";
   } else if (
     (labels.includes("tier:low") || labels.includes("tier:human")) &&
     pull.auto_merge === null
@@ -445,6 +513,20 @@ async function briefStateOf(
   return missed === null ? "listed" : { missed };
 }
 
+/** `waitsOnReview`, with the pull request's reviews read from GitHub. */
+async function waitsOnReviewOf(
+  gh: Gh,
+  repo: string,
+  pull: ApiPull,
+  owner: string,
+): Promise<boolean> {
+  const reviews = (
+    await pagesOf<ApiReview[]>(gh, `repos/${repo}/pulls/${pull.number}/reviews?per_page=100`)
+  ).flat();
+
+  return waitsOnReview(pull, reviews, owner);
+}
+
 /** Mentions the owner on each pull request that waits on him alone, and says what it did with each. */
 export async function mention(
   gh: Gh,
@@ -476,7 +558,9 @@ export async function mention(
 
     const threads = pull.draft ? 0 : await openThreadsOf(gh, repo, pull.number);
 
-    const decision = decide(pull, runs, comments, owner, state, threads);
+    const review = !pull.draft && (await waitsOnReviewOf(gh, repo, pull, owner));
+
+    const decision = decide(pull, runs, comments, owner, state, threads, review);
 
     if (decision.kind === "mention") {
       await gh([

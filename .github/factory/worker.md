@@ -26,6 +26,7 @@ Auto-fix wakes you on what happens to the pull request. Read its labels before a
 
 - The label `needs-human`: three rounds failed, the pull request conflicted a third time, or its branch was force-pushed, and the factory stopped. Make no change, push nothing and reply to nothing until the label is gone. The owner restarts it with a comment in the pull request's conversation that says what to do. Read `gh api repos/bengous/claude-code-plugins/issues/<pull request>/comments`: a comment is the owner's when its `user.login` is `bengous` and its `performed_via_github_app` is null. Follow that one.
 - A red `test`, or a finding of the review: fix it, run `verify` again, push.
+- A thread of the review, an Important finding's or a Nit's: answer it and resolve it, as `CLAUDE.md` *Review comments* says, before you end the turn.
 - A failed `conflict` status: the pull request conflicts with `dev`. Merge `dev` into your branch, resolve so that both changes hold, run the tests, push. Never rebase and never force-push: a force-push stops the pull request.
 - A red `owner-gate`: the change waits for the owner's `human-approved` label. Push nothing for it, and never add that label.
 - A pull request labelled `exploratory`: it carries a report, which the owner gate holds for the owner to read and close, and which merges only on his `merge-report`. Once its `test` and `review` are green, end the run: push nothing for the hold, and never add that label.
