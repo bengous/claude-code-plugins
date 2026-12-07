@@ -8,7 +8,7 @@
   it only into a function declared in the file that registers the hook, and
   refuses a noun passed on its own (`$.store is used as a value`). Every other
   file takes a plain record of closures instead, bound where `$` is in scope
-  (`vellum/src/runtime/hooks/host.ts`, `mods/diff/hooks/host/host.ts`).
+  (`archive/vellum/src/runtime/hooks/host.ts`, `mods/diff/hooks/host/host.ts`).
 
 - `hooks/hooks.json` stays where it is, and the module it names does not have
   to: `"modules": ["../src/runtime/hooks/register.ts"]` loads under
@@ -40,7 +40,7 @@
   `on(...).catch(($, e, next) => ...)` on the registration is how such a hook
   fails closed; `next.error.kind` says `throw` or `timeout`, and
   `claude plugin validate` names each gating hook `with .catch` or
-  `without .catch` (`Registration` in `vellum/types/claude-code.d.ts`).
+  `without .catch` (`Registration` in `tools/claude-code-types/claude-code.d.ts`).
 
 - A `tool.call` hook that throws or overruns falls to the engine: in `default`
   mode it asks the person's permission for the tool, then answers the model
@@ -49,7 +49,7 @@
   answer is the call's result instead: the kit reports `hook failed closed:
   <plugin>: … (tool.call; its .catch answered)`, and the handler runs after
   the hook's own `finally`, so what it needs to know of the failed call must
-  outlive that block (`vellum/src/runtime/hooks/register.ts`). The handler's
+  outlive that block (`archive/vellum/src/runtime/hooks/register.ts`). The handler's
   answer is measured in the kit alone (`claude plugin test`), not in a live
   session. Escape during the call calls no `.catch`: the engine logs
   `tool.call; skipped; what is below it ran in its place`, and the model gets
@@ -62,7 +62,7 @@
   `ELOOP`), a network location is refused as `$.fs.stat: <path> refused: a
   network location is not reached from here`, and a hook's deny reads
   `<plugin>: $.fs.stat: <reason>`. Only the `failed: ENOENT` ending therefore
-  says a path is not there (`vellum/src/runtime/hooks/place.ts`). A link that
+  says a path is not there (`archive/vellum/src/runtime/hooks/place.ts`). A link that
   leads nowhere resolves, with `isLink` and no `realPath`. Measured on Linux
   in a live session: in the kit nothing beneath the plugins answers
   `fs.stat`, and a test answers it with `on("fs.stat", ...)`.
@@ -137,7 +137,7 @@ line says otherwise.
   the debug log says `prompt.submit skipped: re-entry (the plugin's own code
   raised it; origin <plugin>)`, and its other hooks see the prompt. What a
   plugin needs to know of its own prompt it reads off the prompt's row
-  (`vellum/src/runtime/hooks/register.ts`). Measured live, and in the kit
+  (`archive/vellum/src/runtime/hooks/register.ts`). Measured live, and in the kit
   when the module itself submits; a test that calls `$.prompt.submit` is no
   plugin's own code, so the module's hook runs there.
 
@@ -177,7 +177,7 @@ line says otherwise.
 
 - `$.process.run` reads the whole output, so a process meant to stay up is a
   child of `$.process.spawn`, whose stdout the module reads for as long as it
-  runs (`vellum/src/runtime/hooks/client.ts`):
+  runs (`archive/vellum/src/runtime/hooks/client.ts`):
   - It arrives in pieces, never lines: a line written in two writes comes in
     two pieces, three lines in one write in one, and a piece may cut a line
     anywhere. Left unread past about 1.6 MB (1,572,864 bytes), the child's
@@ -353,7 +353,7 @@ line says otherwise.
 
 - A registered tool's result text is what the model acts on. `vellum`'s
   `submit` answers `Plan vN under review. End your turn.` (`submitResult` in
-  `vellum/src/review/hooks.ts`); whether that text ends the session model's
+  `archive/vellum/src/review/hooks.ts`); whether that text ends the session model's
   turn is not measured in a live session.
 
 ## Drawing
@@ -376,7 +376,7 @@ line says otherwise.
   from a timer the test's `mock.clock` fires too, and keeps its old tree
   without the call. A hook that passes to `next(e)` finds nothing beneath in
   the kit (`no implementation for ui.render`), so a test answers the site
-  with its own `on("ui.render", ...)` (`vellum/src/runtime/hooks/fixtures/band.ts`).
+  with its own `on("ui.render", ...)` (`archive/vellum/src/runtime/hooks/fixtures/band.ts`).
 
 - In the terminal, `ui.render` of `AssistantMessage` draws one assistant row
   of `$.session.messages()`, its `text` the row's, once `session.append` has
@@ -399,7 +399,7 @@ line says otherwise.
 
 ## What the contract and the docs say
 
-Read from `vellum/types/claude-code.d.ts` (symbol names below) and from the
+Read from `tools/claude-code-types/claude-code.d.ts` (symbol names below) and from the
 official docs (page § section). Neither is measured in a session; each is
 what the engine's own text commits to. The official docs (`plugins/mods/`)
 cover mods too, and say to trust the `.d.ts` where the two disagree.

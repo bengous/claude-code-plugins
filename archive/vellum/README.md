@@ -1,15 +1,59 @@
-# vellum
+# vellum (archived)
+
+Retired plugin, archived as it was at 0.18.5, its last release. Its `/vellum:start` mode had
+Claude write a plan and its mockups in a working directory, grill the reviewer on the open choices
+in a browser page, and take the reviewer's comments, edits or approval back as prompts. Archived
+rather than deleted so the code and its history stay readable; `git log --follow -- archive/vellum`
+reaches the commits made under `vellum/`.
+
+## Why archived
+
+The owner no longer uses it (#539), and a large part of the repository's tooling existed for it
+alone: its browser suite under Chromium in five windows and on Windows, the gate that held a
+change to it until that suite was green, its hooks module's local and CI kits, its dependency
+installs.
+
+## What replaces it
+
+Claude Code's native plan mode, which writes a plan and asks for approval in the session
+([Plan mode](https://code.claude.com/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode)).
+
+## Installed copies
+
+The marketplace maps `vellum` to `null` under `renames`: once a machine's copy of the marketplace
+updates, Claude Code drops `vellum@bengous-plugins` from the user, project and local settings
+that enable it and says `Removed from the "bengous-plugins" marketplace`
+([Rename or remove a plugin](https://code.claude.com/docs/en/plugins/host-marketplace)). The
+installed files are not removed: `claude plugin uninstall vellum@bengous-plugins` does that.
+Managed settings are not rewritten.
+
+## What left with it
+
+- `.claude-plugin/marketplace.json` and the root `README.md`: the entry and the row.
+- `.github/workflows/ci.yml`: its dependency install, its kit steps, its suites on Windows, the
+  jobs `e2e (<window>)`, `e2e (win32, light-1440)` and `e2e`; `scope` no longer outputs `units`
+  or `e2e`, and `win32` runs `tools/platform`'s suites alone. No other plugin has a browser suite.
+- `scripts/gates/e2e-paths.ts`, its test, `scripts/gates/e2e-windows.integration.test.ts`,
+  `scripts/ci/ci-chromium-install.integration.test.ts` and the `playwright` command of
+  `scripts/ci/flaky-report.ts`.
+- `lefthook.yml`'s `validate-vellum` and `test-vellum`; `bunfig.toml`'s ignore of its tests; its
+  lint overrides in `oxlint.config.ts`; its copy of `tools/platform` in `consumers.ts`; its
+  install in `scripts/gates/run-gates.ts` and in the types pipeline.
+- Claude Code's plugin API types moved from `vellum/types/` to `tools/claude-code-types/`: every
+  hooks module compiles against them, and CI pins its Claude Code to their first line.
+
+## Original documentation
 
 Write a plan the way its reviewer reads it, then review it in the browser. The skill orders the plan by what the reviewer is most likely to change and buries the mechanics; the hooks module holds a planning mode of its own: `/vellum:start` enters it, Claude writes the plan and its mockups in a working directory, the reviewer comments them in a page or approves, and the answer reaches Claude as a prompt.
 
-## Install
+### Install
 
 ```bash
 /plugin marketplace add bengous/claude-code-plugins#main
 /plugin install vellum@bengous-plugins
 ```
 
-## Requirements
+### Requirements
 
 - Claude Code with mods. The npm `latest` channel loads them by default; an older build, `stable` included until it catches up, loads them only with `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`. Where they are off (`--bare`, `--safe-mode`, `disableAllHooks`, an organization's policy) the hooks module does not load: the skill still writes a plan under `plans/<date>/<slug>/`, but there is no mode, no page and no `mcp__vellum__submit` tool; use the native plan mode for that session.
 - A Claude Code whose `$.fs.stat` answers `realPath` with `{ resolve: true }`: the npm `latest` channel has it, `stable` may not yet. The lock places every path through it, so on an older engine the lock fails closed and every `Write` and `Edit` is denied while vellum plans, `plan.md` included, with "the lock failed (throw); retry the call". `claude --debug` then logs "lands nowhere" and the cause; update Claude Code, or `/vellum:stop` and use the native plan mode.
@@ -18,7 +62,7 @@ Write a plan the way its reviewer reads it, then review it in the browser. The s
 - On Claude Code Desktop, a prompt the plugin submits while the session is idle (a batch you sent after Claude's turn ended, the approval) does not show until you type in the session ([anthropics/claude-code#96336](https://github.com/anthropics/claude-code/issues/96336), open); the terminal is unaffected. A Send that answers a round Claude waits on reaches it as the result of `grill_ask`, and is not affected.
 - Managed settings without an `allowedMcpServers` key. Where that key is set at all, empty included, Anthropic's `sec-default` refuses a user-tier `$.tool.register` by name: `mcp__vellum__submit` does not exist on that machine and the mode cannot be entered. The skill still writes a plan.
 
-## Skill
+### Skill
 
 `/vellum:start` is yours to run, a review between you and Claude: the skill sets `disable-model-invocation`, so Claude never starts it, on its own or for another agent. Run it when a design choice is open, a change crosses several modules or interfaces, or a refactor reshapes a contract. Three moves:
 
@@ -28,7 +72,7 @@ Write a plan the way its reviewer reads it, then review it in the browser. The s
 
 References, loaded one at a time: `program-design.md` (signatures, call-stack and file trees, command interfaces, contracts), `slices.md` (vertical order, sizing, implementation notes), `visual.md` (when a mockup or a diagram earns its place).
 
-## Review in the browser
+### Review in the browser
 
 `/vellum:start` enters the mode. The hooks module creates `plans/<date>/wip-<sid8>/`, tells Claude to put the plan and its artifacts there, starts one review server per session on `127.0.0.1`, a child of the session that tells the module on its output each thing the reviewer sends (leaving the mode ends it, and it exits on its own once the session's heartbeat stopped and no tab shows the page; if it dies, stops answering, or a reload of the plugin ends it, the module starts it again on the same port and token, so the page reconnects by itself, and after three ends within a minute it stops trying and says so) and opens the page. While the mode is live, `Edit`, `Write` and `NotebookEdit` under the project and outside the working directory are refused with a reason Claude reads; inside it they pass without a prompt; a path outside the project is no change to the codebase and follows the session's own permission flow, so the session's scratchpad passes there without a prompt; a lock that fails refuses the call rather than letting it past; every other tool follows the session's own permission flow, and a shell command (`Bash`, `PowerShell` or `Monitor`) that a settings allow rule would approve asks instead, a prompt in the manual mode; a command the permission mode approves on its own, such as `mkdir` or `mv` in `acceptEdits`, still runs. A shell command that moves into the working directory (`cd`, `pushd`, `Set-Location`), or one run in the background that names it, is refused too: a shell standing in the folder holds it on Windows, and the approval could not rename it. While the mode holds, every `Bash` and `PowerShell` command starts at the project's root, as Claude Code does when `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR` is true: vellum sets it as the mode begins and unsets it as the mode ends, and leaves it alone when you had already set it to a true value (`1`, `true`, `yes`, `on`); a false one is replaced, then unset. The native plan mode is untouched and stays available for a plan that needs no review page.
 
@@ -41,7 +85,7 @@ References, loaded one at a time: `program-design.md` (signatures, call-stack an
 7. **Approve** renames the directory to the slug of the plan's title (`-2` on collision, `plan` without a title), rewrites the links in every text file of it, and submits a prompt naming the final directory. The mode closes and the lock lifts. On Windows a folder a program holds cannot be renamed: the rename is tried again for three seconds, then the page names what may hold it (a terminal, File Explorer, an editor, a background command open in it), to close before **Retry approval**. **Approve with notes…** takes a note for Claude: it is kept in `.review/vN.notes.md`, never in the plan, and the prompt says to read that file first, so Claude reads it before it acts. An approval that carries an edit writes that file too, to tell Claude to read `plan.md` again. With unsent comments or choices, either button first warns that approving discards them; with the review held (a grill open, a plan review running), that approving ends it and loses what it was doing. While `plan.md` holds a text the version under review lacks, Approve is refused, and the notice offers **Record, then approve**: `plan.md` becomes the next version, then that version is approved. The pill says where the review stands, and **Refused now** beside it lists what is refused at the moment and why.
 8. The unsent comments, the unsent edit, the choices made in mockups and what you typed and did not add or send (the general box, a comment being written, a grill's answers, the editor's text) are saved in `.review/draft.json`, at every change or as soon as the typing pauses, and at once when the tab is hidden or closed, so a reload right after a keystroke keeps it; only a large draft, as the edit of a long plan can make it, past 64 KiB or past what a save still under way leaves of them, may lose its last keystrokes to a tab closed before the typing paused. A reload restores them, in any browser, since the file is the server's: the general box and the grill's answers show again, and the next comment on the same document or the next **Edit** on the same version starts with the text. The server sends what the file holds, so the page writes it once more before a Send; what a Send took leaves the file, and an approval removes it. Nothing typed is thrown in silence, but for a comment on a line your own edit added, which the **Done** that removes one of its lines takes with it: **Send** and **Approve** warn first, **Cancel** in the editor asks first, **Discard edit** asks first and counts the comments that go with the edit, **End grill** sends the answers typed, and a card's **Edit** reopens its text in place.
 
-### A grill
+#### A grill
 
 When Claude proposes the next step, the **Next step** window asks you over the page: the reason, then the moves, each a grill on a subject, a mockup of a screen, a throwaway prototype for a question, or the plan, the one Claude recommends marked **Recommended**, none checked until you pick one. **Something else…** takes any kind of step with your own subject, or your own words. **None of these** declines every move, with a note if you type one, and the button then reads **Decline**. **Choose** tells Claude your pick, as the result of the `propose` call that waits for it (`Accepted: <move>.` for the one it recommended, `Chose: <move>.` for another, `Own: <text>.`, `Declined.` or `Declined: <note>.`), and a grill picked opens at once. Esc puts the window off onto a dot on the **Next step** button. A proposal that lands while you type or edit, or while the window is up, waits on that dot instead. A proposal is kept in `.review/step.json`, so a server started again still shows it. When Claude stops waiting on it (its turn interrupted, a server started again), it no longer opens by itself: it waits on the dot, marked **Paused**, and your pick reaches Claude as a message; Claude's next proposal replaces it. A proposal that offers the plan once `plan.md` exists is refused. Claude never opens a grill. The **Next step** button with no proposal opens the same window, blank, on a step of your own. An open grill is a panel right of the documents: the rail still opens the plan or an artifact beside it, **Beside the plan** still splits them, and the comments panel folds when the grill appears, its handle kept. A band in the grill's colour runs across the page above them, with the grill's subject, its round and how many questions still wait for your choice, the chips still outlined (`round 2 · 2 questions waiting`), and **End grill**; the **Next step** button hides meanwhile, and Claude proposes nothing until the grill ends. Each grill is a file of the working directory, `grill-<n>.md`, listed with the other artifacts and carried to the final directory by the approval. It keeps the rounds: Claude's questions, your answers beside them, and what Claude says in the turns of the grill; opened from the rail it reads as a document, and the panel is where you answer. A command of the session (`/vellum:start`, `/clear`) is kept as an event line; what you type in the terminal is not the grill's.
 
@@ -49,15 +93,15 @@ Claude asks a round with `mcp__vellum__grill_ask`. The panel keeps what Claude s
 
 `/vellum:stop` leaves the mode without a plan; the directory is kept. `/clear`, and a `/resume` that lands in another session, suspend it: timers stopped, the session's record kept, so resuming that session later finds its directory. While the mode is live, a band above Claude Code's prompt reads like a status line, `vellum │ plan v2 · in review │ grill · open │ Held · grill 1 is open │ Review page ↗`: where the plan stands (`draft`, `v<n> · in review`, `v<n> · approved`), a grill that is open or a plan review that runs, the page's pill, and the review page's link, clickable where the terminal draws links. The line under the prompt is kept for a failure: a server that is lost, or a working directory that is gone; the band then shrinks to `vellum` and the link. Claude Code lets you collapse the band (ctrl+x ctrl+a), and a survey takes it over while it runs.
 
-## Agent
+### Agent
 
 `plan-reviewer` reads a plan and its artifacts, read-only, and reports Approved or Issues found with a verdict: overengineered, underengineered or right. The skill calls it for a large change or a plan no human will read; call it yourself with the plan path otherwise. The page's **Review** button runs it on the version under review, and its text lands in `reviews/`. While it runs the review is held, as by a grill: the pill reads `Held · plan review <n> of v<N> is running`, Claude's versions wait, and when Claude wrote `plan.md` meanwhile it is told once the run ends, and the end of that turn records the version; **Review** is greyed while a grill holds the review. The ✕ beside the running button gives the run up and stops the agent, as the approval and `/vellum:stop` do; a run whose agent is gone without a verdict (a `claude --resume`, a reload) ends as failed ten seconds after the session sees it.
 
-## What it does to the session
+### What it does to the session
 
 The plugin installs a hooks module that refuses writes and spawns a process. These two tables say what it hooks and what it calls, nothing more.
 
-### What it hooks
+#### What it hooks
 
 | Hook | Matcher | What it does |
 |---|---|---|
@@ -74,7 +118,7 @@ The plugin installs a hooks module that refuses writes and spawns a process. The
 | `turn.start` | | Notes whether the turn was started by one of Vellum's own relays, from the origin `prompt.submit` saw. |
 | `turn.complete` | | Gates `plan.md` after a main-loop turn answered while the mode is live; an unchanged text is kept, and a held review refuses it. Hands the main loop's final text to the open grill's transcript, which keeps it when a relay of Vellum started the turn. After a turn interrupted while a tool waited for your answer, tells the server that wait is paused. |
 
-### What it calls on `$`
+#### What it calls on `$`
 
 | Call | What for |
 |---|---|
@@ -98,14 +142,14 @@ The plugin installs a hooks module that refuses writes and spawns a process. The
 
 Development: `bun install --cwd vellum`, `bun test vellum`, `claude plugin validate vellum`, then a session with `--plugin-dir vellum`; see `docs/plugin-testing.md` at the repository root. The map of the code is `AGENTS.md` § Shape in this directory, the one place the tree is drawn.
 
-## Sources
+### Sources
 
 Thariq Shihipar (Anthropic) on ordering a plan by what the reviewer will tweak and on artifacts passed to a fresh session; Dex Horthy (HumanLayer) on program design formats and vertical slices; the OpenAI Codex plan-mode prompt on assumptions and on what to omit; Boris Cherny on the overengineered / underengineered verdict; Jesse Vincent's superpowers on the plan reviewer; Plannotator for the review ideas, not the code. Collected September 2026.
 
-## License
+### License
 
 MIT
 
-## Author
+### Author
 
 Augustin BENGOLEA <bengous@protonmail.com>

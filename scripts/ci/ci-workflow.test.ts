@@ -32,22 +32,15 @@ test("the required check is the job `test`, which reports under that name on eve
 });
 
 test("`test` needs every verdict of the workflow", async () => {
-  expect((await ci()).jobs["test"]?.needs).toEqual([
-    "validate",
-    "scope",
-    "win32",
-    "mutation",
-    "e2e",
-  ]);
+  expect((await ci()).jobs["test"]?.needs).toEqual(["validate", "scope", "win32", "mutation"]);
 });
 
-test("the browser suite runs when the scope says the change reaches it, and its verdict with it", async () => {
+test("a pull request runs `win32` only when its change reaches everything", async () => {
   const { jobs } = await ci();
 
   expect(jobs["scope"]?.if).toBeUndefined();
-  expect(jobs["e2e-window"]?.if).toBe("needs.scope.outputs.e2e == 'true'");
-  expect(jobs["e2e-win32"]?.if).toBe("needs.scope.outputs.e2e == 'true'");
-  expect(jobs["e2e"]?.if).toBe("always() && needs.scope.outputs.e2e == 'true'");
+  expect(jobs["win32"]?.if).toContain("needs.scope.outputs.all == 'true'");
+  expect(jobs["win32"]?.if).not.toContain("units");
 });
 
 test("a label starts no run: a second `test` on a head could stand in for the first", async () => {

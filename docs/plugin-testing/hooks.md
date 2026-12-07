@@ -37,7 +37,7 @@ under the [loader rules](hook-runtime.md#module-loader).
 - A plugin with `package.json` + `bun.lock` gets `bun install
   --frozen-lockfile --ignore-scripts` at its cache when installed. Under
   `--plugin-dir` nothing installs: run `bun install --cwd <plugin>` yourself,
-  as `scripts/gates/run-gates.ts` does for `vellum` and `pinpoint`.
+  as `scripts/gates/run-gates.ts` does for `pinpoint` and `atlas`.
 
 - `claude plugin validate <plugin>` reads
   the module's source and prints what it hooks (`skill.prompt{skill=...}`)
@@ -62,7 +62,8 @@ under the [loader rules](hook-runtime.md#module-loader).
   and copies `claude-code` and `claude-code-tools` back; `claude-code-mcp`
   describes the developer's own servers.
 
-- vellum's copy, `vellum/types/`, follows the installed build through a pull
+- The repository's copy, `tools/claude-code-types/`, the `claude-code` module
+  every hooks module compiles against, follows the installed build through a pull
   request, never in a developer's checkout. At session start
   `.claude/hooks/claude-code-types.ts` starts
   `bun ./scripts/headless/claude-code-types.ts run` detached for an installed version
@@ -104,15 +105,14 @@ under the [loader rules](hook-runtime.md#module-loader).
   `claude-code/testing` in the engine's environment. It takes no argument but
   the directory, and two rules follow from that: it loads the module from
   `<dir>/hooks/hooks.json` only, refusing a `modules` entry that climbs out
-  of the plugin (`path-traversal`; `vellum` names
+  of the plugin (`path-traversal`; the archived `vellum` named
   `../src/runtime/hooks/register.ts`, inside it), and it collects every
   `*.test.ts` below `<dir>`. So the kit runs from the plugin root, and a
   `bun:test` suite elsewhere in the plugin fails that run unless it is named
-  otherwise: `vellum` names its server and page suites `*.spec.ts`, and keeps
-  `*.test.ts` for the kit's own, beside the module in
-  `vellum/src/runtime/hooks/`. `bun test` would pick those up and fail on the
-  import, so the repo's `bunfig.toml` ignores `vellum/**/*.test.ts`, as it
-  ignores `todos/**/*.test.ts`, `secret-pane/**/*.test.ts`,
+  otherwise: a plugin names its server and page suites `*.spec.ts`, and keeps
+  `*.test.ts` for the kit's own, beside the module. `bun test` would pick
+  those up and fail on the import, so the repo's `bunfig.toml` ignores
+  `todos/**/*.test.ts`, `secret-pane/**/*.test.ts`,
   `pinpoint/**/*.test.ts`, `atlas/**/*.test.ts` and the retired plugins of
   `archive/**`; `atlas` names its `bun:test` suites `*.spec.ts` too.
 
@@ -146,7 +146,7 @@ under the [loader rules](hook-runtime.md#module-loader).
   `session.append`. A test raises one with its own `$.session.append`, the
   row's `door`, `origin` and `agentId` as it writes them, and the kit keeps
   the row beneath every hook, looking for no loop, so a row that names a
-  subagent passes too (`vellum/src/steps/grill/hooks.test.ts`); `mock.session`
+  subagent passes too (`archive/vellum/src/steps/grill/hooks.test.ts`); `mock.session`
   reads the kept rows back. A module's own `$.session.append` is kept with
   `door: "note"`, the plugin as `origin` and a fresh `uuid`. The rows the
   engine keeps around a turn are checked in a live session.

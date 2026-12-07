@@ -147,7 +147,7 @@ function short(commit: string): string {
   return commit.slice(0, 7);
 }
 
-/** `!` proposes major, `feat` minor, anything else patch; under 0.x one step lower, as vellum's versions go. */
+/** `!` proposes major, `feat` minor, anything else patch; under 0.x one step lower. */
 export function proposedLevel(subjects: readonly string[], current: Semver): Level {
   const level: Level = subjects.some((subject) => BREAKING.test(subject))
     ? "major"

@@ -25,8 +25,6 @@ const EXCLUDED_PREFIXES = [
 const ALLOWLIST = [
   // Release history: each section records its release as it shipped.
   /(?:^|\/)CHANGELOG\.md$/u,
-  // Plans and mockups the browser suite renders as its input, one a captured real plan.
-  /^vellum\/e2e\/fixtures\//u,
   // Marketplace trees the validator's tests read as their input.
   /^scripts\/gates\/fixtures\//u,
 ] as const;

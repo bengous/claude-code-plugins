@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
 /**
- * vellum's copy of the Claude Code plugin API, kept in step with the installed
+ * The repository's copy of the Claude Code plugin API, kept in step with the installed
  * Claude Code away from the developer's session.
  *
  *   bun ./scripts/headless/claude-code-types.ts run          # the pipeline; the SessionStart hook starts it detached
@@ -103,7 +103,6 @@ const STOP_GRACE_MS = 2_000;
 
 const INSTALLS = [
   ["bun", "install", "--frozen-lockfile"],
-  ["bun", "install", "--cwd", "vellum", "--frozen-lockfile"],
   ["bun", "install", "--cwd", "pinpoint", "--frozen-lockfile"],
   ["bun", "install", "--cwd", "atlas", "--frozen-lockfile"],
 ] as const;
@@ -494,7 +493,7 @@ async function install(worktree: string, run: { log: number; progress: Progress 
 
 /** Commits the regenerated types; answers what the agent is told of that commit. */
 function commitTypes(worktree: string, to: string, log: number): string {
-  const message = `chore(vellum): types from Claude Code ${to}`;
+  const message = `chore(types): types from Claude Code ${to}`;
   git(worktree, "add", TYPES_PATH, TOOLS_TYPES_PATH);
   const commit = command(["git", "commit", "--quiet", "-m", message], worktree);
   const report = `${commit.out}${commit.err}`;
@@ -612,7 +611,7 @@ function autoMerge(worktree: string, url: string): void {
 
 /** Opens the pull request or updates the open one, its auto-merge on either way; answers its URL. */
 function publish(worktree: string, open: OpenPullRequest | null, to: string, body: string): string {
-  const title = `chore(vellum): types from Claude Code ${to}`;
+  const title = `chore(types): types from Claude Code ${to}`;
 
   if (open !== null) {
     gh(worktree, "pr", "edit", String(open.number), "--title", title, "--body-file", body);

@@ -35,7 +35,7 @@ Each way to share code without a copy fails a target this repository has:
   marketplace, but skipped from a local-path one
   ([Share files with symlinks](https://code.claude.com/docs/en/plugins/host-marketplace#share-files-within-a-marketplace-with-symlinks));
   on Windows a symlink needs Developer Mode, and Git for Windows checks one out as a plain file
-  unless `core.symlinks` is on. vellum and the `win32` CI job target Windows.
+  unless `core.symlinks` is on. The plugins and the `win32` CI job target Windows.
 
 ## Copies
 

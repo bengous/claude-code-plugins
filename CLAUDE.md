@@ -7,7 +7,7 @@ Code reaches `dev` through a pull request alone, merged by GitHub once its check
 ## Work
 
 - One issue, one branch from `dev`, one pull request against `dev`.
-- In a fresh clone, `bun install --frozen-lockfile` first, and `bun install --cwd <plugin> --frozen-lockfile --ignore-scripts` before a change under `vellum/`, `pinpoint/` or `atlas/`.
+- In a fresh clone, `bun install --frozen-lockfile` first, and `bun install --cwd <plugin> --frozen-lockfile --ignore-scripts` before a change under `pinpoint/` or `atlas/`.
 - `bun ./scripts/gates/run-gates.ts` and `bun ./scripts/gates/affected.ts test` pass before every push.
 - Run the `verify` skill on your change before you push it, and again after any later edit. A hook sends a cloud session back when the working tree changed since `verify` last ran.
 - A session on the owner's machine opens its pull request as a draft; a cloud session's pull request is opened by its end-of-turn hook, `.claude/hooks/stop-publish.ts`. A draft is your turn, a ready pull request the factory's. Once you have pushed and answered every review thread, mark it ready, with `update_pull_request` and `draft: false`: that starts a review round. A thread is answered once you resolved it or replied in it; the factory hands back a ready marked with a thread unanswered, as a draft, and runs no round.

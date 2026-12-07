@@ -41,7 +41,7 @@ test("every plugin's own tsconfig.json compiles as the root's does", async () =>
     .filter((path) => PLUGIN_TSCONFIG.test(path));
 
   expect(root.compilerOptions).toBeDefined();
-  expect(plugins).toContain("vellum/tsconfig.json");
+  expect(plugins).toContain("todos/tsconfig.json");
 
   for (const path of plugins) {
     expect({ path, options: (await tsconfig(path)).compilerOptions }).toEqual({

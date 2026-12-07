@@ -7,13 +7,11 @@
  * the `flaky` job alone writes issues:
  *
  *   retry bun --job <name> -- bun test <paths>    reruns the files whose tests failed, once
- *   retry kit --job <name> -- claude plugin test <plugin>    reruns the kit, once
- *   playwright --job <name> <report.json>    reads the tests Playwright's own retry passed
  *   report <folder>    opens, reopens or comments on the issues, from every report under the folder
  *
- * The first three write `flaky-reports/<runner>.json` and exit as the suite's last run did; a
+ * The retry writes `flaky-reports/<runner>.json` and exits as the suite's last run did; a
  * retry given `--report <name>` after its job writes `flaky-reports/<name>.json`, so two suites of
- * one runner in one job keep a report each. Each report names the run's attempt, and a run already
+ * one job keep a report each. Each report names the run's attempt, and a run already
  * recorded in an issue is never recorded twice, so a re-run of the workflow reports only what it
  * found itself.
  */
@@ -35,7 +33,7 @@ const MAX_FAILURE = 2000;
 
 const MAX_TITLE = 200;
 
-const RUNNERS = ["bun", "kit", "e2e"] as const;
+const RUNNERS = ["bun"] as const;
 
 export type Runner = (typeof RUNNERS)[number];
 
@@ -256,142 +254,18 @@ export async function retryBun(argv: readonly string[], exec: Exec, dir: string)
   };
 }
 
-export interface KitRun {
-  readonly files: ReadonlySet<string>;
-  readonly failed: readonly {
-    readonly id: string;
-    readonly file: string;
-    readonly failure: string;
-  }[];
-}
-
-/** What `claude plugin test` printed: each file it ran, each test that failed and its message. */
-export function kitRun(output: string): KitRun {
-  const files = new Set<string>();
-  const failed: { id: string; file: string; lines: string[] }[] = [];
-  let file = "";
-  let current: { lines: string[] } | null = null;
-
-  for (const line of output.split("\n")) {
-    const header = /^(\S.*\.test\.tsx?):$/u.exec(line);
-    const failure = /^\(fail\) (.+?)(?: \[[\d.]+m?s\])?$/u.exec(line);
-
-    if (header !== null) {
-      file = slashed(header[1] ?? "");
-      files.add(file);
-      current = null;
-    } else if (failure !== null) {
-      current = { lines: [] };
-      failed.push({ id: `kit:${file} > ${failure[1] ?? ""}`, file, lines: current.lines });
-    } else if (current !== null && /^\s/u.test(line)) {
-      current.lines.push(line.trim());
-    } else {
-      current = null;
-    }
-  }
-
-  return {
-    files,
-    failed: failed.map(({ id, file: path, lines }) => ({
-      id,
-      file: path,
-      failure: clip(lines.join("\n")),
-    })),
-  };
-}
-
-/** Runs the kit; when its output names a failed test, runs it again, once. */
-export async function retryKit(argv: readonly string[], exec: Exec): Promise<Retried> {
-  const first = await exec(argv);
-
-  if (first.code === 0) return { code: 0, flakes: [] };
-
-  const before = kitRun(first.output);
-
-  if (before.failed.length === 0) {
-    console.error("flaky-report: no retry: the kit's output names no failed test");
-
-    return { code: first.code, flakes: [] };
-  }
-
-  console.error("flaky-report: retrying the kit");
-
-  const second = await exec(argv);
-  const after = kitRun(second.output);
-  const failing = new Set(after.failed.map(({ id }) => id));
-
-  return {
-    code: second.code,
-    flakes: before.failed.flatMap(({ id, file, failure }) =>
-      after.files.has(file) && !failing.has(id)
-        ? [{ id, runner: "kit" as const, firstFailure: failure }]
-        : [],
-    ),
-  };
-}
-
-interface PlaywrightResult {
-  readonly status: string;
-  readonly error?: { readonly message?: string };
-}
-
-interface PlaywrightSpec {
-  readonly title: string;
-  readonly file: string;
-  readonly tests: readonly {
-    readonly status: string;
-    readonly results: readonly PlaywrightResult[];
-  }[];
-}
-
-interface PlaywrightSuite {
-  readonly title: string;
-  readonly specs?: readonly PlaywrightSpec[];
-  readonly suites?: readonly PlaywrightSuite[];
-}
-
-export interface PlaywrightReport {
-  readonly suites: readonly PlaywrightSuite[];
-}
-
-function suiteFlakes(suite: PlaywrightSuite, titles: readonly string[]): Flake[] {
-  return [
-    ...(suite.specs ?? []).flatMap((spec) =>
-      spec.tests
-        .filter((test) => test.status === "flaky")
-        .map((test) => ({
-          id: `e2e:${slashed(spec.file)} > ${[...titles, spec.title].join(" > ")}`,
-          runner: "e2e" as const,
-          firstFailure: clip(
-            Bun.stripANSI(
-              test.results.find((result) => result.status !== "passed")?.error?.message ?? "",
-            ),
-          ),
-        })),
-    ),
-    ...(suite.suites ?? []).flatMap((child) => suiteFlakes(child, [...titles, child.title])),
-  ];
-}
-
-/** The tests Playwright marks `flaky`: failed, then passed on its own retry. */
-export function playwrightFlakes(playwright: PlaywrightReport): Flake[] {
-  return playwright.suites.flatMap((file) => suiteFlakes(file, []));
-}
-
 /**
  * Runs the suite through its retry and writes `flaky-reports/<name>.json`: a job that runs several
  * suites gives each a name of its own. Answers the exit code of the suite's last run.
  */
 export async function retryReported(
-  runner: "bun" | "kit",
   argv: readonly string[],
   job: string,
   name: string,
 ): Promise<number> {
   const runUrl = runUrlOf(process.env);
 
-  const { code, flakes } =
-    runner === "bun" ? await retryBun(argv, execTeed, REPORTS) : await retryKit(argv, execTeed);
+  const { code, flakes } = await retryBun(argv, execTeed, REPORTS);
 
   await write(REPORTS, name, { job, runUrl, flakes });
 
@@ -681,13 +555,12 @@ function ghCli(args: readonly string[]): Promise<string> {
 export type Command =
   | {
       readonly kind: "retry";
-      readonly runner: "bun" | "kit";
+      readonly runner: "bun";
       readonly job: string;
       /** The report's name, the runner's by default: a job that runs two suites of one runner names one. */
       readonly report: string;
       readonly argv: readonly string[];
     }
-  | { readonly kind: "playwright"; readonly job: string; readonly path: string }
   | { readonly kind: "report"; readonly folder: string };
 
 const REPORT_NAME = /^[\w-]+$/u;
@@ -709,7 +582,7 @@ export function parseArgs(args: readonly string[]): Command | null {
 
   const [first, second, third, ...extra] = rest;
 
-  if (kind === "retry" && (first === "bun" || first === "kit") && second === "--job") {
+  if (kind === "retry" && first === "bun" && second === "--job") {
     const [flag, reportName = first] = extra;
 
     // A name of its own: none another command writes by default, and a file name, never a path out of the folder.
@@ -725,17 +598,10 @@ export function parseArgs(args: readonly string[]): Command | null {
       : null;
   }
 
-  if (extra.length > 0) return null;
-
-  if (kind === "playwright" && first === "--job" && second !== undefined && third !== undefined) {
-    return argv.length === 0 ? { kind, job: second, path: third } : null;
-  }
-
   return null;
 }
 
-const USAGE = `usage: bun ./scripts/ci/flaky-report.ts retry <bun|kit> --job <name> [--report <name>] -- <command...>
-       bun ./scripts/ci/flaky-report.ts playwright --job <name> <report.json>
+const USAGE = `usage: bun ./scripts/ci/flaky-report.ts retry bun --job <name> [--report <name>] -- <command...>
        bun ./scripts/ci/flaky-report.ts report <folder>`;
 
 if (import.meta.main) {
@@ -748,17 +614,8 @@ if (import.meta.main) {
 
   switch (command.kind) {
     case "retry":
-      process.exit(await retryReported(command.runner, command.argv, command.job, command.report));
+      process.exit(await retryReported(command.argv, command.job, command.report));
       break;
-
-    case "playwright": {
-      const runUrl = runUrlOf(process.env);
-      // SAFETY: Playwright's JSON reporter wrote this file, in the shape `PlaywrightReport` names.
-      const parsed = JSON.parse(await Bun.file(command.path).text()) as PlaywrightReport;
-
-      await write(REPORTS, "e2e", { job: command.job, runUrl, flakes: playwrightFlakes(parsed) });
-      break;
-    }
 
     case "report":
       for (const line of await report(process.env, ghCli, command.folder)) {

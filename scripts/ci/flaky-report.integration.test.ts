@@ -10,18 +10,14 @@ import {
   bunRefusal,
   decide,
   type Exec,
-  type Finished,
   type Gh,
   junitCases,
-  kitRun,
   markerOf,
   parseArgs,
-  playwrightFlakes,
   recordOf,
   type Report,
   report,
   retryBun,
-  retryKit,
 } from "./flaky-report.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -242,186 +238,6 @@ describe("retryBun", () => {
   });
 });
 
-/** The kit's output as the spike's module printed it, one test red. A line apiece: the formatter would strip the two spaces of the blank line under the error. */
-const KIT_RED = [
-  "",
-  "hooks/flaky.test.ts:",
-  "(fail) group > kit flaky [2.11ms]",
-  "  AssertionError: expect(received).toBe()",
-  "  ",
-  "  Expected: 2",
-  "  Received: 1",
-  "(pass) kit stable [0.39ms]",
-  "",
-  "hooks/other.test.ts:",
-  "(pass) kit other [1.91ms]",
-  "",
-  " 2 pass",
-  " 1 fail",
-  "Ran 3 tests across 2 files. [0.19s]",
-  "",
-].join("\n");
-
-const KIT_GREEN = `
-hooks/flaky.test.ts:
-(pass) group > kit flaky [1.79ms]
-(pass) kit stable [0.36ms]
-
-hooks/other.test.ts:
-(pass) kit other [1.75ms]
-
- 3 pass
- 0 fail
-Ran 3 tests across 2 files. [0.16s]
-`;
-
-function fakeKit(runs: readonly Finished[]) {
-  let at = 0;
-
-  const exec: Exec = (argv) => {
-    const next = runs[at];
-    at += 1;
-
-    return next === undefined
-      ? Promise.reject(new Error(`unexpected run ${argv.join(" ")}`))
-      : Promise.resolve(next);
-  };
-
-  return { exec, runs: () => at };
-}
-
-describe("kitRun", () => {
-  test("names each file the kit ran and each failed test, with the lines under it", () => {
-    const read = kitRun(KIT_RED);
-
-    expect([...read.files]).toEqual(["hooks/flaky.test.ts", "hooks/other.test.ts"]);
-    expect(read.failed).toEqual([
-      {
-        id: "kit:hooks/flaky.test.ts > group > kit flaky",
-        file: "hooks/flaky.test.ts",
-        failure: "AssertionError: expect(received).toBe()\n\nExpected: 2\nReceived: 1",
-      },
-    ]);
-  });
-
-  test("a file that did not load is a failed test of its own, its Windows path turned forward", () => {
-    const read = kitRun(
-      '\nhooks\\broken.test.ts:\n(fail) the file did not load\n  hooks/broken.test.ts: cannot import "node:fs" (from hooks/broken.test.ts)\n',
-    );
-
-    expect(read.failed).toEqual([
-      {
-        id: "kit:hooks/broken.test.ts > the file did not load",
-        file: "hooks/broken.test.ts",
-        failure: 'hooks/broken.test.ts: cannot import "node:fs" (from hooks/broken.test.ts)',
-      },
-    ]);
-  });
-});
-
-describe("retryKit", () => {
-  const KIT = ["claude", "plugin", "test", "vellum"];
-
-  test("reruns the kit once; a test that failed and then passed is a flake", async () => {
-    const { exec, runs } = fakeKit([
-      { code: 1, output: KIT_RED },
-      { code: 0, output: KIT_GREEN },
-    ]);
-
-    expect(await retryKit(KIT, exec)).toEqual({
-      code: 0,
-      flakes: [
-        {
-          id: "kit:hooks/flaky.test.ts > group > kit flaky",
-          runner: "kit",
-          firstFailure: "AssertionError: expect(received).toBe()\n\nExpected: 2\nReceived: 1",
-        },
-      ],
-    });
-    expect(runs()).toBe(2);
-  });
-
-  test("a test that fails twice is no flake, and the kit exits red", async () => {
-    const { exec } = fakeKit([
-      { code: 1, output: KIT_RED },
-      { code: 1, output: KIT_RED },
-    ]);
-
-    expect(await retryKit(KIT, exec)).toEqual({ code: 1, flakes: [] });
-  });
-
-  test("a test whose file the second run never reached is no flake", async () => {
-    const { exec } = fakeKit([
-      { code: 1, output: KIT_RED },
-      { code: 1, output: "\nhooks/other.test.ts:\n(pass) kit other [1.75ms]\nerror: crashed\n" },
-    ]);
-
-    expect(await retryKit(KIT, exec)).toEqual({ code: 1, flakes: [] });
-  });
-
-  test("a red kit that names no failed test runs once", async () => {
-    const { exec, runs } = fakeKit([{ code: 1, output: "error: the module did not register\n" }]);
-
-    expect(await retryKit(KIT, exec)).toEqual({ code: 1, flakes: [] });
-    expect(runs()).toBe(1);
-  });
-});
-
-const result = (status: string, message?: string) =>
-  message === undefined ? { status } : { status, error: { message } };
-
-describe("playwrightFlakes", () => {
-  test("a test Playwright marks flaky is one, named by its file, describes and title", () => {
-    const flakes = playwrightFlakes({
-      suites: [
-        {
-          title: "grill.e2e.ts",
-          specs: [
-            {
-              title: "stable",
-              file: "grill.e2e.ts",
-              tests: [{ status: "expected", results: [result("passed")] }],
-            },
-          ],
-          suites: [
-            {
-              title: "group",
-              specs: [
-                {
-                  title: "flaky passes on retry",
-                  file: "grill.e2e.ts",
-                  tests: [
-                    {
-                      status: "flaky",
-                      results: [
-                        result("failed", "Error: \u001B[2mexpect(\u001B[22mreceived).toBe(2)"),
-                        result("passed"),
-                      ],
-                    },
-                  ],
-                },
-                {
-                  title: "always fails",
-                  file: "grill.e2e.ts",
-                  tests: [{ status: "unexpected", results: [result("failed"), result("failed")] }],
-                },
-              ],
-            },
-          ],
-        },
-      ],
-    });
-
-    expect(flakes).toEqual([
-      {
-        id: "e2e:grill.e2e.ts > group > flaky passes on retry",
-        runner: "e2e",
-        firstFailure: "Error: expect(received).toBe(2)",
-      },
-    ]);
-  });
-});
-
 const RUN_1 = "https://github.com/o/r/actions/runs/1/attempts/1";
 
 const RUN_1_AGAIN = "https://github.com/o/r/actions/runs/1/attempts/2";
@@ -429,8 +245,8 @@ const RUN_1_AGAIN = "https://github.com/o/r/actions/runs/1/attempts/2";
 const RUN_2 = "https://github.com/o/r/actions/runs/2/attempts/1";
 
 const FLAKE = {
-  id: "e2e:grill.e2e.ts > group > flaky passes on retry",
-  runner: "e2e" as const,
+  id: "grill.test.ts > group > flaky passes on retry",
+  runner: "bun" as const,
   firstFailure: "Error: timed out",
 };
 
@@ -707,7 +523,7 @@ describe("report, from the reports the jobs uploaded", () => {
 
   test("a re-run that downloads the first attempt's report again records nothing new", async () => {
     const { issues, gh } = world();
-    upload("flaky-win32-1", "kit", reportOf("win32", RUN_1));
+    upload("flaky-win32-1", "bun-platform", reportOf("win32", RUN_1));
     await report({ GITHUB_REPOSITORY: "o/r" }, gh, folder);
 
     upload("flaky-e2e-light-1440-2", "e2e", reportOf("e2e (light-1440)", RUN_1_AGAIN, []));
@@ -771,18 +587,13 @@ describe("report, from the reports the jobs uploaded", () => {
 });
 
 describe("parseArgs", () => {
-  test("reads the three commands", () => {
+  test("reads the two commands", () => {
     expect(parseArgs(["retry", "bun", "--job", "win32", "--", "bun", "test", "vellum"])).toEqual({
       kind: "retry",
       runner: "bun",
       job: "win32",
       report: "bun",
       argv: ["bun", "test", "vellum"],
-    });
-    expect(parseArgs(["playwright", "--job", "e2e (light-1440)", "r.json"])).toEqual({
-      kind: "playwright",
-      job: "e2e (light-1440)",
-      path: "r.json",
     });
     expect(parseArgs(["report", "flaky-reports"])).toEqual({
       kind: "report",
@@ -816,7 +627,7 @@ describe("parseArgs", () => {
   test("refuses a retry's --report with no name, and an unknown flag", () => {
     expect(parseArgs(["retry", "bun", "--job", "x", "--report", "--", "bun", "test"])).toBeNull();
 
-    for (const name of ["", "../x", "a/b", "a.json", "bun", "kit", "e2e", "BUN", "Kit"]) {
+    for (const name of ["", "../x", "a/b", "a.json", "bun", "BUN"]) {
       expect(
         parseArgs(["retry", "bun", "--job", "x", "--report", name, "--", "bun", "test"]),
       ).toBeNull();
@@ -965,14 +776,11 @@ const ci = async (): Promise<Readonly<Record<string, Job>>> =>
   ).jobs;
 
 describe("ci.yml", () => {
-  test("win32 runs both of its suites through the retry", async () => {
+  test("win32 runs tools/platform's suites through the retry", async () => {
     const runs = (await ci()).win32?.steps.map((step) => step.run);
 
     expect(runs).toContain(
-      "bun ./scripts/ci/flaky-report.ts retry bun --job win32 -- bun test --parallel --timeout=20000 vellum",
-    );
-    expect(runs).toContain(
-      "bun ./scripts/ci/flaky-report.ts retry kit --job win32 -- claude plugin test vellum",
+      "bun ./scripts/ci/flaky-report.ts retry bun --job win32 --report bun-platform -- bun test --timeout=20000 tools/platform",
     );
   });
 
@@ -985,7 +793,7 @@ describe("ci.yml", () => {
   test("each reporting job uploads its report even when red, under a name of its own per attempt", async () => {
     const jobs = await ci();
 
-    const names = ["validate", "win32", "e2e-window", "e2e-win32"].map((name) => {
+    const names = ["validate", "win32"].map((name) => {
       const upload = jobs[name]?.steps.find((step) =>
         step.uses?.startsWith("actions/upload-artifact@"),
       );
@@ -999,8 +807,6 @@ describe("ci.yml", () => {
     expect(names).toEqual([
       "flaky-validate-${{ github.run_attempt }}",
       "flaky-win32-${{ github.run_attempt }}",
-      "flaky-e2e-${{ matrix.window }}-${{ github.run_attempt }}",
-      "flaky-e2e-win32-${{ github.run_attempt }}",
     ]);
   });
 
@@ -1014,7 +820,7 @@ describe("ci.yml", () => {
   test("the flaky job alone writes issues, from every report of the run, in no concurrency group that could cancel it", async () => {
     const flaky = (await ci()).flaky;
 
-    expect(flaky?.needs).toEqual(["validate", "win32", "e2e-window", "e2e-win32"]);
+    expect(flaky?.needs).toEqual(["validate", "win32"]);
     expect(flaky?.permissions).toEqual({ contents: "read", issues: "write" });
     expect(flaky?.concurrency).toBeUndefined();
     expect(flaky?.if).toContain("always()");
@@ -1027,31 +833,5 @@ describe("ci.yml", () => {
     expect(flaky?.steps.map((step) => step.run)).toContain(
       "bun ./scripts/ci/flaky-report.ts report flaky-reports",
     );
-  });
-
-  test("the e2e jobs read the report the Playwright config writes under CI", async () => {
-    const config = `const { default: config } = await import("./e2e/playwright.config.ts");
-console.log(JSON.stringify({ retries: config.retries, reporter: config.reporter }));`;
-
-    const loaded: { retries: number; reporter: [string, { outputFile?: string }?][] } =
-      await $`${process.execPath} -e ${config}`
-        .cwd(join(ROOT, "vellum"))
-        .env({ ...process.env, CI: "true" })
-        .json();
-
-    const json = loaded.reporter.find(([name]) => name === "json")?.[1]?.outputFile;
-    const jobs = await ci();
-
-    expect(loaded.retries).toBe(1);
-    expect(json).toBe(join(ROOT, "vellum", "test-results", "playwright.json"));
-
-    for (const name of ["e2e-window", "e2e-win32"]) {
-      const record = jobs[name]?.steps.find((step) =>
-        step.run?.includes("flaky-report.ts playwright"),
-      );
-
-      expect(record?.run).toEndWith(" vellum/test-results/playwright.json");
-      expect(record?.if).toBe("${{ !cancelled() && steps.suite.outcome != 'skipped' }}");
-    }
   });
 });

@@ -4,7 +4,7 @@ Point at your running app and talk to Claude. The session's address serves your 
 
 ## Requirements
 
-- Claude Code with mods, as [vellum](../vellum/README.md#requirements) needs them: the npm `latest` channel loads them by default. Where they are off (`--bare`, `--safe-mode`, `disableAllHooks`, an organization's policy) the two skills load but nothing starts.
+- Claude Code with mods: the npm `latest` channel loads them by default. Where they are off (`--bare`, `--safe-mode`, `disableAllHooks`, an organization's policy) the two skills load but nothing starts.
 - `bun` on the PATH: the server is a Bun script.
 - An app you run on this machine, served over `http(s)`: a dev server (Vite, Next, Rails, Django, Storybook…) or any other.
 - A recent Chromium or Firefox.
