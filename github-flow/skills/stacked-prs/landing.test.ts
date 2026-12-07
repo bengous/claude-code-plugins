@@ -13,6 +13,7 @@ const GATED_HEADING = "## Under the factory gate";
 
 function gatedSection(): string {
   const start = SKILL.indexOf(GATED_HEADING);
+
   expect(start).toBeGreaterThan(-1);
 
   const end = SKILL.indexOf("\n## ", start + GATED_HEADING.length);
@@ -43,6 +44,7 @@ describe("stacked-prs under the factory gate", () => {
 
   test("no step rewrites a pushed layer or lands the stack at once", () => {
     const steps = gatedSteps();
+
     expect(steps.length).toBeGreaterThanOrEqual(7);
 
     for (const step of steps) for (const rewrite of REWRITES) expect(step).not.toMatch(rewrite);
