@@ -18,6 +18,7 @@ import {
   bridgeSchema,
   buildCodexArgs,
   parseFinalMessage,
+  readPidFile,
   ROLES,
   summarizeEvents,
   WRITE_PREAMBLE,
@@ -71,18 +72,29 @@ function makeTmpDir(prefix: string): string {
   return dir;
 }
 
+// The pid a test process recorded, read as codex-run reads its own: a file left empty or
+// cut short throws, where Number("") would be 0 and process.kill(0, …) would signal the
+// test runner's own process group.
+function recordedPid(path: string): number {
+  const file = readPidFile(path);
+
+  if (file.state !== "valid") throw new Error(`${path} holds no pid: ${file.state}`);
+
+  return file.pid;
+}
+
+// Stops what a fake codex recorded: itself and the child it started.
+function stopRecorded(dir: string): void {
+  for (const suffix of ["pid", "child"]) {
+    try {
+      process.kill(recordedPid(join(dir, `codex.log.${suffix}`)), "SIGKILL");
+    } catch {}
+  }
+}
+
 afterEach(() => {
   for (const dir of tmpDirs) {
-    for (const suffix of ["pid", "child"]) {
-      const pidFile = join(dir, `codex.log.${suffix}`);
-
-      if (existsSync(pidFile)) {
-        try {
-          process.kill(Number(readFileSync(pidFile, "utf8")), "SIGKILL");
-        } catch {}
-      }
-    }
-
+    stopRecorded(dir);
     rmSync(dir, { recursive: true, force: true });
   }
 
@@ -91,7 +103,7 @@ afterEach(() => {
 
 function alive(pidFile: string): boolean {
   try {
-    process.kill(Number(readFileSync(pidFile, "utf8")), 0);
+    process.kill(recordedPid(pidFile), 0);
 
     return true;
   } catch {
@@ -602,7 +614,7 @@ describe("codex-run CLI", () => {
 
     expect(await waitUntil(codexRecorded)).toBe(true);
 
-    process.kill(Number(readFileSync(supervisorPid, "utf8")), "SIGKILL");
+    process.kill(recordedPid(supervisorPid), "SIGKILL");
 
     expect(await waitUntil(() => !alive(supervisorPid))).toBe(true);
 
@@ -625,14 +637,14 @@ describe("codex-run CLI", () => {
       await waitUntil(() => existsSync(join(turnDir, "ready")) && existsSync(`${h.log}.pid`)),
     ).toBe(true);
 
-    process.kill(Number(readFileSync(supervisorPid, "utf8")), "SIGKILL");
+    process.kill(recordedPid(supervisorPid), "SIGKILL");
 
     expect(await waitUntil(() => !alive(supervisorPid))).toBe(true);
 
     rmSync(join(turnDir, "codex.pid"));
     rmSync(join(turnDir, "ready"));
 
-    const codexPid = Number(readFileSync(`${h.log}.pid`, "utf8"));
+    const codexPid = recordedPid(`${h.log}.pid`);
     const out = await cli(h, ["status", h.runDir]);
 
     expect(out.code).toBe(0);
@@ -766,7 +778,7 @@ describe("codex-run CLI", () => {
       await waitUntil(() => existsSync(join(turnDir, "ready")) && existsSync(`${h.log}.pid`)),
     ).toBe(true);
 
-    process.kill(Number(readFileSync(supervisorPid, "utf8")), "SIGKILL");
+    process.kill(recordedPid(supervisorPid), "SIGKILL");
 
     expect(await waitUntil(() => !alive(supervisorPid))).toBe(true);
 
@@ -937,5 +949,18 @@ describe("codex-run CLI", () => {
     expect(proc.exitCode).toBe(0);
     expect(dir.startsWith(join(h.root, ".cache", "agents-bridge", "critique", "run."))).toBe(true);
     expect(existsSync(dir)).toBe(true);
+  });
+});
+
+describe("the harness", () => {
+  // A fake codex interrupted between creating its pid file and writing it leaves the file empty.
+  test("a pid file left empty signals nothing", () => {
+    const h = harness();
+
+    writeFileSync(`${h.log}.pid`, "");
+    writeFileSync(`${h.log}.child`, "");
+    stopRecorded(h.root);
+
+    expect(process.kill(process.pid, 0)).toBe(true);
   });
 });

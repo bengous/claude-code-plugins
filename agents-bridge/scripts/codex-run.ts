@@ -556,7 +556,7 @@ function isAlive(pid: number): boolean {
 const isSignallable = (pid: number): boolean =>
   Number.isInteger(pid) && pid > 1 && pid <= PID_T_MAX;
 
-function readPidFile(path: string): PidFile {
+export function readPidFile(path: string): PidFile {
   if (!existsSync(path)) return { state: "missing" };
 
   const text = readFileSync(path, "utf8").trim();
