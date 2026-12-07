@@ -68,6 +68,38 @@ export type Beaten = { readonly port: number; readonly secret: string | null };
 /** What the store may hold: the module's records, or a value of no shape it reads. */
 export type Stored = MapRecord | SessionRecord | Selection | { readonly broken: true };
 
+/**
+ * The plugin's store: each write of a key, the module's or a test's standing for another session,
+ * moves the version a conditional write is decided against; an unset key stands at 0.
+ */
+export class Store extends Map<string, Stored> {
+  readonly #versions = new Map<string, number>();
+  #writes = 0;
+
+  constructor(entries: ReadonlyMap<string, Stored>) {
+    super();
+
+    for (const [key, value] of entries) this.set(key, value);
+  }
+
+  version(key: string): number {
+    return this.#versions.get(key) ?? 0;
+  }
+
+  override set(key: string, value: Stored): this {
+    this.#writes += 1;
+    this.#versions.set(key, this.#writes);
+
+    return super.set(key, value);
+  }
+
+  override delete(key: string): boolean {
+    this.#versions.delete(key);
+
+    return super.delete(key);
+  }
+}
+
 export type World = {
   id: string;
   cwd: string;
@@ -80,6 +112,8 @@ export type World = {
   noOpener: string | undefined;
   /** While set, the session drops each prompt, for this reason. */
   dropping: string | undefined;
+  /** Runs before each write or removal of the module's in the store is decided: another session writing just ahead of it. */
+  beforeWrite: (key: string) => void;
   /** Runs after each write of the module's to the store: another session writing right after it. */
   afterSet: (key: string) => void;
   /** A reason to refuse a write of the module's to the store, as a store that fails; none by default. */
@@ -99,7 +133,7 @@ export type World = {
   readonly contexts: (readonly string[])[];
   readonly statuses: (string | undefined)[];
   readonly logs: string[];
-  readonly store: Map<string, Stored>;
+  readonly store: Store;
   /** Every file under the session's directory, by its absolute path. */
   readonly files: Set<string>;
 };
@@ -274,6 +308,7 @@ export function world(on: On, options: WorldOptions = {}): World {
     answer: () => ({}),
     noOpener: undefined,
     dropping: undefined,
+    beforeWrite: () => {},
     afterSet: () => {},
     refuse: () => {},
     probing: () => {},
@@ -288,7 +323,7 @@ export function world(on: On, options: WorldOptions = {}): World {
     contexts: [],
     statuses: [],
     logs: [],
-    store: new Map(options.stored ?? []),
+    store: new Store(options.stored ?? new Map()),
     files: new Set(options.files ?? MAPS),
   };
 
@@ -358,24 +393,49 @@ export function world(on: On, options: WorldOptions = {}): World {
     return { value: built.files.has(path) || dirsOf(built.files).has(path) };
   });
 
-  on("store.get", (_, e) => ({ value: built.store.get(e.key) }));
+  on("store.get", (_, e) => ({
+    value: built.store.get(e.key),
+    ...(e.isVersioned === true && { version: built.store.version(e.key) }),
+  }));
 
+  // With `ifVersion`, the write lands only while the key stands at it, as the store's lock decides.
   on("store.set", (_, e) => {
     // SAFETY: the module stores its own records alone, which its parsers read back.
     const value = e.value as Stored;
     const refused = built.refuse(e.key, value);
 
     if (refused !== undefined) return { deny: refused };
+    built.beforeWrite(e.key);
+
+    if (e.ifVersion !== undefined && e.ifVersion !== built.store.version(e.key)) {
+      return { value: { isSet: false, version: built.store.version(e.key) } };
+    }
+
     built.store.set(e.key, value);
     built.afterSet(e.key);
 
-    return { value: undefined };
+    return {
+      value:
+        e.ifVersion === undefined
+          ? undefined
+          : { isSet: true, version: built.store.version(e.key) },
+    };
   });
 
   on("store.delete", (_, e) => {
-    built.store.delete(e.key);
+    built.beforeWrite(e.key);
 
-    return { value: undefined };
+    if (e.ifVersion === undefined) {
+      built.store.delete(e.key);
+
+      return { value: undefined };
+    }
+
+    const isDeleted = e.ifVersion === built.store.version(e.key);
+
+    if (isDeleted) built.store.delete(e.key);
+
+    return { value: { isDeleted, version: built.store.version(e.key) } };
   });
 
   // `$.ui.ask` is a call of AskUserQuestion through every hook but the module's own.
@@ -426,8 +486,8 @@ export function world(on: On, options: WorldOptions = {}): World {
 const STEP_MS = 50;
 
 /**
- * Awaits `work` while the clock moves on in steps: a start waits on the clock for its claim to
- * settle (CLAIM_SETTLE_MS), so a test that awaits one drives the clock until it is done.
+ * Awaits `work` while the clock moves on in steps: a start waits on the clock for another
+ * session's claim, so a test that awaits one drives the clock until it is done.
  */
 export async function settled<T>(seen: World, work: Promise<T>): Promise<T> {
   const progress = { done: false };

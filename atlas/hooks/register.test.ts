@@ -22,6 +22,7 @@ import {
   running,
   SESSION_ID,
   settled,
+  STARTS,
   type Stored,
   world,
 } from "./fixtures.ts";
@@ -283,22 +284,43 @@ describe("one server per map folder", () => {
     ]);
   });
 
-  test("two sessions that claim at once start one server: the one whose claim did not stand joins the other's", async ($, on) => {
-    const seen = world(on);
+  test("a start claims the map folder in one write and starts its server at once, with no wait", async ($, on) => {
+    const at = { claimed: -1, spawned: -1 };
 
-    // Another session writes its claim right after this one's, as both start the same map.
+    const seen = world(on, {
+      spawn: (child, inner) => {
+        at.spawned = inner.clock.now();
+
+        STARTS(child, inner);
+      },
+    });
+
     seen.afterSet = (key) => {
       const value = seen.store.get(key);
 
-      if (key === MAP_KEY && value !== undefined && "at" in value && value.session === SESSION_ID) {
-        seen.store.set(MAP_KEY, { kind: "claimed", session: OTHER_SESSION, at: value.at });
-      }
+      if (key === MAP_KEY && value !== undefined && "at" in value) at.claimed = seen.clock.now();
+    };
+
+    await settled(seen, $.skill.prompt(board("docs/map")));
+
+    expect(at.claimed).not.toBe(-1);
+    expect(at.spawned).toBe(at.claimed);
+  });
+
+  test("two sessions that claim at once start one server: the first claim lands, the other misses and waits it out", async ($, on) => {
+    const seen = world(on);
+    const theirs = { kind: "claimed", session: OTHER_SESSION, at: seen.clock.now() } as const;
+
+    // Another session's claim lands between this session's read of the folder and its own claim.
+    seen.beforeWrite = (key) => {
+      if (key === MAP_KEY && !seen.store.has(MAP_KEY)) seen.store.set(MAP_KEY, theirs);
     };
 
     const showing = $.skill.prompt(board("docs/map"));
     await drain(seen);
 
     expect(seen.children).toEqual([]);
+    expect(seen.store.get(MAP_KEY)).toEqual(theirs);
 
     seen.servers.set(THEIRS, MAP);
     seen.store.set(MAP_KEY, THEIRS_RECORD);
@@ -570,6 +592,24 @@ describe("a store that fails", () => {
     const again = await settled(seen, $.skill.prompt(board("docs/map")));
 
     expect(again.text).toContain(`atlas shows the map ${MAP}.`);
+  });
+
+  test("a start it breaks drops this session's claim only as it stands: a claim another session wrote meanwhile stays", async ($, on) => {
+    const seen = world(on);
+    const theirs = { kind: "claimed", session: OTHER_SESSION, at: seen.clock.now() } as const;
+    seen.refuse = (key, value) => (key === MAP_KEY && "port" in value ? LOCKED : undefined);
+
+    // Another session claims the folder as this one, its start broken, drops its own claim.
+    seen.beforeWrite = (key) => {
+      const value = seen.store.get(MAP_KEY);
+
+      if (key === MAP_KEY && value !== undefined && "at" in value) seen.store.set(MAP_KEY, theirs);
+    };
+
+    const result = await settled(seen, $.skill.prompt(board("docs/map")));
+
+    expect(result.text).toContain(`atlas: the board of ${MAP} did not start: `);
+    expect(seen.store.get(MAP_KEY)).toEqual(theirs);
   });
 
   test("as a reload claims a board says why, and /atlas:board starts it afresh", async ($, on) => {
