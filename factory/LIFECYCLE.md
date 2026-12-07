@@ -42,7 +42,7 @@ flowchart LR
     R5["5 Rounds: review.yml, Tour n/3, needs-human on a force-push; review-relaunch.yml restarts a review that failed before its verdict"]
   end
   subgraph TR["Trunk"]
-    T7["7 Merge: auto-merge.yml arms it, GitHub squashes it into dev; unclaim.yml takes in-progress off"]
+    T7["7 Merge: auto-merge.yml arms it, GitHub squashes it into dev, merge-net.yml merges it when GitHub leaves it open; unclaim.yml takes in-progress off"]
     TX["trunk-red.yml opens a trunk-red issue, renovate-red.yml a renovate-red one"]
     T8["8 Release: release.ts bumps the versions in a release pull request"]
   end
@@ -133,7 +133,7 @@ Who acts, what the factory does, and where it runs. A label row names the label 
 | **Draft** | the author: the Worker, a direct thread or a session on the owner's machine | no round reads it; `review` fails with "A draft is not reviewed" | the author's session |
 | **Ready** | the factory | `review`, `test`, `owner-gate` and `conflict` read the head | GitHub Actions, each workflow as `dev` holds it |
 | **Stopped** | the owner | the fourth failed round leaves a draft whose recap names him; a ready of the author's is refused until his comment | `review.yml` |
-| **Merged** | GitHub | squashes it once every required check is green and every thread resolved | the `dev` ruleset, `auto-merge.yml` |
+| **Merged** | GitHub | squashes it once every required check is green and every thread resolved | the `dev` ruleset, `auto-merge.yml`, `merge-net.yml` |
 | `ready` | the owner, on his own issue or one his agents opened, no app | `dispatch.yml` fires the routine; the brief's ok and `trunk-red.yml` put it back too | GitHub Actions, then a claude.ai cloud session |
 | `in-progress` | the Worker | claims the issue so a second fire stops; `unclaim.yml` takes it off once the issue closes | the Worker's session, then GitHub Actions |
 | `blocked` | the Worker | marks an issue stopped by something outside it; the owner labels it `ready` again | the Worker's session |
@@ -167,6 +167,7 @@ Who acts, what the factory does, and where it runs. A label row names the label 
 | `owner-mention.yml` | GitHub checks | 6 Gate |
 | `owner-brief.yml` | GitHub checks | 6 Gate |
 | `auto-merge.yml` | Trunk | 7 Merge |
+| `merge-net.yml` | Trunk | 7 Merge |
 | `unclaim.yml` | Trunk | 7 Merge |
 | `trunk-red.yml` | Trunk | after 7, when `dev` turns red |
 | `renovate-red.yml` | Trunk | after 4, when a Renovate update turns red |

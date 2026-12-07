@@ -37,7 +37,7 @@ flowchart TB
 | Worker | the owner's login through the Claude GitHub App | its branch, its pull request, replies, the labels `in-progress`, `blocked`, `blocked-by-trunk` | any owner move: a label or comment that carries `performed_via_github_app` counts as no move of his |
 | Routine | claude.ai | starts the Worker in the repository's cloud environment | the environment itself, which only the owner edits on claude.ai |
 | Workflows | `github-actions[bot]`, the job's `GITHUB_TOKEN`, each file as the default branch holds it | checks `test`, `review`, `owner-gate`, the `conflict` status, labels, the brief, the mention | start another workflow: a merge or push made with that token starts no run |
-| Factory App | its own bot; key `AGENTS_APP_ID`/`AGENTS_APP_KEY` in the environment `factory`, deployment branch the default one alone | arm auto-merge, open and close `owner-gate (signed)`, put `brief-approved`, turn a pull request whose review failed before its verdict into a draft and ready again | be read by a pull request's own workflow, which runs on its merge ref |
+| Factory App | its own bot; key `AGENTS_APP_ID`/`AGENTS_APP_KEY` in the environment `factory`, deployment branch the default one alone | arm auto-merge, merge an armed pull request GitHub's auto-merge left open, open and close `owner-gate (signed)`, put `brief-approved`, turn a pull request whose review failed before its verdict into a draft and ready again | be read by a pull request's own workflow, which runs on its merge ref |
 | Claude GitHub App | the owner's login | the Worker's and the review's writes | anything the gates take for the owner |
 | Agents' App | its own bot, `AGENT` in `owner-gate.yml` and `review.yml`, beside the owner in `dispatch.yml` and `worker.md` | a branch, a pull request the review and the tier judge as the owner's own, an issue his `ready` starts, replies | any owner move: its login is not his, so none of its labels, comments, closes or readies counts as one |
 
@@ -101,6 +101,7 @@ The failure each piece answers. Where the reason is a measure, the measure is gi
 | `renovate-red.yml` (#572, #645) | A red update waited for the owner to write an issue. Green updates nobody read were six of seven pull requests waiting on him: past the floor, a Renovate update that is no major and no replacement is `tier:low`. |
 | `unclaim.yml` (#562) | A merge closes the issue through `Closes #N` and wakes no session, so `in-progress` stayed. |
 | The factory's App arms auto-merge, `auto-merge.yml` (#660) | Workers armed late or never, one after four days. A merge armed with `GITHUB_TOKEN` starts no `push` run of CI on the default branch, which `trunk-red.yml` reads. |
+| `merge-net.yml` (#502, #745) | GitHub's auto-merge left pull requests open, green, approved and armed, with no reason recorded, while others under the same ruleset merged within seconds: the owner merged them by hand, once from a phone that showed him no merge button. After a minute of grace the App merges an armed pull request GitHub reports mergeable, at the head it read; the ruleset still judges the merge. |
 | The signed check `owner-gate (signed)` (#678) | A workflow a pull request adds can delete the real gate's run, whose check goes with it, and report a green `owner-gate` under the same name: played on a trial, the pull request turned mergeable without the owner. Pinning the check to GitHub Actions cannot tell the two apart; only the App's own check can. |
 | The protected environment `factory` (#533, #678) | A repository secret is read by any workflow a pushed branch adds, before any gate. In an environment whose deployment branch is the default one, only `pull_request_target` and default-branch runs read it; `deployment: false` keeps a deployment off the pull request. |
 | Owner mention, then the brief (#621, #654, #672, #677) | A `tier:human` pull request green on every check told no one, and a comment under the owner's own login does not notify him; five pull requests waited two and a half hours one day. A mention per pull request came at any hour, and all 41 labels he gave were yes: twice a day he reads one brief and approves it with one comment, posted without an app. |
@@ -119,13 +120,14 @@ What this repository runs and `factory/templates` does not ship yet, so an insta
 | Piece | Here | Templates |
 |---|---|---|
 | `auto-merge.yml` | the factory's App arms each pull request to the default branch | no |
+| `merge-net.yml` | the factory's App merges an armed pull request GitHub left open though it can merge it | no |
 | `owner-mention.yml` | mentions the owner on a pull request that waits on him alone | no |
 | `owner-brief.yml` | the brief, twice a day | no |
 | `renovate-red.yml` | a repair issue per red Renovate update | no |
 | The brief's decision in `dispatch.yml` and `owner-gate.yml` | the owner's `ok` on his brief approves the pull requests it lists, and his `go` starts at most two of its proposed issues | the label `ready` and `human-approved` alone |
 | The report hold: `report-hold.ts` in `owner-gate.yml` and `unclaim.yml`, `worker.md`, `CLAUDE.md` *Owner gate* | holds the pull request of an `exploratory` issue until the owner's `merge-report`; his unmerged close, with a comment of his on it, closes the issue | none: such a pull request merges from its tier |
 | `owner-gate (signed)` | opened and closed by the App, required by the ruleset | no signed check; the install's ruleset requires three checks |
-| The environment `factory` | holds the App's key, read by `auto-merge.yml`, `dispatch.yml` and `owner-gate.yml` | `github.ts apply` creates it and the install guides the key into it, but no templated workflow reads it yet |
+| The environment `factory` | holds the App's key, read by `auto-merge.yml`, `dispatch.yml`, `merge-net.yml` and `owner-gate.yml` | `github.ts apply` creates it and the install guides the key into it, but no templated workflow reads it yet |
 | *Whose move* in `owner-gate.yml` | review and classifier on the owner's move; `--renovate` | `tier.ts` takes `--renovate`, no workflow passes it |
 | The `turn` job of `review.yml` | draft and ready carry the turn, `Tour n/3`, the fourth failure names the owner | a `live` job that reads the draft state |
 | `.claude/hooks/stop-publish.ts` | the end of turn opens the pull request | the Worker opens it, per `worker.md` |
