@@ -1,7 +1,7 @@
 ---
 description: Extract and analyze Claude Code settings schema
 allowed-tools:
-  - Bash(${CLAUDE_PLUGIN_ROOT}/scripts/settings-manager *)
+  - Bash(${CLAUDE_PLUGIN_ROOT}/scripts/settings-manager.ts *)
   - Bash(claude --version:*)
 model: opus
 ---
@@ -47,7 +47,7 @@ If user wants a specific version, they can provide it. Otherwise use "latest".
 
 **For schema extraction:**
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/settings-manager" schema-extract \
+"${CLAUDE_PLUGIN_ROOT}/scripts/settings-manager.ts" schema-extract \
   --version <VERSION> \
   --output-dir <OUTPUT_DIR> \
   --format both
@@ -57,14 +57,14 @@ Default output directory: current directory or user-specified.
 
 **For version comparison:**
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/settings-manager" schema-diff \
+"${CLAUDE_PLUGIN_ROOT}/scripts/settings-manager.ts" schema-diff \
   --base <VERSION1> \
   --compare <VERSION2>
 ```
 
 **For finding undocumented settings:**
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/settings-manager" schema-diff \
+"${CLAUDE_PLUGIN_ROOT}/scripts/settings-manager.ts" schema-diff \
   --base schemastore \
   --compare latest
 ```
