@@ -79,32 +79,35 @@ function clock() {
 }
 
 describe("net", () => {
-  test("merges, as the App and at the head it read, an armed pull request still mergeable after the grace", async () => {
-    const { fetch, calls } = github({
-      ...APP_ROUTES,
-      [LIST]: () => Response.json([listed()]),
-      [PULL]: reads(state()),
-      "POST https://api.test/graphql": graphql(),
-    });
+  test.each(["clean", "unstable"])(
+    "merges, as the App and at the head it read, an armed pull request still %s after the grace",
+    async (mergeable) => {
+      const { fetch, calls } = github({
+        ...APP_ROUTES,
+        [LIST]: () => Response.json([listed()]),
+        [PULL]: reads(state({ mergeable_state: mergeable })),
+        "POST https://api.test/graphql": graphql(),
+      });
 
-    const { waits, sleep } = clock();
+      const { waits, sleep } = clock();
 
-    expect(await net(fetch, ENV, REPO, "dev", sleep)).toEqual([
-      `#7: green and armed, still open after 60 s, merged by the App at ${HEAD}`,
-    ]);
-    expect(waits).toEqual([GRACE_MS]);
+      expect(await net(fetch, ENV, REPO, "dev", sleep)).toEqual([
+        `#7: green and armed, still open after 60 s, merged by the App at ${HEAD}`,
+      ]);
+      expect(waits).toEqual([GRACE_MS]);
 
-    const mutation = calls.find((call) => call.url === "https://api.test/graphql");
+      const mutation = calls.find((call) => call.url === "https://api.test/graphql");
 
-    expect(mutation?.auth).toBe("Bearer app-token");
-    expect(mutation?.body).toEqual({
-      query: MERGE_AT_HEAD,
-      variables: { id: "PR_node", head: HEAD },
-    });
-    expect(MERGE_AT_HEAD).toContain("expectedHeadOid: $head");
-    expect(MERGE_AT_HEAD).toContain("mergeMethod: SQUASH");
-    expect(calls.at(-1)?.method).toBe("DELETE");
-  });
+      expect(mutation?.auth).toBe("Bearer app-token");
+      expect(mutation?.body).toEqual({
+        query: MERGE_AT_HEAD,
+        variables: { id: "PR_node", head: HEAD },
+      });
+      expect(MERGE_AT_HEAD).toContain("expectedHeadOid: $head");
+      expect(MERGE_AT_HEAD).toContain("mergeMethod: SQUASH");
+      expect(calls.at(-1)?.method).toBe("DELETE");
+    },
+  );
 
   test("a state GitHub had not computed yet at the first read counts once it reads clean", async () => {
     const { fetch, calls } = github({
@@ -162,6 +165,11 @@ describe("net", () => {
       "blocked meanwhile",
       state({ mergeable_state: "blocked" }),
       "#7: left as it is, open, blocked",
+    ],
+    [
+      "still unknown after the grace",
+      state({ mergeable_state: "unknown" }),
+      "#7: left as it is, open, unknown",
     ],
   ])("one %s is left to GitHub, with no token minted", async (_, after, line) => {
     const { fetch, calls } = github({
