@@ -34,12 +34,12 @@ export const REGISTRY: Registry = {
       quote: "A behaviour change to a plugin is done once the `field-test`",
       prose: "whether a change alters behaviour is a judgement; no check knows a field test ran",
     },
-    f8c3afb9: {
+    df72d748: {
       quote: "For plugin tests, permissions and the catalog lifecycle,",
       prose: "a pointer to the pages that hold the detail",
     },
-    "195c7036": {
-      quote: "`vellum/`, `pinpoint/` and `atlas/` carry `package.json` +",
+    "53ab4a2a": {
+      quote: "`pinpoint/` and `atlas/` carry `package.json` + `bun.lock`:",
       prose: "a bare `bun test` installs nothing; `run-gates.ts` and CI install first",
     },
     "4d9290b5": {
@@ -110,6 +110,10 @@ export const REGISTRY: Registry = {
     "6573bd70": {
       quote: "`tools/oxlint/anti-slop/` - vendored lint plugin. Do not",
       held: ["gate lint-config"],
+    },
+    ee356de9: {
+      quote: "`tools/claude-code-types/` - the Claude Code plugin API, the",
+      prose: "a fact about the directory, no rule to hold",
     },
     "52eb8ab2": {
       quote: "`scripts/` - the repo's own tooling, one directory per",

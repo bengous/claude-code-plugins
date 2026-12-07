@@ -112,23 +112,8 @@ pre-commit:
         - "scripts/ci/*"
         - ".claude/hooks/*"
       run: bun ./scripts/gates/check-factory-diagrams.ts
-    # The engine reads the hooks module's source and reports what it hooks and
-    # calls.
-    - name: validate-vellum
-      glob:
-        - "vellum/hooks/*"
-        - "vellum/src/runtime/hooks/*"
-        - "vellum/src/platform/*"
-        - "vellum/.claude-plugin/*"
-      run: claude plugin validate vellum
-    # The kit runs from the plugin root: it loads the module
-    # `vellum/hooks/hooks.json` names and collects every `*.test.ts` below `vellum/`.
-    - name: test-vellum
-      glob:
-        - "vellum/hooks/*"
-        - "vellum/src/runtime/hooks/**"
-        - "vellum/src/platform/*"
-      run: claude plugin test vellum
+    # Each hooks module's pair: the engine reads the module's source and reports
+    # what it hooks and calls, then the kit runs from the plugin root.
     - name: validate-todos
       glob:
         - "todos/hooks/*"
@@ -194,7 +179,7 @@ commit-msg:
       run: ./.claude/git/block-ai-signatures.sh {1}
 
 # The net before a push: pre-commit runs a gate only when a staged path matches
-# its glob, and runs no `bun test` suite (the kits' `test-vellum` and `test-todos`
+# its glob, and runs no `bun test` suite (the kits, `test-todos` and the others,
 # run on their module's paths alone).
 # A script job, not a run job: lefthook 2.1.12 skips a pre-push run job when
 # `git diff HEAD @{push}` lists no file, and fails it when the branch has no

@@ -27,8 +27,7 @@ const MANIFEST = ".claude-plugin/plugin.json";
 /**
  * Paths under a plugin's directory that a change to needs no bump: read by
  * people, agents and the typecheck in this repository, never by the installed
- * plugin, so an installed copy that misses them loses nothing. Claude Code's
- * own plugin API types, which the types pipeline copies, are among them.
+ * plugin, so an installed copy that misses them loses nothing.
  */
 const UNREAD_WHEN_INSTALLED = [
   "README.md",
@@ -37,8 +36,6 @@ const UNREAD_WHEN_INSTALLED = [
   "CLAUDE.md",
   "docs/**",
   ".claude/**",
-  "types/claude-code.d.ts",
-  "types/claude-code-tools.d.ts",
 ].map((pattern) => new Bun.Glob(pattern));
 
 /**

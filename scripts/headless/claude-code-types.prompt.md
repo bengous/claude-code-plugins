@@ -1,6 +1,6 @@
 You run unattended, in a worktree made for you: `{{worktree}}`, on the branch `chore/claude-code-types`. Nobody answers questions during this run: decide, and write down what you decided and why.
 
-Claude Code moved from {{from}}, the version whose plugin API types `origin/dev` carries, to {{to}}, the installed one. The script that started you installed the dependencies and regenerated those types for {{to}}: `vellum/types/claude-code.d.ts` and `vellum/types/claude-code-tools.d.ts`. {{types}} `git diff origin/dev -- vellum/types/` shows everything that changed over the whole range.
+Claude Code moved from {{from}}, the version whose plugin API types `origin/dev` carries, to {{to}}, the installed one. The script that started you installed the dependencies and regenerated those types for {{to}}: `tools/claude-code-types/claude-code.d.ts` and `tools/claude-code-types/claude-code-tools.d.ts`. {{types}} `git diff origin/dev -- tools/claude-code-types/` shows everything that changed over the whole range.
 
 {{dropped}}
 

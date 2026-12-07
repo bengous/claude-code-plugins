@@ -20,5 +20,4 @@ export const CONSUMERS: readonly string[] = [
   "secret-pane/lib/platform",
   "session-archive/lib/platform",
   "todos/lib/platform",
-  "vellum/src/platform",
 ];

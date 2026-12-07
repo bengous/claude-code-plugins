@@ -20,9 +20,6 @@ node_modules
 # affects, so Claude Code writes none and type-aware linting reads the same one on every machine.
 /*/tsconfig.json
 
-# Playwright's traces of failed e2e tests, and its JSON report under CI
-vellum/test-results/
-
 # The reports scripts/ci/flaky-report.ts writes in CI
 flaky-reports/
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -72,8 +72,6 @@ function dir(path: string): PluginDir {
 }
 
 const EXAMPLE = sourceDirOf("./example", "the fixture");
-
-const VELLUM = sourceDirOf("./vellum", "the repository");
 
 describe("parseChangelog", () => {
   test("reads each section, newest first, its body trimmed", () => {
@@ -290,18 +288,5 @@ describe("versionCommits", () => {
       date("2026-09-21"),
       date("2026-09-21"),
     ]);
-  });
-});
-
-describe("vellum/CHANGELOG.md", () => {
-  test("has one section for each version its history set, and no other", () => {
-    const root = dir(join(import.meta.dir, "..", ".."));
-    const text = readFileSync(join(root, "vellum", "CHANGELOG.md"), "utf8");
-
-    const set = versionCommits(root, VELLUM, commitAt(root, "HEAD"))
-      .map(({ version: v }) => v)
-      .toReversed();
-
-    expect(sections(text).map(({ version: v }) => v)).toEqual([...new Set(set)]);
   });
 });

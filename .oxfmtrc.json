@@ -4,6 +4,6 @@
   "ignorePatterns": [
     "archive/**",
     "tools/oxlint/anti-slop/**",
-    "vellum/types/**"
+    "tools/claude-code-types/**"
   ]
 }

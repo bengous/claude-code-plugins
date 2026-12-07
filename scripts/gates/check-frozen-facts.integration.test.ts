@@ -31,7 +31,6 @@ describe("isCandidate", () => {
   test("rejects the allowlist", () => {
     expect(isCandidate("vellum/CHANGELOG.md")).toBe(false);
     expect(isCandidate("CHANGELOG.md")).toBe(false);
-    expect(isCandidate("vellum/e2e/fixtures/grill-real/plan.md")).toBe(false);
     expect(isCandidate("scripts/gates/fixtures/valid/README.md")).toBe(false);
   });
 });

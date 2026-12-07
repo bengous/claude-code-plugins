@@ -158,7 +158,7 @@ function pushRolling(version: string, extra: (clone: string) => void) {
   git(root, "clone", "-q", "-b", "dev", origin, clone);
   git(clone, "checkout", "-qb", ROLLING_BRANCH);
   setHeader(clone, version);
-  commitAll(clone, `chore(vellum): types from Claude Code ${version}`);
+  commitAll(clone, `chore(types): types from Claude Code ${version}`);
   extra(clone);
   git(clone, "push", "-q", "origin", ROLLING_BRANCH);
   git(project, "fetch", "-q", "origin");
@@ -276,7 +276,7 @@ describe("run", () => {
       created: true,
     });
     expect(git(project, "log", "-1", "--format=%s", `origin/${ROLLING_BRANCH}`)).toBe(
-      "chore(vellum): types from Claude Code 2.1.294",
+      "chore(types): types from Claude Code 2.1.294",
     );
     expect(git(project, "show", `origin/${ROLLING_BRANCH}:${TYPES_PATH}`)).toStartWith(
       "// Written by Claude Code 2.1.294.",
@@ -284,14 +284,13 @@ describe("run", () => {
     expect(recorded("bun-calls")).toBe(
       [
         `${worktree()} install --frozen-lockfile`,
-        `${worktree()} install --cwd vellum --frozen-lockfile`,
         `${worktree()} install --cwd pinpoint --frozen-lockfile`,
         `${worktree()} install --cwd atlas --frozen-lockfile`,
         "",
       ].join("\n"),
     );
     expect(recorded("gh-calls")).toContain(
-      `pr create --base dev --head ${ROLLING_BRANCH} --title chore(vellum): types from Claude Code 2.1.294 --body-file ${state("pr-body.md")}`,
+      `pr create --base dev --head ${ROLLING_BRANCH} --title chore(types): types from Claude Code 2.1.294 --body-file ${state("pr-body.md")}`,
     );
     expect(recorded("gh-calls")).toContain(
       "pr merge https://github.com/o/r/pull/7 --auto --squash",
@@ -332,7 +331,7 @@ describe("run", () => {
     expect(git(project, "show", `origin/${ROLLING_BRANCH}:notes.txt`)).toBe("kept");
     expect(git(project, "show", `origin/${ROLLING_BRANCH}:README.md`)).toBe("dev moved");
     expect(recorded("gh-calls")).toContain(
-      "pr edit 5 --title chore(vellum): types from Claude Code 2.1.294 --body-file",
+      "pr edit 5 --title chore(types): types from Claude Code 2.1.294 --body-file",
     );
     expect(recorded("agent-prompt")).toContain("<previous-body>\nold body\n</previous-body>");
   });

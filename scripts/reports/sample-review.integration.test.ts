@@ -169,7 +169,7 @@ describe("isEligible", () => {
       isEligible(
         commitOf(
           "a",
-          "chore(vellum): types from Claude Code 2.1.309",
+          "chore(types): types from Claude Code 2.1.309",
           [TYPES_PATH, 32],
           [TOOLS_TYPES_PATH, 8],
         ),

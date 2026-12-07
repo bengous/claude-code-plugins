@@ -34,7 +34,7 @@
             "type": "command",
             "command": "bun \"$CLAUDE_PROJECT_DIR/.claude/hooks/claude-code-types.ts\"",
             "timeout": 10,
-            "statusMessage": "Checking vellum's plugin types..."
+            "statusMessage": "Checking the plugin API types..."
           },
           {
             "type": "command",

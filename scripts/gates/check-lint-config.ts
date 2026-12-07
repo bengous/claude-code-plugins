@@ -61,7 +61,7 @@ const ALLOWED_IGNORE_PATTERNS = new Set([
   "archive/**",
   "node_modules/**",
   "tools/oxlint/anti-slop/**",
-  "vellum/types/**",
+  "tools/claude-code-types/**",
   "goalify/evals/run-eval.mjs",
 ]);
 

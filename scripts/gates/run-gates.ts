@@ -51,7 +51,7 @@ if (import.meta.main) {
     process.exit(2);
   }
 
-  for (const plugin of ["vellum", "pinpoint", "atlas"]) {
+  for (const plugin of ["pinpoint", "atlas"]) {
     const install = await $`bun install --cwd ${plugin} --frozen-lockfile --ignore-scripts`
       .cwd(repoRoot)
       .nothrow()

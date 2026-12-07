@@ -8,7 +8,7 @@
     "archive/**",
     "node_modules/**",
     "tools/oxlint/anti-slop/**",
-    "vellum/types/**",
+    "tools/claude-code-types/**",
     "goalify/evals/run-eval.mjs"
   ],
   "jsPlugins": [
@@ -77,72 +77,13 @@
     },
     {
       "files": [
-        "vellum/src/**/*.ts",
-        "vellum/src/**/*.tsx"
-      ],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 500
-          }
-        ]
-      }
-    },
-    {
-      "files": [
-        "vellum/src/**/*.ts",
-        "vellum/src/**/*.tsx"
-      ],
-      "plugins": [
-        "react"
-      ],
-      "rules": {
-        "react/checked-requires-onchange-or-readonly": "off",
-        "react/exhaustive-deps": "off",
-        "react/exhaustive-effect-dependencies": "off",
-        "react/immutability": "off",
-        "react/memo-dependencies": "off",
-        "react/no-unescaped-entities": "off",
-        "react/no-unstable-nested-components": "off",
-        "react/react-in-jsx-scope": "off",
-        "react/refs": "off",
-        "react/rules-of-hooks": "error",
-        "react/set-state-in-effect": "off"
-      }
-    },
-    {
-      "files": [
-        "vellum/src/**/*.spec.ts",
-        "vellum/src/**/*.test.ts",
-        "vellum/src/**/fixtures/**"
-      ],
-      "rules": {
-        "max-lines": "off"
-      }
-    },
-    {
-      "files": [
-        "vellum/src/runtime/page/state.ts",
-        "vellum/src/runtime/server/queue.ts",
-        "vellum/src/runtime/hooks/register.ts",
-        "vellum/src/steps/grill/page.tsx",
-        "vellum/src/formats/markdown/page.tsx",
-        "vellum/src/formats/html/frame.ts"
-      ],
-      "rules": {
-        "max-lines": "off"
-      }
-    },
-    {
-      "files": [
         "tools/platform/*.ts"
       ],
       "rules": {
         "max-lines": [
           "error",
           {
-            "max": 500
+            "max": 600
           }
         ]
       }

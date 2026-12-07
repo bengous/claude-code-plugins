@@ -16,8 +16,7 @@ permissions:
 # `test` is the one check of this workflow that the ruleset of `dev` requires: it needs every other
 # verdict here. `main` requires it beside `validate`, the name a push's or a dispatch's run alone
 # reports: a pull request's head carries a green `test` and no `validate`, so it cannot reach `main`.
-# `e2e` runs on every push and dispatch, and on a pull request whose change touches a path vellum's
-# browser suite covers (`scope`). No concurrency group: a run never cancels another.
+# No concurrency group: a run never cancels another.
 jobs:
   # No job `if:`: `test` needs this job, and reads a skipped one as it reads a green one. A pull
   # request's run is scoped by its steps instead, and named apart: only a push or a dispatch runs
@@ -40,16 +39,15 @@ jobs:
           gh extension install github/gh-actions-lock --pin v0.5.1
           gh actions-lock --verify
 
-      # The hooks module's kit needs the engine its types were written by. An exact version,
+      # The hooks modules' kits need the engine their types were written by. An exact version,
       # unlike `latest`, is neither left where the action's cache first resolved it nor held
       # back by mise's minimum release age, so a types update is tested on its own engine.
-      - &pin-claude-code
-        name: Pin Claude Code to the version the types were written by
+      - name: Pin Claude Code to the version the types were written by
         shell: bash
         run: |
-          version=$(sed -n '1s|^// Written by Claude Code \([^ ]*\)\.$|\1|p' vellum/types/claude-code.d.ts)
+          version=$(sed -n '1s|^// Written by Claude Code \([^ ]*\)\.$|\1|p' tools/claude-code-types/claude-code.d.ts)
           if [ -z "$version" ]; then
-            echo '::error::vellum/types/claude-code.d.ts: expected "// Written by Claude Code <version>." on line 1.'
+            echo '::error::tools/claude-code-types/claude-code.d.ts: expected "// Written by Claude Code <version>." on line 1.'
             exit 1
           fi
           echo "MISE_CLAUDE_VERSION=$version" >> "$GITHUB_ENV"
@@ -60,15 +58,10 @@ jobs:
       - name: Set up tools (bun, lefthook, shellcheck, shfmt via mise)
         uses: jdx/mise-action@v5.4.0
         with:
-          cache_key: &claude-cache-key "{{default}}-claude-{{env.MISE_CLAUDE_VERSION}}"
+          cache_key: "{{default}}-claude-{{env.MISE_CLAUDE_VERSION}}"
 
       - name: Install script dependencies
         run: bun install --frozen-lockfile
-
-      # The vellum plugin carries its own runtime dependencies (react, zustand, remark),
-      # installed the way Claude Code installs them at the plugin's cache.
-      - name: Install vellum dependencies
-        run: bun install --cwd vellum --frozen-lockfile --ignore-scripts
 
       # pinpoint's server bundles snapdom into its overlay, so its suites build with it.
       - name: Install pinpoint dependencies
@@ -130,14 +123,6 @@ jobs:
 
       - name: Validate plugin frontmatter
         run: bun ./scripts/gates/validate-frontmatter.ts --all
-
-      - name: Validate the vellum hooks module
-        if: contains(fromJSON(steps.scope.outputs.kits), 'vellum')
-        run: claude plugin validate vellum
-
-      - name: Test the vellum hooks module
-        if: contains(fromJSON(steps.scope.outputs.kits), 'vellum')
-        run: claude plugin test vellum
 
       - name: Validate the todos hooks module
         if: contains(fromJSON(steps.scope.outputs.kits), 'todos')
@@ -201,16 +186,12 @@ jobs:
           path: flaky-reports/*.json
           if-no-files-found: ignore
 
-  # What the change reaches: `all` and `units` for `win32 (scoped)` on a pull request, and `e2e`,
-  # whether the run runs vellum's browser suite: a pull request's when its change against its base
-  # touches a path the suite covers, any other run always, since a push's `test` speaks for the
-  # whole tree. `affected.ts` imports nothing `bun install` brings, so the job installs bun alone.
+  # What the change reaches: `all`, for `win32 (scoped)` on a pull request. `affected.ts` imports
+  # nothing `bun install` brings, so the job installs bun alone.
   scope:
     runs-on: ubuntu-latest
     outputs:
       all: ${{ steps.scope.outputs.all }}
-      units: ${{ steps.scope.outputs.units }}
-      e2e: ${{ steps.scope.outputs.e2e }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -226,49 +207,32 @@ jobs:
         id: scope
         run: bun ./scripts/gates/affected.ts github-output
 
-  # Vellum on Windows: its `bun:test` suites and the hooks module's kit, then `tools/platform`'s
-  # suites, where Linux misses what Windows refuses (a folder a process holds cannot be renamed).
-  # A pull request that does not reach `vellum/` skips it, unless it reaches everything, as a
-  # change to `tools/` does: `test` reads a skipped `win32` as a green one, and a pull request's
-  # run is named `win32 (scoped)`. On a push or a dispatch it always runs. The
-  # repository's own tooling (`scripts/`, `.claude/hooks`, the shell linters) is not run here.
-  # Each suite retries what failed once (`scripts/ci/flaky-report.ts`), and the job uploads what passed
-  # on the retry for `flaky`, red or green.
+  # `tools/platform`'s suites on Windows, where Linux misses what Windows refuses (a folder a process
+  # holds cannot be renamed). A pull request's run has it only when the change reaches everything, as
+  # a change to `tools/` does, and skips it otherwise: `test` reads a skipped `win32` as a green one,
+  # and a pull request's run is named `win32 (scoped)`. On a push or a dispatch it always runs. The repository's own tooling
+  # (`scripts/`, `.claude/hooks`, the shell linters) is not run here. The suite retries what failed
+  # once (`scripts/ci/flaky-report.ts`), and the job uploads what passed on the retry for `flaky`,
+  # red or green.
   win32:
     name: ${{ github.event_name == 'pull_request' && 'win32 (scoped)' || 'win32' }}
     needs: scope
     if: >-
       always()
       && (github.event_name != 'pull_request'
-      || (needs.scope.result == 'success'
-      && (needs.scope.outputs.all == 'true'
-      || contains(fromJSON(needs.scope.outputs.units || '[]'), 'vellum'))))
+      || (needs.scope.result == 'success' && needs.scope.outputs.all == 'true'))
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
 
-      - *pin-claude-code
-
-      - name: Set up tools (bun, claude via mise)
+      - name: Set up tools (bun via mise)
         uses: jdx/mise-action@v5.4.0
         with:
-          install_args: bun claude
-          cache_key: *claude-cache-key
+          install_args: bun
 
       - name: Install script dependencies
         run: bun install --frozen-lockfile
-
-      - name: Install vellum dependencies
-        run: bun install --cwd vellum --frozen-lockfile --ignore-scripts
-
-      # Unit and integration suites in one run, on the integration tier's budget (`testRuns` in
-      # `scripts/gates/affected.ts`): the job is no required check, and runs vellum's suites alone.
-      - name: Run vellum's suites
-        run: bun ./scripts/ci/flaky-report.ts retry bun --job win32 -- bun test --parallel --timeout=20000 vellum
-
-      - name: Test the vellum hooks module
-        run: bun ./scripts/ci/flaky-report.ts retry kit --job win32 -- claude plugin test vellum
 
       # The platform helpers every plugin copies: their rename retries a folder Windows holds,
       # which no other job can see.
@@ -321,125 +285,6 @@ jobs:
         if: steps.scope.outputs.mutate == 'true'
         run: bun ./scripts/ci/mutation.ts run
 
-  # Vellum's browser suite, `vellum/e2e/*.e2e.ts`: a job per window of `WINDOWS` in
-  # `vellum/e2e/playwright.config.ts`, since it wants a Chromium and takes seconds per file.
-  # `scripts/gates/e2e-windows.integration.test.ts` holds the list equal to the config's.
-  # `check-lint-config.ts` reads `validate` alone.
-  e2e-window:
-    name: e2e (${{ matrix.window }})
-    needs: scope
-    if: needs.scope.outputs.e2e == 'true'
-    runs-on: ubuntu-latest
-    strategy:
-      # A red window must not cancel the others: each says something of its own.
-      fail-fast: false
-      matrix:
-        window: [light-1440, dark-1440, light-1024, light-1280, light-1920]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-
-      - name: Set up tools (bun via mise)
-        uses: jdx/mise-action@v5.4.0
-
-      - name: Install script dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Install vellum dependencies
-        run: bun install --cwd vellum --frozen-lockfile --ignore-scripts
-
-      # `--with-deps` adds the system libraries the runner lacks; it wants root, which the
-      # runner has and a developer's machine does not, so `e2e:install` leaves it out.
-      # Three tries, 30 s apart: a runner's apt can come up with no Ubuntu archive in its index, and
-      # every system library is then "Unable to locate package" (#619); the same image passed beside it.
-      - name: Install Chromium for Playwright
-        run: |
-          for attempt in 1 2 3; do
-            bunx --bun playwright install --with-deps chromium && exit 0
-            echo "::warning::Chromium's install failed on try $attempt of 3."
-            [ "$attempt" = 3 ] || sleep 30
-          done
-          exit 1
-        working-directory: vellum
-
-      # 4 workers, not Playwright's default of half the runner's 4 vCPU: measured faster in #194
-      # (`docs/repo-ops/checks.md`, Which suite runs on which trigger).
-      # Under `CI`, Playwright retries a failed test once (`vellum/e2e/playwright.config.ts`).
-      - name: Run the browser suite at one window
-        id: suite
-        run: bun run --cwd vellum e2e -- --project=${{ matrix.window }} --workers=4
-
-      - name: Record the tests that passed on their retry
-        if: ${{ !cancelled() && steps.suite.outcome != 'skipped' }}
-        run: bun ./scripts/ci/flaky-report.ts playwright --job "e2e (${{ matrix.window }})" vellum/test-results/playwright.json
-
-      - name: Upload the flaky report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: flaky-e2e-${{ matrix.window }}-${{ github.run_attempt }}
-          path: flaky-reports/*.json
-          if-no-files-found: ignore
-
-  # The browser suite on Windows, at one window: the server, the harness and the page on the
-  # platform `e2e-window` never runs. No `--with-deps`: the Windows runner lacks no system library.
-  e2e-win32:
-    name: e2e (win32, light-1440)
-    needs: scope
-    if: needs.scope.outputs.e2e == 'true'
-    runs-on: windows-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-
-      - name: Set up tools (bun via mise)
-        uses: jdx/mise-action@v5.4.0
-        with:
-          install_args: bun
-
-      - name: Install script dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Install vellum dependencies
-        run: bun install --cwd vellum --frozen-lockfile --ignore-scripts
-
-      - name: Install Chromium for Playwright
-        run: bun run --cwd vellum e2e:install
-
-      - name: Run the browser suite at one window
-        id: suite
-        run: bun run --cwd vellum e2e -- --project=light-1440 --workers=4
-
-      - name: Record the tests that passed on their retry
-        if: ${{ !cancelled() && steps.suite.outcome != 'skipped' }}
-        run: bun ./scripts/ci/flaky-report.ts playwright --job "e2e (win32, light-1440)" vellum/test-results/playwright.json
-
-      - name: Upload the flaky report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: flaky-e2e-win32-${{ github.run_attempt }}
-          path: flaky-reports/*.json
-          if-no-files-found: ignore
-
-  # The browser suite's one verdict, which `test` reads: green when every window is, Windows' included.
-  # It runs when the windows do, so a change that reaches none leaves it `skipped`; `always()` lets a
-  # red or cancelled window turn it red.
-  e2e:
-    needs: [scope, e2e-window, e2e-win32]
-    if: always() && needs.scope.outputs.e2e == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Fail unless every window passed
-        run: |
-          if [ "$WINDOWS" != success ] || [ "$WIN32" != success ]; then
-            echo "::error::The windows ended ${WINDOWS}, Windows' ${WIN32}; the red one is named among this run's e2e jobs."
-            exit 1
-          fi
-        env:
-          WINDOWS: ${{ needs.e2e-window.result }}
-          WIN32: ${{ needs.e2e-win32.result }}
-
   # One issue per flaky test, from the reports the suite jobs uploaded (`scripts/ci/flaky-report.ts`):
   # the one job that writes issues, so the suites' jobs keep the read-only token. It runs after
   # them, red or green, `validate` running on every event, but not on a fork's pull request, whose
@@ -450,7 +295,7 @@ jobs:
   # third one replaces, and a cancelled check shows red on its pull request; two jobs racing can at worst open
   # one test's issue twice.
   flaky:
-    needs: [validate, win32, e2e-window, e2e-win32]
+    needs: [validate, win32]
     if: >-
       always()
       && (github.event_name != 'pull_request'
@@ -485,11 +330,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   # The check the rulesets require, on a pull request and on a push: red unless `validate` and
-  # `scope` passed, `win32` and `mutation` passed or were skipped, and `e2e` passed whenever
-  # `scope` ran the browser suite. `always()`: skipped, as after a red job it needs, it would read
-  # as green to the ruleset.
+  # `scope` passed, and `win32` and `mutation` passed or were skipped. `always()`: skipped, as after
+  # a red job it needs, it would read as green to the ruleset.
   test:
-    needs: [validate, scope, win32, mutation, e2e]
+    needs: [validate, scope, win32, mutation]
     if: always()
     runs-on: ubuntu-latest
     # The flip back to draft and the cancel of the review's run, on a red pull request; this job runs no code of it.
@@ -510,11 +354,6 @@ jobs:
           verdict scope "$SCOPE" "success"
           verdict win32 "$WIN32" "success skipped"
           verdict mutation "$MUTATION" "success skipped"
-          if [ "$E2E_REACHED" = true ]; then
-            verdict e2e "$E2E" "success"
-          else
-            verdict e2e "$E2E" "success skipped"
-          fi
           if [ "$red" -ne 0 ]; then
             echo "::error::A job this change reaches did not pass; the red one is named among this run's jobs."
             exit 1
@@ -524,8 +363,6 @@ jobs:
           SCOPE: ${{ needs.scope.result }}
           WIN32: ${{ needs.win32.result }}
           MUTATION: ${{ needs.mutation.result }}
-          E2E: ${{ needs.e2e.result }}
-          E2E_REACHED: ${{ needs.scope.outputs.e2e }}
       # A ready pull request is the factory's turn. A red test hands it back to its worker as a draft and cancels
       # the round that reads it, which then counts for nothing: the worker fixes it and marks it ready again.
       # Renovate's are left alone: renovate-red.yml opens an issue for a red update.

@@ -18,7 +18,7 @@ Agents never bump a version or write a `CHANGELOG.md` section: `scripts/release.
 
 A behaviour change to a plugin is done once the `field-test` skill has played it in a live session, red on the base and green on the change; a label, text or doc change needs none. A cloud session cannot play one: the field test is played on the owner's machine, before he approves a `tier:human` pull request, before the release for one that merged as `tier:low`.
 
-For plugin tests, permissions and the catalog lifecycle, start at [Plugin testing](docs/plugin-testing.md) and open only the page for the task. The vellum and atlas plugins carry their own `AGENTS.md`; vellum's `.claude/rules/` have `paths:` relative to `vellum/`.
+For plugin tests, permissions and the catalog lifecycle, start at [Plugin testing](docs/plugin-testing.md) and open only the page for the task. The atlas plugin carries its own `AGENTS.md`.
 
 ## Commands
 
@@ -29,10 +29,9 @@ bun ./scripts/gates/run-gates.ts                       # CI's `validate` gates f
 bun ./scripts/gates/affected.ts print                  # what the change reaches since origin/dev; `test` runs those suites
 bun ./factory/scripts/check.ts --repo bengous/claude-code-plugins              # what the factory lacks on GitHub, one line per item
 bun .github/factory/tier.ts replay --repo bengous/claude-code-plugins          # the tier cases, judged three times each; `--record` after an edit of `tier-prompt.md`
-bun run --cwd vellum e2e                               # vellum's browser suite; Chromium once per machine: `bun run --cwd vellum e2e:install`
 ```
 
-`vellum/`, `pinpoint/` and `atlas/` carry `package.json` + `bun.lock`: `bun install --cwd <plugin> --frozen-lockfile` before their tests or their server.
+`pinpoint/` and `atlas/` carry `package.json` + `bun.lock`: `bun install --cwd <plugin> --frozen-lockfile` before their tests or their server.
 
 `pre-commit` and `pre-push` run the gates; CI runs them all ([Local checks and CI](docs/repo-ops/checks.md)).
 
@@ -62,6 +61,7 @@ bun run --cwd vellum e2e                               # vellum's browser suite;
 - `.github/factory/` - this repository's tier rules and their cases, which `owner-gate.yml` runs from `dev`; the other files the factory installed (`.github/workflows/`, `.github/CODEOWNERS`, `.claude/commands/pr-review.md`) come from `factory/templates/`, adapted here.
 - `archive/` - retired plugins, not in the marketplace.
 - `tools/oxlint/anti-slop/` - vendored lint plugin. Do not edit; re-run the upstream installer (see its README).
+- `tools/claude-code-types/` - the Claude Code plugin API, the `claude-code` module every hooks module compiles against, as Claude Code writes it (`scripts/headless/claude-code-types.ts`).
 - `tools/platform/` - the file, path and process helpers; edit here, then `bun ./scripts/gates/sync-platform.ts --write`; never edit a copy.
 - `tools/oxlint/local/` - the repo's own lint plugin, edited here; registered beside anti-slop in `oxlint.config.ts`.
 

@@ -32,6 +32,11 @@
       "description": "factory/templates/ holds the trial repository's files as they ran there: an update is played in the trial first, then copied by hand.",
       "matchFileNames": ["factory/templates/**"],
       "enabled": false
+    },
+    {
+      "description": "archive/ holds retired plugins as they were: nothing there is installed or shipped, so nothing there is updated.",
+      "matchFileNames": ["archive/**"],
+      "enabled": false
     }
   ]
 }

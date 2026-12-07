@@ -7,7 +7,7 @@ export default defineConfig({
     // Vendored third party, upstream owns the style.
     "tools/oxlint/anti-slop/**",
     // Written by Claude Code, regenerated at each update (scripts/headless/claude-code-types.ts).
-    "vellum/types/**",
+    "tools/claude-code-types/**",
     // Vendored from the claude-api skill's eval runner scaffold, upstream owns the style.
     "goalify/evals/run-eval.mjs",
   ],
@@ -189,63 +189,10 @@ export default defineConfig({
       },
     },
     {
-      // A file of vellum holds one notion; past this size it holds two, and an agent reads the
-      // whole of it to change one.
-      files: ["vellum/src/**/*.ts", "vellum/src/**/*.tsx"],
-      rules: { "max-lines": ["error", { max: 500 }] },
-    },
-    {
-      // The page's components and the hooks its modules export (`usePage`, `useNotices`): a hook
-      // after an early return or inside a branch is a crash in production the moment the count
-      // changes, and neither tsgo nor the categories see it. The plugin's other rules the
-      // categories would turn on are off: each would rewrite a handler the page keeps on purpose
-      // (`onInput` on a controlled field, `onClick` on a radio).
-      files: ["vellum/src/**/*.ts", "vellum/src/**/*.tsx"],
-      plugins: ["react"],
-      rules: {
-        "react/rules-of-hooks": "error",
-        "react/react-in-jsx-scope": "off",
-        "react/exhaustive-deps": "off",
-        "react/exhaustive-effect-dependencies": "off",
-        "react/memo-dependencies": "off",
-        "react/set-state-in-effect": "off",
-        "react/immutability": "off",
-        "react/refs": "off",
-        "react/checked-requires-onchange-or-readonly": "off",
-        "react/no-unescaped-entities": "off",
-        "react/no-unstable-nested-components": "off",
-      },
-    },
-    {
-      // A suite grows with the behaviours it holds, one per test: its size says nothing of its notions.
-      files: ["vellum/src/**/*.spec.ts", "vellum/src/**/*.test.ts", "vellum/src/**/fixtures/**"],
-      rules: { "max-lines": "off" },
-    },
-    {
-      // Over the size today, each a cut still to make:
-      // - runtime/page/state.ts: the page's one store; the review's actions and the documents' and
-      //   the shell's read each other both ways (loadReview settles the edit, decide loads again).
-      // - runtime/server/queue.ts: the queue, the step, the channel, the draft and the view in one class.
-      // - runtime/hooks/register.ts: every hook sits where `$` is spelled, which the engine requires
-      //   of one file; what reads no `$` can leave it.
-      // - steps/grill/page.tsx: the grill's renderer, band and panel in one half.
-      // - formats/markdown/page.tsx: the renderer and the states of its sheet.
-      // - formats/html/frame.ts: the script the mockup's frame runs, built by its path.
-      files: [
-        "vellum/src/runtime/page/state.ts",
-        "vellum/src/runtime/server/queue.ts",
-        "vellum/src/runtime/hooks/register.ts",
-        "vellum/src/steps/grill/page.tsx",
-        "vellum/src/formats/markdown/page.tsx",
-        "vellum/src/formats/html/frame.ts",
-      ],
-      rules: { "max-lines": "off" },
-    },
-    {
-      // The source of every copy carries the lowest ceiling a copy answers to, vellum/src/'s: a
+      // The source of every copy carries the lowest ceiling a copy answers to, agent-hooks/'s: a
       // module past it would fail the lint on a copy, which nobody edits.
       files: ["tools/platform/*.ts"],
-      rules: { "max-lines": ["error", { max: 500 }] },
+      rules: { "max-lines": ["error", { max: 600 }] },
     },
     {
       // A suite grows with the behaviours it holds, one per test: its size says nothing of its notions.

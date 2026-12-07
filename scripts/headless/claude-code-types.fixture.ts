@@ -66,7 +66,7 @@ echo "$$" >>"$stub/agent-pids"
 if [[ -f $stub/agent-exit ]]; then exit "$(cat "$stub/agent-exit")"; fi
 if [[ -f $stub/agent-sleep ]]; then sleep "$(cat "$stub/agent-sleep")"; fi
 if [[ -f $stub/agent-commits-types ]]; then
-  git -c core.hooksPath=/dev/null commit -qm "chore(vellum): types from Claude Code $version"
+  git -c core.hooksPath=/dev/null commit -qm "chore(types): types from Claude Code $version"
 fi
 if [[ -f $stub/agent-rebases ]]; then git -c core.hooksPath=/dev/null rebase -q origin/dev; fi
 if [[ -f $stub/agent-dirty ]]; then echo stray >stray.txt; fi
