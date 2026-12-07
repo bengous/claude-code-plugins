@@ -1,7 +1,7 @@
 ---
 description: Set up JSONC workflow for Claude Code settings
 allowed-tools:
-  - Bash(${CLAUDE_PLUGIN_ROOT}/scripts/settings-manager *)
+  - Bash(${CLAUDE_PLUGIN_ROOT}/scripts/settings-manager.ts *)
   - Bash(ls:*)
   - Read(~/.claude/settings.json)
 model: opus
@@ -113,6 +113,7 @@ I'll set up JSONC settings with:
 Files to create:
   - <source path> (JSONC with comments)
   - <scripts path>/settings-sync.sh (sync script)
+  - <scripts path>/settings-manager.js (copy of the tool the sync script runs)
   - <scripts path>/../git/block-settings-json.sh (block script)
 
 Files to modify:
@@ -134,7 +135,7 @@ Options:
 Run the settings-manager script with your determined flags:
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/settings-manager" setup \
+"${CLAUDE_PLUGIN_ROOT}/scripts/settings-manager.ts" setup \
   --source <source_path> \
   --target <target_path> \
   --hook-system <type> \
