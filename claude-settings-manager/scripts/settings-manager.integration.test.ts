@@ -254,6 +254,17 @@ describe("validate", () => {
     });
   });
 
+  test("names each character of a hooks value written as a string, as the bash script did", () => {
+    put(work, "src.jsonc", '{ "hooks": "Stop" }');
+
+    const run = cli(["validate", "--source", "src.jsonc"]);
+
+    expect(run.code).toBe(1);
+    expect(run.stdout).toEndWith(
+      "Validation errors:\n  - Unknown hook event: 0\n  - Unknown hook event: 1\n  - Unknown hook event: 2\n  - Unknown hook event: 3\n",
+    );
+  });
+
   test("reports a syntax error on stderr", () => {
     put(work, "src.jsonc", BAD_JSONC);
 
@@ -413,6 +424,28 @@ describe("setup", () => {
 
     expect(spawn(["bash", join(work, "rendered.sh")], home).code).toBe(0);
     expect(readFileSync(join(home, ".claude/settings.json"), "utf8")).toBe(SYNCED);
+  });
+
+  test("chezmoi: an absolute --scripts-path is run where it is, not under the source directory", () => {
+    const scripts = join(base, "dotfiles/bin");
+
+    const run = cli([
+      "setup",
+      "--source",
+      "dot_claude/__settings.jsonc",
+      "--target",
+      "dot_claude/settings.json",
+      "--hook-system",
+      "chezmoi",
+      "--scripts-path",
+      scripts,
+    ]);
+
+    expect(run.code).toBe(0);
+    expect(existsSync(join(scripts, "settings-manager.js"))).toBe(true);
+    expect(read("run_onchange_after_claude-settings.sh.tmpl")).toContain(
+      `bun "${scripts}/settings-manager.js" sync`,
+    );
   });
 
   test("none: creates the source alone and leaves an existing one unless --force", () => {

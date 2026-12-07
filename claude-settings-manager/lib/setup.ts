@@ -273,13 +273,16 @@ async function setupGitHooks(plan: Plan, io: Output): Promise<void> {
 async function setupChezmoi(plan: Plan, io: Output): Promise<void> {
   const include = plan.source.replace(/^\.\//u, "");
   const manager = `${plan.scripts}/${MANAGER_COPY}`;
-  // The script runs from chezmoi's own directory: it reaches the copy through the source directory.
-  const fromSourceDir = isAbsolute(manager) ? manager.slice(1) : manager.replace(/^\.\//u, "");
+
+  // The script runs from chezmoi's own directory: it reaches a relative copy through the source directory.
+  const runPath = isAbsolute(manager)
+    ? manager
+    : `{{ .chezmoi.sourceDir }}/${manager.replace(/^\.\//u, "")}`;
 
   await generate(
     plan,
     "run_onchange_after_claude-settings.sh.tmpl",
-    () => chezmoiScript(include, fromSourceDir),
+    () => chezmoiScript(include, runPath),
     io,
   );
   await generate(plan, manager, plan.bundle, io);

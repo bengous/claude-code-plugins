@@ -153,8 +153,8 @@ fi
 
 /**
  * chezmoi's `run_onchange_` script: its hash line reruns it when the source changes, and it syncs
- * the applied `~/.claude/__settings.jsonc` through the copy of settings-manager at `manager`, a
- * path in the chezmoi source directory.
+ * the applied `~/.claude/__settings.jsonc` through the copy of settings-manager at `manager`, an
+ * absolute path or one under `{{ .chezmoi.sourceDir }}`.
  */
 export function chezmoiScript(include: string, manager: string): string {
   return `#!/bin/bash
@@ -176,6 +176,6 @@ fi
 
 ${validateStep("run: chezmoi apply")}
 
-bun "{{ .chezmoi.sourceDir }}/${manager}" sync --source "$SOURCE" --target "$TARGET"
+bun "${manager}" sync --source "$SOURCE" --target "$TARGET"
 `;
 }

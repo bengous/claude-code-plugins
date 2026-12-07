@@ -131,7 +131,8 @@ export function structureErrors(settings: unknown): string[] {
     }
   }
 
-  if (isRecord(hooks) || Array.isArray(hooks)) {
+  // As `Object.keys` read any truthy value: a string's keys are its characters' indices.
+  if (isRecord(hooks) || Array.isArray(hooks) || (typeof hooks === "string" && hooks !== "")) {
     for (const event of Object.keys(hooks)) {
       if (!HOOK_EVENTS.has(event)) errors.push(`Unknown hook event: ${event}`);
     }
