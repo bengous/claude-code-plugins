@@ -595,6 +595,7 @@ describe("parseArgs", () => {
 });
 
 interface Step {
+  readonly id?: string;
   readonly name?: string;
   readonly if?: string;
   readonly uses?: string;
@@ -626,6 +627,9 @@ async function workflowOf(file: string): Promise<Workflow> {
 const SCRIPTS =
   "scripts/ci/owner-decision.ts\nscripts/ci/owner-brief.ts\nscripts/ci/owner-mention.ts\nscripts/ci/arm-auto-merge.ts\n";
 
+/** dispatch.yml's checkout: the scripts of a brief's comment, and the trace of each fire. */
+const DISPATCH_SCRIPTS = `${SCRIPTS}scripts/ci/trace-event.ts\nscripts/ci/report-hold.ts\n`;
+
 describe("dispatch.yml and owner-gate.yml", () => {
   test("a comment of the owner on a brief runs decide from dev, and fires the routine on each issue it starts", async () => {
     const workflow = await workflowOf("dispatch.yml");
@@ -637,10 +641,12 @@ describe("dispatch.yml and owner-gate.yml", () => {
     expect(job?.permissions).toMatchObject({ checks: "write", issues: "write" });
     expect(steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with).toMatchObject({
       ref: "dev",
-      "sparse-checkout": SCRIPTS,
+      "sparse-checkout": DISPATCH_SCRIPTS,
     });
     expect(steps.some((step) => step.run?.includes("owner-decision.ts decide"))).toBe(true);
-    expect(steps.at(-1)?.run).toContain('done < "$RUNNER_TEMP/started"');
+    expect(steps.find((step) => step.id === "fire")?.run).toContain(
+      'done < "$RUNNER_TEMP/started"',
+    );
   });
 
   test("the owner gate checks the script out from the base and asks it once the label is missing", async () => {

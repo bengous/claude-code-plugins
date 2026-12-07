@@ -15,6 +15,10 @@ jobs:
   trunk-red:
     if: github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
+    # The token of the trace, which only a run on dev reaches. The job names no other secret of the environment.
+    environment:
+      name: factory
+      deployment: false
     permissions:
       actions: read
       contents: read
@@ -30,15 +34,21 @@ jobs:
       FIRE_TOKEN: ${{ secrets.ROUTINE_FIRE_TOKEN }}
     steps:
       - name: Open the repair issue of a red dev and fire the routine on it
+        id: fire
         run: |
           set -euo pipefail
+          # Each fire answers the session it started, which the trace records against its issue below.
           fire() {
-            curl -sS --fail-with-body -X POST "$FIRE_URL" \
+            local fired
+            fired=$(curl -sS --fail-with-body -X POST "$FIRE_URL" \
               -H "Authorization: Bearer $FIRE_TOKEN" \
               -H "anthropic-beta: experimental-cc-routine-2026-04-01" \
               -H "anthropic-version: 2023-06-01" \
               -H "Content-Type: application/json" \
-              -d "{\"text\": \"Work on issue #$1.\"}" | jq -r .claude_code_session_url
+              -d "{\"text\": \"Work on issue #$1.\"}")
+            jq -r .claude_code_session_url <<<"$fired"
+            echo "$1 $(jq -r '.claude_code_session_id // ""' <<<"$fired")" >> "$RUNNER_TEMP/fired"
+            echo "fired=true" >> "$GITHUB_OUTPUT"
           }
           # The newest completed run decides, not the run that started this job: a pending job that a later one
           # replaces is cancelled, so an event can be lost, and the state of dev cannot.
@@ -128,3 +138,29 @@ jobs:
             exit 0
           fi
           fire "$issue"
+      # The trace of the issue starts here, out of the session's reach: the issue, this run and the session it
+      # started, in the owner's private Axiom (scripts/ci/trace-event.ts). Without the token nothing is sent, and a
+      # failed send fails nothing. The script alone, from dev, after the fire, which it never holds back.
+      - uses: actions/checkout@v7.0.1
+        if: always() && steps.fire.outputs.fired == 'true'
+        continue-on-error: true
+        with:
+          ref: dev
+          sparse-checkout: |
+            scripts/ci/trace-event.ts
+            scripts/ci/report-hold.ts
+            scripts/ci/owner-mention.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@v2.2.0
+        if: always() && steps.fire.outputs.fired == 'true'
+        continue-on-error: true
+      - name: Record each fire in the trace
+        if: always() && steps.fire.outputs.fired == 'true'
+        continue-on-error: true
+        env:
+          AXIOM_INGEST_TOKEN: ${{ secrets.AXIOM_INGEST_TOKEN }}
+        run: |
+          set -euo pipefail
+          while read -r issue session; do
+            bun ./scripts/ci/trace-event.ts dispatch --repo "$REPO" --issue "$issue" --by trunk-red --session "${session:-}"
+          done < "$RUNNER_TEMP/fired"
