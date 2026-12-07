@@ -17,7 +17,8 @@
  * whose `test`, `review` and `owner-gate` are green and whose auto-merge is not armed, such as a major update
  * Renovate leaves for the owner, and a `tier:human` one he labelled `human-approved` in that state: nothing else
  * would merge it, and nothing else would tell him. So does one GitHub holds for his review (`waitsOnReview`), once
- * its checks are green: his label does not lift that hold, and a mention of the label alone would hide it. The
+ * its checks are green: his label does not lift that hold, and a mention of the label alone would hide it. A
+ * release's, from a `release/` branch, waits on `scripts/release.ts` for its merge, never on his. The
  * comment carries `<!-- factory:owner-waits <head> -->`, or
  * `<!-- factory:owner-merge <head> -->` for a merge, `<!-- factory:owner-review <head> -->` for his review alone and
  * `<!-- factory:threads-open <head> -->` for open threads, so the label's mention does not stand for the others':
@@ -44,11 +45,18 @@ export const ACTIONS_APP = "github-actions";
  */
 export const APPROVAL = "approved on the brief";
 
+/**
+ * The branch prefix of a release pull request, `RELEASE_BRANCH` of `scripts/release.ts`, which merges it itself once
+ * it has checked what `dev` gained meanwhile: nothing arms it, and it never waits on the owner's merge. The workflow
+ * checks out this file alone, so it cannot import it.
+ */
+export const RELEASE_BRANCH = "release/";
+
 /** A pull request as `GET /repos/{repo}/pulls` returns it, the fields read here. */
 export interface ApiPull {
   readonly number: number;
   readonly draft: boolean;
-  readonly head: { readonly sha: string };
+  readonly head: { readonly sha: string; readonly ref: string };
   readonly labels: readonly { readonly name: string }[];
   /** The armed auto-merge, `null` while none is. */
   readonly auto_merge: { readonly merge_method: string } | null;
@@ -378,6 +386,7 @@ export function decide(
   const gate = stateOf("owner-gate", runs);
   const checks = `test ${test}, review ${review}, owner-gate ${gate}`;
   const green = test === "completed/success" && review === "completed/success";
+  const release = pull.head.ref.startsWith(RELEASE_BRANCH);
 
   let waits: string;
   let wait: Wait;
@@ -400,10 +409,11 @@ export function decide(
     const label =
       labels.includes("tier:human") && !labels.includes("human-approved") && !approvedOnBrief(runs);
 
-    const then =
-      pull.auto_merge === null
-        ? "it waits on your merge after that, since nothing armed its auto-merge"
-        : "its auto-merge is armed, so the last resolution merges it";
+    let then = "it waits on your merge after that, since nothing armed its auto-merge";
+
+    if (pull.auto_merge !== null)
+      then = "its auto-merge is armed, so the last resolution merges it";
+    else if (release) then = "the release script merges it after that, once it has checked dev";
 
     const yours = [label ? "`human-approved`" : "", approval ? "Approve review" : ""]
       .filter((gesture) => gesture !== "")
@@ -446,13 +456,16 @@ export function decide(
     }
 
     const merge =
-      pull.auto_merge === null ? ", then on your merge, since nothing armed its auto-merge" : "";
+      pull.auto_merge === null && !release
+        ? ", then on your merge, since nothing armed its auto-merge"
+        : "";
 
     waits = `waits on your Approve review${merge === "" ? " alone" : merge}: ${CODE_OWNER}`;
     wait = "review";
   } else if (
     (labels.includes("tier:low") || labels.includes("tier:human")) &&
-    pull.auto_merge === null
+    pull.auto_merge === null &&
+    !release
   ) {
     // A tier:low pull request, or a tier:human one he approved, by his label or on his brief: green, it merges once auto-merge is armed.
     if (!green || gate !== "completed/success") {
@@ -464,7 +477,7 @@ export function decide(
   } else {
     return {
       kind: "skip",
-      why: `labels [${labels.join(",")}], auto-merge ${pull.auto_merge === null ? "off" : "on"}: waits on nothing of the owner's`,
+      why: `labels [${labels.join(",")}], auto-merge ${pull.auto_merge === null ? "off" : "on"}${release ? ", a release that scripts/release.ts merges" : ""}: waits on nothing of the owner's`,
     };
   }
 

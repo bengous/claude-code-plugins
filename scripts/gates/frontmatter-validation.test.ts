@@ -100,6 +100,7 @@ describe("checkKeys — agent", () => {
 
   test("reports missing required name and description", () => {
     const result = checkKeys("agent", { model: "opus" });
+
     expect(result.missing).toEqual(["name", "description"]);
   });
 });
@@ -139,6 +140,7 @@ describe("checkKeys — skill and command (shared schema)", () => {
 
   test("skills and commands do not require name", () => {
     const result = checkKeys("command", { description: "d" });
+
     expect(result.missing).toHaveLength(0);
   });
 });
@@ -146,7 +148,9 @@ describe("checkKeys — skill and command (shared schema)", () => {
 describe("checkKeys — rule", () => {
   test("accepts paths only", () => {
     expect(checkKeys("rule", { paths: "**/agents/**" }).unknown).toHaveLength(0);
+
     const bad = checkKeys("rule", { paths: "**", model: "opus" });
+
     expect(bad.unknown[0]?.key).toBe("model");
   });
 });
@@ -154,12 +158,14 @@ describe("checkKeys — rule", () => {
 describe("validateFrontmatter (existing YAML behavior)", () => {
   test("no frontmatter stays valid with no parsed keys", () => {
     const result = validateFrontmatter("x.md", "# Just a doc\n");
+
     expect(result.valid).toBe(true);
     expect(result.frontmatter).toBeUndefined();
   });
 
   test("broken YAML stays an error", () => {
     const result = validateFrontmatter("x.md", "---\nkey: [unclosed\n---\n");
+
     expect(result.valid).toBe(false);
   });
 });

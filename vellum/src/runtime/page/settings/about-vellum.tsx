@@ -14,9 +14,9 @@ export function AboutVellum(): JSX.Element {
   const [build, setBuild] = useState<Fetched<VellumBuild> | null>(null);
 
   useEffect(() => {
-    void fetchVellumBuild().then(setBuild, (cause: unknown) =>
-      setBuild({ ok: false, status: 0, reason: `The build could not be read: ${String(cause)}` }),
-    );
+    void fetchVellumBuild().then(setBuild, (cause: unknown) => {
+      setBuild({ ok: false, status: 0, reason: `The build could not be read: ${String(cause)}` });
+    });
   }, []);
 
   if (build !== null && !build.ok) {

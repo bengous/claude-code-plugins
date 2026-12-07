@@ -297,7 +297,9 @@ async function stopSession(session: Subprocess): Promise<void> {
   const ended = await Promise.race([
     session.exited.then(() => true),
     new Promise<false>((resolve) => {
-      grace = setTimeout(() => resolve(false), STOP_GRACE_MS);
+      grace = setTimeout(() => {
+        resolve(false);
+      }, STOP_GRACE_MS);
     }),
   ]);
 

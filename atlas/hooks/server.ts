@@ -120,7 +120,10 @@ export async function start(host: Host, folder: string, port: number): Promise<S
   };
 
   const { promise: timeout, resolve: late } = Promise.withResolvers<"late">();
-  const timer = host.after(START_TIMEOUT_MS, () => late("late"));
+
+  const timer = host.after(START_TIMEOUT_MS, () => {
+    late("late");
+  });
 
   try {
     const first = await Promise.race([lines.next(), timeout]);
@@ -181,6 +184,7 @@ export async function openBrowser(host: Host, url: string): Promise<string | nul
     .run(bunScript(host.pluginRoot, "src/server/open.ts", url))
     .catch((cause: unknown) => ({ exitCode: 1, stderr: String(cause) }));
 
+  // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- an empty stderr is no reason, so it falls back to the exit code
   return ran.exitCode === 0 ? null : ran.stderr.trim() || `open.ts exited ${ran.exitCode}`;
 }
 

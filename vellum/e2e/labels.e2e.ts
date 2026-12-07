@@ -82,7 +82,7 @@ test.describe("what a card says", () => {
     await reviewV1(page, vellum);
     await page.locator("#rail button", { hasText: "mockup.html" }).click();
     await commentOn(page);
-    const frame = page.frameLocator(".pane iframe").last();
+    const frame = page.locator(".pane iframe").last().contentFrame();
     await frame.locator("h1").click();
     // Control pressed while the mockup still holds the focus is dropped at the frame's blur.
     await expect(page.locator(".popover textarea")).toBeFocused();
@@ -105,7 +105,7 @@ test.describe("what a card says", () => {
     await reviewV1(page, vellum);
     await page.locator("#rail button", { hasText: "mockup.html" }).click();
     await commentOn(page);
-    const frame = page.frameLocator(".pane iframe").last();
+    const frame = page.locator(".pane iframe").last().contentFrame();
     const label = frame.locator("label[for=notes]");
     await page.keyboard.down("Control");
     await frame.locator("h1").click();
@@ -166,7 +166,7 @@ async function openMockup(
   await page.locator("#rail button", { hasText: name }).click();
   await commentOn(page);
 
-  return page.frameLocator(".pane iframe").last();
+  return page.locator(".pane iframe").last().contentFrame();
 }
 
 function openOptions(page: Page, vellum: Vellum): Promise<FrameLocator> {

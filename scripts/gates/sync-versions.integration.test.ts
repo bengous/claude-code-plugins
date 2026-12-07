@@ -31,7 +31,12 @@ async function runSync(cwd: string) {
 }
 
 const marketplaceDescription = async (repo: string) =>
-  (await Bun.file(join(repo, ".claude-plugin/marketplace.json")).json()).plugins[0].description;
+  // SAFETY: the test writes this marketplace.json with a first plugin that carries a description.
+  (
+    (await Bun.file(join(repo, ".claude-plugin/marketplace.json")).json()) as {
+      plugins: { description: string }[];
+    }
+  ).plugins[0]?.description;
 
 const readme = async (repo: string) => await Bun.file(join(repo, "README.md")).text();
 

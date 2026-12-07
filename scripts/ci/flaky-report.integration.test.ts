@@ -957,7 +957,12 @@ interface Job {
 }
 
 const ci = async (): Promise<Readonly<Record<string, Job>>> =>
-  parse(await Bun.file(join(ROOT, ".github/workflows/ci.yml")).text()).jobs;
+  // SAFETY: ci.yml parses as a mapping whose `jobs` are the `Job`s above; a test that reads a missing field fails on its value.
+  (
+    parse(await Bun.file(join(ROOT, ".github/workflows/ci.yml")).text()) as {
+      jobs: Record<string, Job>;
+    }
+  ).jobs;
 
 describe("ci.yml", () => {
   test("win32 runs both of its suites through the retry", async () => {

@@ -64,6 +64,7 @@ test("the review and the gate read the same author, commits and label, word for 
   expect(moves(judge)).toBe(moves(read));
   expect(judge.env?.["AUTHOR"]).toBe(read.env?.["AUTHOR"]);
   expect(judge.env?.["OWNER"]).toBe(read.env?.["OWNER"]);
+  expect(judge.env?.["AGENT"]).toBe(read.env?.["AGENT"]);
 });
 
 test("the moves: the owner's login, Renovate's own commits, his ready label with no app behind it", async () => {
@@ -73,6 +74,7 @@ test("the moves: the owner's login, Renovate's own commits, his ready label with
   expect(read.env?.["AUTHOR"]).toBe("${{ github.event.pull_request.user.login }}");
   expect(read.env?.["OWNER"]).toBe("bengous");
   expect(shared).toContain('if [ "$AUTHOR" = "$OWNER" ]; then\nwho=owner');
+  expect(shared).toContain('elif [ "$AUTHOR" = "$AGENT" ]; then\nwho=agent');
   expect(shared).toContain('elif [ "$AUTHOR" = "renovate[bot]" ]; then');
   expect(shared).toContain(
     'select((.author.login == "renovate[bot]" and .committer.login == "web-flow" and .commit.verification.verified == true) | not)',
@@ -82,7 +84,7 @@ test("the moves: the owner's login, Renovate's own commits, his ready label with
   expect(shared).toContain('"\\(.event) \\(.performed_via_github_app == null) \\(.actor.login)"');
 });
 
-test("the reviewer runs on the owner's pull request, his ready label or a held update, and on nothing else", async () => {
+test("the reviewer runs on the owner's or his agents' pull request, his ready label or a held update, and on nothing else", async () => {
   const read = await review();
   const steps = read.steps ?? [];
   const reviewer = steps.find((step) => step.uses?.startsWith("anthropics/claude-code-action"));
@@ -90,7 +92,7 @@ test("the reviewer runs on the owner's pull request, his ready label or a held u
   expect(reviewer?.if).toBe("steps.start.outputs.started == 'true'");
   expect(steps.findIndex((step) => step.id === "start")).toBeLessThan(steps.indexOf(reviewer!));
   expect(startOf(read)).toContain(
-    'started=false\nif [ "$who" = owner ] || [ "$ready" = true ]; then started=true; fi',
+    'started=false\nif [ "$who" = owner ] || [ "$who" = agent ] || [ "$ready" = true ]; then started=true; fi',
   );
   expect(read.outputs?.["started"]).toBe("${{ steps.start.outputs.started }}");
 });
@@ -111,11 +113,11 @@ test("a review no move started succeeds with a notice before it reads any verdic
   expect(verdict).toContain("::notice::Not reviewed: no move of $OWNER started this pull request.");
 });
 
-test("the gate names the move: the owner's login first, then his ready label, then Renovate", async () => {
+test("the gate names the move: the owner's or his agents' login first, then his ready label, then Renovate", async () => {
   expect(startOf(await gate())).toContain(
     [
       'by=""',
-      'if [ "$who" = owner ]; then',
+      'if [ "$who" = owner ] || [ "$who" = agent ]; then',
       "by=author",
       'elif [ "$ready" = true ]; then',
       "by=label",
@@ -131,7 +133,7 @@ test("the classifier runs on the owner's pull request or Renovate's, and on noth
   const steps = (await gate()).steps ?? [];
 
   const spenders = steps.filter(
-    (step) => step.name?.includes("Claude Code") || step.id === "judge",
+    (step) => step.name?.includes("Claude Code") === true || step.id === "judge",
   );
 
   expect(spenders).toHaveLength(2);

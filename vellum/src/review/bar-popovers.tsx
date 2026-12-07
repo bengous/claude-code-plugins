@@ -28,7 +28,9 @@ export function ApprovalNotes(props: NotesProps): JSX.Element {
         rows={3}
         data-autofocus=""
         value={props.text}
-        onInput={(event) => props.onInput(event.currentTarget.value)}
+        onInput={(event) => {
+          props.onInput(event.currentTarget.value);
+        }}
       />
       <div className="row">
         <Button size="sm" onClick={props.onCancel}>

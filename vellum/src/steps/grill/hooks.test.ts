@@ -124,7 +124,9 @@ describe("grill_ask", () => {
     await $.skill.prompt(START_PROMPT);
 
     expect(await $.tool.call({ tool: ASK, q: Q })).toEqual({ result: Q1_YES });
+
     await seen.clock.settle();
+
     expect(seen.prompts.filter((text) => text.startsWith("Reviewer sent"))).toEqual([]);
   });
 
@@ -146,7 +148,9 @@ describe("grill_ask", () => {
     await seen.clock.advance(500);
 
     expect(await asking).toEqual({ result: Q1_YES });
+
     await seen.clock.settle();
+
     expect(seen.prompts.filter((text) => text.startsWith("Reviewer sent"))).toEqual([]);
   });
 
@@ -170,7 +174,9 @@ describe("grill_ask", () => {
     seen.channel.length = 0;
     seen.children[0]?.exit({ code: null, signal: "SIGKILL" });
     await seen.clock.settle();
+
     expect(seen.children).toHaveLength(2);
+
     emit(seen, sent(BATCH_2));
     await seen.clock.settle();
 
@@ -254,7 +260,9 @@ describe("grill_ask", () => {
     await $.skill.prompt(START_PROMPT);
 
     expect(await $.tool.call({ tool: ASK, q: Q })).toEqual({ result: ANSWER_BY_PROMPT });
+
     await seen.clock.settle();
+
     expect(seen.prompts).toContain(`Reviewer sent: read ${BATCH_1}.`);
   });
 
@@ -452,6 +460,7 @@ describe("what the transcript hears of the session", () => {
     const proposal = { reason: "r", moves: [{ kind: "plan" }], recommended: 0 };
 
     expect(await $.tool.call({ tool: PROPOSE, ...proposal })).toEqual({ result: opened });
+
     await $.turn.complete(TYPED_ANSWERED);
 
     expect(grill.posted.filter(([name]) => name === "answer")).toEqual([

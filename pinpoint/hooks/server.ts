@@ -132,7 +132,10 @@ export async function start(host: Host, record: SessionRecord): Promise<Child | 
   };
 
   const { promise: timeout, resolve: late } = Promise.withResolvers<"late">();
-  const timer = host.after(START_TIMEOUT_MS, () => late("late"));
+
+  const timer = host.after(START_TIMEOUT_MS, () => {
+    late("late");
+  });
 
   try {
     const first = await Promise.race([lines.next(), timeout]);
@@ -214,6 +217,7 @@ export async function switchTarget(
     })
     .catch((cause: unknown) => ({ ok: false, status: 0, text: String(cause) }));
 
+  // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- an empty answer is no reason, so it falls back to the status
   return response.ok ? null : response.text.trim() || `the server answered ${response.status}`;
 }
 

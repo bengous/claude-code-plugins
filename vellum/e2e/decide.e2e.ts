@@ -29,7 +29,7 @@ async function openMockup(page: Page, name = "layout.html"): Promise<FrameLocato
   await page.locator("#rail button", { hasText: name }).first().click();
   await expect(page.locator(".pane iframe").last()).toBeVisible();
 
-  return page.frameLocator(".pane iframe").last();
+  return page.locator(".pane iframe").last().contentFrame();
 }
 
 function chooseButton(frame: FrameLocator, option: string) {

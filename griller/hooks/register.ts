@@ -352,7 +352,9 @@ async function note($: EngineInterface, event: Event): Promise<void> {
 }
 
 function unsaved($: EngineInterface): (cause: unknown) => void {
-  return (cause) => $.ui.toast(`${PLUGIN}: the grill was not saved: ${String(cause)}`);
+  return (cause) => {
+    $.ui.toast(`${PLUGIN}: the grill was not saved: ${String(cause)}`);
+  };
 }
 
 /** A gesture journaled and saved without the pane waiting, a failure said. */
@@ -630,7 +632,7 @@ function drawRound($: EngineInterface, e: Typed, r: Round) {
 
   const changed = (event: Event) => {
     $.ui.invalidate("ui.render");
-    keep($, event);
+    void keep($, event);
   };
 
   /** The answer that completes the round brings Send into view: a long round puts it below the fold. */
@@ -641,11 +643,9 @@ function drawRound($: EngineInterface, e: Typed, r: Round) {
 
     if (wasComplete || !isComplete(r) || r.isInBand) return;
 
-    await $.ui
-      .scroll({ in: PANE, to: "end" })
-      .catch((cause: unknown) =>
-        $.ui.toast(`${PLUGIN}: Send could not be scrolled to: ${String(cause)}`),
-      );
+    await $.ui.scroll({ in: PANE, to: "end" }).catch((cause: unknown) => {
+      $.ui.toast(`${PLUGIN}: Send could not be scrolled to: ${String(cause)}`);
+    });
   };
 
   const blocks = r.questions.map((q, at) => {
@@ -900,7 +900,7 @@ export const register: Register = (on) => {
     // The person's close drops the round unsent; the close after Send finds it gone already.
     if (e.id === PANE && round !== null && !round.isInBand) await keep($, abandon(round));
 
-    return next(e);
+    return await next(e);
   }).catch((_$, e, next) => next(e));
 
   on("ui.focus", async ($, e, next) => {
@@ -915,7 +915,9 @@ export const register: Register = (on) => {
   on("ui.render", { component: "AssistantMessage" }, async ($, e, next) => {
     const text = masked(e.props.text, await startOf($, e.props.text));
 
-    return text === e.props.text ? next(e) : next({ ...e, props: { ...e.props, text } });
+    return text === e.props.text
+      ? await next(e)
+      : await next({ ...e, props: { ...e.props, text } });
   });
 
   // A reply streams to the terminal in batches of whole lines that no drawing above sees; each is

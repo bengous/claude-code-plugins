@@ -14,6 +14,7 @@ import { lineDiff } from "../../review/diff.ts";
 import { choicesIn, EMPTY_TYPED, refOf } from "../../review/review.ts";
 import type { SendShare } from "../extension.ts";
 import type { DocGroup, GroupedDoc, ReviewView, VellumBuild, WorkflowView } from "../protocol.ts";
+import type { Notice } from "./notices.ts";
 import type { PageModule } from "./state.ts";
 import {
   createPage,
@@ -46,6 +47,11 @@ function freshFlow(): Flow {
 /** The column as the flow derives it now, off both stores. */
 function noticed(flow: Flow) {
   return flow.selectNotices(flow.store.getState(), flow.flowStore.getState());
+}
+
+/** A notice's text as the page draws it: a literal's code in place. */
+function plain(notice: Notice): string {
+  return notice.text.map((part) => (part instanceof Object ? part.code : part)).join("");
 }
 
 const WIP = "plans/2026-09-15/wip-4c2a9d93/";
@@ -153,9 +159,12 @@ type Listening = {
   readonly addEventListener: (event: string, listener: () => void) => void;
 };
 
+/** The page sends JSON text alone, so a fake reads a body as a string. */
+type TextInit = Omit<RequestInit, "body"> & { readonly body?: string };
+
 /** What the page reads of a browser, each as small as the page's use of it. */
 type Ports = {
-  readonly fetch: (url: string, init?: RequestInit) => Promise<Response>;
+  readonly fetch: (url: string, init?: TextInit) => Promise<Response>;
   readonly EventSource: new (url: string) => Listening;
   readonly location: { readonly pathname: string; readonly reload: () => void };
   /** The window as each of its two readers sees it: `readWindow` its media queries, `start` the page hiding. */
@@ -243,7 +252,9 @@ function serve(answer: Served): Server {
 
   const shown: { visibilityState: DocumentVisibilityState } & Listening = {
     visibilityState: "visible",
-    addEventListener: (event, listener) => onDocument.push({ event, listener }),
+    addEventListener: (event, listener) => {
+      onDocument.push({ event, listener });
+    },
   };
 
   const server: Server = {
@@ -279,9 +290,13 @@ function serve(answer: Served): Server {
     },
   });
   port("document", shown);
-  port("window", { addEventListener: (event, listener) => onWindow.push({ event, listener }) });
+  port("window", {
+    addEventListener: (event, listener) => {
+      onWindow.push({ event, listener });
+    },
+  });
 
-  port("fetch", async (url: string, init: RequestInit = {}): Promise<Response> => {
+  port("fetch", async (url: string, init: TextInit = {}): Promise<Response> => {
     const method = init.method ?? "GET";
     server.calls.push(`${method} ${url}`);
     server.tokens.add(new Headers(init.headers).get("x-vellum-token") ?? undefined);
@@ -297,7 +312,7 @@ function serve(answer: Served): Server {
         return new Response("", { status: 400 });
       }
 
-      server.decisions.push(JSON.parse(String(init.body)) as Decision);
+      server.decisions.push(JSON.parse(init.body ?? "") as Decision);
 
       const { refusal } = server.answer;
 
@@ -321,7 +336,7 @@ function serve(answer: Served): Server {
     }
 
     if (url === "/api/send") {
-      server.sends.push(JSON.parse(String(init.body)) as SendRequest);
+      server.sends.push(JSON.parse(init.body ?? "") as SendRequest);
       await server.answer.sending?.();
       const sent = server.answer.send ?? { status: 200, answer: BATCH };
 
@@ -338,7 +353,7 @@ function serve(answer: Served): Server {
         : answerOf(draft);
     }
 
-    server.puts.push(JSON.parse(String(init.body)) as Draft);
+    server.puts.push(JSON.parse(init.body ?? "") as Draft);
     server.keepalive.push(init.keepalive === true);
     await server.answer.put?.();
 
@@ -560,7 +575,9 @@ describe("an equal write", () => {
   test("wakes nobody: a Ctrl held down is one change, not one per event", () => {
     const { store, setHolding } = freshStore();
     const changes: boolean[] = [];
-    store.subscribe((s) => changes.push(s.holding));
+    store.subscribe((s) => {
+      changes.push(s.holding);
+    });
     setHolding(true);
     setHolding(true);
     setHolding(false);
@@ -888,7 +905,7 @@ describe("the editor", () => {
 
     expect(store.getState().editing).not.toBeNull();
     expect(store.getState().edited).toBeNull();
-    expect(noticed(flow).map((notice) => notice.text.join(""))).toEqual([
+    expect(noticed(flow).map((notice) => plain(notice))).toEqual([
       "v2 arrived while you were editing v1. Copy what you need, then Cancel.",
     ]);
   });
@@ -1053,7 +1070,7 @@ describe("start", () => {
         edit: edit(1, "mine\n"),
         choices: {},
         typed: EMPTY_TYPED,
-      } as never,
+      },
       review: versioned({ version: 3 }),
     });
     await page.start();
@@ -1090,7 +1107,7 @@ describe("start", () => {
   test("a restored edit of the version loaded stays pending", async () => {
     const page = freshStore();
     serve({
-      draft: { annotations: [], edit: edit(1, "mine\n"), choices: {}, typed: EMPTY_TYPED } as never,
+      draft: { annotations: [], edit: edit(1, "mine\n"), choices: {}, typed: EMPTY_TYPED },
       review: versioned({ version: 1 }),
     });
     await page.start();
@@ -1109,7 +1126,7 @@ describe("start", () => {
       typed: EMPTY_TYPED,
     };
 
-    serve({ draft: draft as never, review: versioned({ version: 2, text: "mine\n" }) });
+    serve({ draft: draft, review: versioned({ version: 2, text: "mine\n" }) });
     await page.start();
 
     expect(page.store.getState().edited).toBeNull();
@@ -1362,6 +1379,7 @@ describe("start", () => {
     await page.start();
 
     const opened = server.calls.indexOf("EventSource /t/tok/events");
+
     expect(opened).toBeGreaterThan(server.calls.indexOf("GET /api/review"));
     expect([...server.tokens]).toEqual(["tok"]);
   });
@@ -1411,7 +1429,7 @@ describe("start", () => {
 
     expect(flow.store.getState().edited).toBeNull();
     expect(flow.store.getState().editing).not.toBeNull();
-    expect(noticed(flow).map((notice) => [notice.key, notice.text.join("")])).toEqual([
+    expect(noticed(flow).map((notice) => [notice.key, plain(notice)])).toEqual([
       [
         "failure:edit",
         "Your unsent edit of v1 was dropped: another version of the plan arrived. Your comments are kept.",
@@ -1650,7 +1668,7 @@ describe("decide", () => {
 });
 
 function texts(flow: Flow): readonly string[] {
-  return noticed(flow).map((notice) => notice.text.join(""));
+  return noticed(flow).map((notice) => plain(notice));
 }
 
 describe("the approval", () => {
@@ -1696,6 +1714,7 @@ describe("the approval", () => {
     const [notice] = noticed(flow);
 
     expect([notice?.text, notice?.action?.label]).toEqual([[DRAFT], "Record, then approve"]);
+
     server.answer = { draft: null, review: versioned({ version: 2 }), decision: 200 };
     server.calls.length = 0;
     notice?.action?.run();
@@ -1887,7 +1906,9 @@ describe("send", () => {
     await page.start();
 
     expect(await all(page)).toEqual({ kind: "sent", editKept: null });
+
     const s = page.store.getState();
+
     expect([s.annotations, s.edited, s.typed]).toEqual([[], null, typed]);
   });
 
@@ -1986,6 +2007,7 @@ describe("send", () => {
     const waits = `Your edit waits: ${held}. Send it again once that ends.`;
 
     expect(texts(flow)).toContain(waits);
+
     flow.discardEdit();
     flow.finishEdit({ version: 1 as never, base: "", line: 1 }, "another\n");
 
@@ -2014,7 +2036,9 @@ describe("send", () => {
     };
 
     await reads(versioned({ version: 1, held }));
+
     expect(texts(flow)).toEqual([`Your edit waits: ${held}. Send it again once that ends.`]);
+
     await reads(versioned({ version: 1 }));
     await reads(versioned({ version: 1, held: "grill 2 is open" }));
 
@@ -2120,8 +2144,10 @@ describe("send", () => {
     await settled();
 
     expect(page.store.getState().sending).toBe(true);
+
     reread.resolve();
     await sending;
+
     expect([page.store.getState().sending, seen]).toEqual([false, ["sent"]]);
   });
 
@@ -2142,8 +2168,10 @@ describe("send", () => {
     await settled();
 
     expect(await all(page)).toEqual({ kind: "failed" });
+
     out.resolve();
     await first;
+
     expect(server.sends).toHaveLength(1);
   });
 
@@ -2260,7 +2288,9 @@ describe("a deleted card", () => {
 
     expect(store.getState().annotations).toEqual([a, c] as never);
     expect(noticed(flow).at(-1)?.key).toBe("undo");
+
     store.getState().undo?.run();
+
     expect(store.getState().annotations).toEqual([a, b, c] as never);
     expect(store.getState().undo).toBeNull();
   });
@@ -2323,8 +2353,9 @@ describe("readWindow", () => {
     port("window", {
       matchMedia: (query: string) => ({
         matches: matching.includes(query),
-        addEventListener: (type: string, listener: Listener) =>
-          listeners.set(`${type} of ${query}`, listener),
+        addEventListener: (type: string, listener: Listener) => {
+          listeners.set(`${type} of ${query}`, listener);
+        },
       }),
     });
 

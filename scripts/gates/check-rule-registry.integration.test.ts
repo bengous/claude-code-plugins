@@ -206,9 +206,9 @@ describe("checkRuleFile", () => {
   });
 
   test("refuses covers on a rule that opens no list", () => {
-    expect(
-      failures("Text.\n\n## Next\n", entry("Text.", { prose: "why", covers: "list" })),
-    ).toEqual([expect.stringContaining('covers: "list" on a rule that opens no list')]);
+    const found = failures("Text.\n\n## Next\n", entry("Text.", { prose: "why", covers: "list" }));
+
+    expect(found).toEqual([expect.stringContaining('covers: "list" on a rule that opens no list')]);
   });
 
   test("refuses a quote that does not open the rule, and gives the right one", () => {
@@ -253,12 +253,12 @@ describe("checkRuleFile", () => {
   });
 
   test("refuses a hook file that no hook runs, and a test file no suite runs", () => {
-    expect(
-      failures(
-        "- A rule.\n",
-        held("A rule.", "hook .claude/hooks/orphan.ts", "test vellum/src/a.test.ts"),
-      ),
-    ).toEqual([
+    const found = failures(
+      "- A rule.\n",
+      held("A rule.", "hook .claude/hooks/orphan.ts", "test vellum/src/a.test.ts"),
+    );
+
+    expect(found).toEqual([
       expect.stringContaining("no hook runs .claude/hooks/orphan.ts"),
       expect.stringContaining("no suite runs vellum/src/a.test.ts"),
     ]);

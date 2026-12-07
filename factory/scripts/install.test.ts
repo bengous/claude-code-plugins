@@ -107,8 +107,12 @@ describe("main", () => {
     mkdirSync(join(root, ".git"));
     out = [];
     err = [];
-    spyOn(console, "log").mockImplementation((line: string) => out.push(line));
-    spyOn(console, "error").mockImplementation((line: string) => err.push(line));
+    spyOn(console, "log").mockImplementation((line: string) => {
+      out.push(line);
+    });
+    spyOn(console, "error").mockImplementation((line: string) => {
+      err.push(line);
+    });
   });
 
   afterEach(() => {
@@ -137,6 +141,7 @@ describe("main", () => {
     const setup = join(root, ".github/factory/setup.sh");
 
     expect(run("environment", "--target", root)).toBe(0);
+
     writeAtomicSync(setup, "readonly PACKAGES=(jq)\n");
 
     expect(run("repo", ...REPO_FLAGS, "--target", root, "--force")).toBe(0);

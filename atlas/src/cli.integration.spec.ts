@@ -71,6 +71,7 @@ const sampleCopy = (): string => copyOf(SAMPLE);
 function fresh(): string {
   folders += 1;
   const dir = join(TMP, `new-${folders}`);
+
   expect(cli("new", dir)).toEqual({ code: 0, stdout: `${dir}\n`, stderr: "" });
 
   return dir;
@@ -78,7 +79,9 @@ function fresh(): string {
 
 async function edit(file: string, from: string, to: string): Promise<void> {
   const text = await Bun.file(file).text();
+
   expect(text).toContain(from);
+
   await Bun.write(file, text.replace(from, to));
 }
 

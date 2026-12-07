@@ -727,7 +727,7 @@ async function applyMode(input: string, dryRun: boolean): Promise<Result> {
   const state = await readState();
 
   if (run.kind !== "exited" || run.code !== 0 || state.in_progress) {
-    return stopFailure("apply", state, stderrOf(rebase, run), backupRef);
+    return await stopFailure("apply", state, stderrOf(rebase, run), backupRef);
   }
 
   await rm(dir, { recursive: true, force: true });
@@ -777,7 +777,7 @@ async function resumeMode(mode: "continue" | "skip"): Promise<Result> {
   const stop = await stopReason(before);
 
   if (stop.kind === "exec-failed") {
-    return stopFailure(mode, before, "", backupRef);
+    return await stopFailure(mode, before, "", backupRef);
   }
 
   if (mode === "continue") {
@@ -797,7 +797,7 @@ async function resumeMode(mode: "continue" | "skip"): Promise<Result> {
   const after = await readState();
 
   if (run.kind !== "exited" || run.code !== 0 || after.in_progress) {
-    return stopFailure(mode, after, stderrOf(resume, run), backupRef);
+    return await stopFailure(mode, after, stderrOf(resume, run), backupRef);
   }
 
   await rm(await messageDir(), { recursive: true, force: true });
@@ -872,33 +872,33 @@ async function main(): Promise<Result> {
       if (spec === undefined) return fail("plan", "missing-range", USAGE);
       const extra = rejectExtra("plan", args.slice(2), []);
 
-      return extra ?? planMode(spec);
+      return await (extra ?? planMode(spec));
     }
 
     case "apply": {
       const rest = args.slice(1);
       const extra = rejectExtra("apply", rest, ["--dry-run"]);
 
-      return extra ?? applyMode(await Bun.stdin.text(), rest.includes("--dry-run"));
+      return await (extra ?? applyMode(await Bun.stdin.text(), rest.includes("--dry-run")));
     }
 
     case "continue":
     case "skip": {
       const extra = rejectExtra(mode, args.slice(1), []);
 
-      return extra ?? resumeMode(mode);
+      return await (extra ?? resumeMode(mode));
     }
 
     case "abort": {
       const extra = rejectExtra("abort", args.slice(1), []);
 
-      return extra ?? abortMode();
+      return await (extra ?? abortMode());
     }
 
     case "status": {
       const extra = rejectExtra("status", args.slice(1), []);
 
-      return extra ?? statusMode();
+      return await (extra ?? statusMode());
     }
 
     default: {

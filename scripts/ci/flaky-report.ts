@@ -415,7 +415,8 @@ export async function readReports(folder: string): Promise<Report[]> {
   const reports: Report[] = [];
 
   for await (const path of new Bun.Glob("**/*.json").scan({ cwd: folder })) {
-    const read: Report = JSON.parse(await Bun.file(join(folder, path)).text());
+    // SAFETY: only `write` puts files in the folder, each from a `Report`.
+    const read = JSON.parse(await Bun.file(join(folder, path)).text()) as Report;
 
     reports.push(read);
   }
@@ -542,7 +543,8 @@ interface IssueJson {
 
 /** The `flaky` issues, open or closed, whose body marks one of `ids`, each with every comment. */
 async function knownIssues(gh: Gh, repo: string, ids: readonly string[]): Promise<KnownIssue[]> {
-  const listed: IssueJson[] = JSON.parse(
+  // SAFETY: `gh issue list --json number,state,body` prints an array of the issues' three fields.
+  const listed = JSON.parse(
     await gh([
       "issue",
       "list",
@@ -557,11 +559,11 @@ async function knownIssues(gh: Gh, repo: string, ids: readonly string[]): Promis
       "--json",
       "number,state,body",
     ]),
-  );
+  ) as IssueJson[];
 
   const markers = ids.map((id) => markerOf(id));
 
-  return Promise.all(
+  return await Promise.all(
     listed
       .filter(({ body }) => markers.some((marker) => body.includes(marker)))
       .toSorted((a, b) => b.number - a.number)
@@ -751,7 +753,8 @@ if (import.meta.main) {
 
     case "playwright": {
       const runUrl = runUrlOf(process.env);
-      const parsed: PlaywrightReport = JSON.parse(await Bun.file(command.path).text());
+      // SAFETY: Playwright's JSON reporter wrote this file, in the shape `PlaywrightReport` names.
+      const parsed = JSON.parse(await Bun.file(command.path).text()) as PlaywrightReport;
 
       await write(REPORTS, "e2e", { job: command.job, runUrl, flakes: playwrightFlakes(parsed) });
       break;

@@ -51,6 +51,7 @@ describe("linkedDoc", () => {
 
   test("two documents end on the same name, and the first of the list answers", () => {
     const listed = [doc(`${WIP}notes.md`), doc(`${WIP}sub/notes.md`)];
+
     expect(linkedDoc("notes.md", listed, PLAN)).toBe(`${WIP}notes.md` as never);
   });
 

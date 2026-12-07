@@ -127,9 +127,8 @@ export interface Manifest {
 function manifestOf(text: string | null): Manifest | null {
   if (text === null) return null;
 
-  const manifest: Manifest = JSON.parse(text);
-
-  return manifest;
+  // SAFETY: a plugin.json is an object whose `name` and `version`, when present, are strings.
+  return JSON.parse(text) as Manifest;
 }
 
 /**
@@ -275,7 +274,7 @@ async function readSource(
 async function readManifest(dir: PluginDir, plugin: PluginName): Promise<string | null> {
   const file = Bun.file(join(dir, plugin, MANIFEST));
 
-  return (await file.exists()) ? file.text() : null;
+  return (await file.exists()) ? await file.text() : null;
 }
 
 function byRecency(left: Source, right: Source): number {
@@ -378,8 +377,10 @@ export async function installedVersions(): Promise<Map<string, string>> {
 
   if (!(await file.exists())) return new Map();
 
-  const state: { plugins?: Record<string, { scope?: string; version?: string }[]> } =
-    await file.json();
+  // SAFETY: Claude Code writes installed_plugins.json, each plugin's entries carrying an optional scope and version.
+  const state = (await file.json()) as {
+    plugins?: Record<string, { scope?: string; version?: string }[]>;
+  };
 
   const versions = new Map<string, string>();
 

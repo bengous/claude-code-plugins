@@ -79,6 +79,7 @@ function partsMap(): string {
   const dir = join(TMP, `map-${made}`);
 
   expect(cli("new", dir).code).toBe(0);
+
   mkdirSync(join(dir, "parts"));
   writeFileSync(join(dir, "parts", "core.ts"), part("core", "Core", "edge"));
   writeFileSync(join(dir, "parts", "edge.ts"), part("edge", "Edge", "core"));
@@ -91,6 +92,7 @@ async function edit(file: string, from: string, to: string): Promise<void> {
   const text = await Bun.file(file).text();
 
   expect(text).toContain(from);
+
   await Bun.write(file, text.replace(from, to));
 }
 

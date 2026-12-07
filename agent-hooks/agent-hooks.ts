@@ -104,15 +104,17 @@ async function main(argv: readonly string[]): Promise<number> {
 
   switch (command) {
     case "verify": {
-      return verify(cwd, values.all, rest);
+      return await verify(cwd, values.all, rest);
     }
 
     case "doctor": {
-      return runDoctor(values.config === undefined ? { cwd } : { cwd, configFile: values.config });
+      return await runDoctor(
+        values.config === undefined ? { cwd } : { cwd, configFile: values.config },
+      );
     }
 
     case "noise": {
-      return noise(values.days);
+      return await noise(values.days);
     }
 
     default: {

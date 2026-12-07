@@ -65,6 +65,7 @@ beforeAll(async () => {
 
   for (const diagnostic of report.diagnostics) {
     expect(diagnostic.code).toBe("local(no-frozen-facts)");
+
     const fact = /^`([^`]+)`/u.exec(diagnostic.message)?.[1];
     const { line, column } = diagnostic.labels[0]?.span ?? { line: 0, column: 0 };
     const name = diagnostic.filename.slice(dir.length + 1);

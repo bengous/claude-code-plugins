@@ -9,7 +9,8 @@
  *   bun ./scripts/ci/arm-auto-merge.ts --repo <owner/name> --pull <number> --owner <login>
  *
  * It reads the pull request as it is now, with `GH_TOKEN`, and leaves alone a draft, which GitHub cannot arm, one
- * Renovate opened, which arms its own and leaves a major unarmed on purpose, one labelled `needs-human`, one the
+ * Renovate opened, which arms its own and leaves a major unarmed on purpose, a release's, which `scripts/release.ts`
+ * merges itself once it has checked what `dev` gained meanwhile, one labelled `needs-human`, one the
  * factory stopped that the owner has not restarted with a comment of his own since, one from a fork and one already
  * armed. Otherwise it mints an installation token from `APP_ID` and `APP_PRIVATE_KEY`, scoped
  * to the repository, arms a squash merge with it and revokes it. A pull request already green, which GitHub refuses to
@@ -21,6 +22,12 @@ import { createSign } from "node:crypto";
 
 export const RENOVATE = "renovate[bot]";
 
+/**
+ * The branch prefix of a release pull request, `RELEASE_BRANCH` of `scripts/release.ts`: the workflow checks out this
+ * file alone, so it cannot import it.
+ */
+export const RELEASE_BRANCH = "release/";
+
 /** A pull request as `GET /repos/{repo}/pulls/{n}` returns it, the fields read here. */
 export interface ApiPull {
   readonly node_id: string;
@@ -28,7 +35,7 @@ export interface ApiPull {
   readonly draft: boolean;
   readonly user: { readonly login: string } | null;
   readonly labels: readonly { readonly name: string }[];
-  readonly head: { readonly repo: { readonly full_name: string } | null };
+  readonly head: { readonly ref: string; readonly repo: { readonly full_name: string } | null };
   readonly auto_merge: object | null;
 }
 
@@ -83,6 +90,13 @@ export function decide(pull: ApiPull, repo: string, held = false): Decision {
     return { kind: "skip", why: "opened by Renovate, which arms its own" };
   }
 
+  if (pull.head.ref.startsWith(RELEASE_BRANCH)) {
+    return {
+      kind: "skip",
+      why: "a release, which scripts/release.ts merges after its check of dev",
+    };
+  }
+
   if (pull.labels.some((label) => label.name === "needs-human")) {
     return { kind: "skip", why: "labelled needs-human: the factory stopped it" };
   }
@@ -117,7 +131,13 @@ export function appJwt(appId: string, privateKey: string, nowSeconds: number): s
   return `${header}.${payload}.${base64url(signature)}`;
 }
 
-export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+/** A request whose body is a string and whose headers a record: every call here sends JSON text, and `call` spreads the headers into its own. */
+export type TextRequest = Omit<RequestInit, "body" | "headers"> & {
+  readonly body?: string;
+  readonly headers?: Readonly<Record<string, string>>;
+};
+
+export type Fetch = (url: string, init: TextRequest) => Promise<Response>;
 
 export interface Env {
   readonly api: string;
@@ -129,7 +149,7 @@ export interface Env {
 }
 
 /** The body of GitHub's answer, or an error that carries its status and body. */
-export async function call(fetch: Fetch, url: string, init: RequestInit): Promise<string> {
+export async function call(fetch: Fetch, url: string, init: TextRequest): Promise<string> {
   const response = await fetch(url, {
     ...init,
     headers: {
@@ -241,7 +261,7 @@ export async function arm(
 
   if (decision.kind === "skip") return `#${pull}: left as it is, ${decision.why}`;
 
-  return withAppToken(fetch, env, repo, async (app) => {
+  return await withAppToken(fetch, env, repo, async (app) => {
     const refusal = await mutate(fetch, env.graphql, app, ENABLE_AUTO_MERGE, current.node_id);
 
     if (refusal === null) return `#${pull}: auto-merge armed by the App`;

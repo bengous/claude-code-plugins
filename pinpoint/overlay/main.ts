@@ -156,10 +156,18 @@ function start(script: HTMLScriptElement): void {
   };
 
   const view = createView(PINPOINT_ROOT, {
-    toggle: () => toggle(),
-    label: (label) => addDraft(label),
-    sendAll: () => sendAll(),
-    sendOne: (id) => send([id]),
+    toggle: () => {
+      toggle();
+    },
+    label: (label) => {
+      addDraft(label);
+    },
+    sendAll: () => {
+      sendAll();
+    },
+    sendOne: (id) => {
+      send([id]);
+    },
     remove: (id) => {
       arriving.delete(id);
       update(remove(tray, id));
@@ -373,7 +381,9 @@ function start(script: HTMLScriptElement): void {
           update(accepted(tray, ids, seq));
           askLater();
         },
-        (cause: unknown) => update(failed(tray, reasonOf(cause))),
+        (cause: unknown) => {
+          update(failed(tray, reasonOf(cause)));
+        },
       );
     });
   }
@@ -507,7 +517,9 @@ function start(script: HTMLScriptElement): void {
 
   window.addEventListener("keydown", onKey, { capture: true });
   window.addEventListener("keyup", onModifier, { capture: true });
-  window.addEventListener("blur", () => view.setAdding(false));
+  window.addEventListener("blur", () => {
+    view.setAdding(false);
+  });
   window.addEventListener("scroll", drawMarks, { capture: true, passive: true });
   window.addEventListener(
     "resize",

@@ -1011,7 +1011,7 @@ async function revertedIn(repo: string, owner: string | null): Promise<readonly 
     searchedOf,
   );
 
-  return revertedOf(reverts, repo, {
+  return await revertedOf(reverts, repo, {
     pulls: (sha) => ghParsed(["api", `repos/${repo}/commits/${sha}/pulls`], pullsOf),
     low: (pr) => ghParsed(["api", `repos/${repo}/issues/${pr}`], wasLow),
     lifted: (pr) =>

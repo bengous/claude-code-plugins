@@ -91,7 +91,7 @@ jobs:
       - name: Run test suites
         run: bun ./scripts/gates/affected.ts test --retry validate
 
-      # The nine gates below are the same commands the pre-commit jobs run, so a
+      # The ten gates below are the same commands the pre-commit jobs run, so a
       # `--no-verify` commit gets the identical verdict here.
       - name: Check lint configuration
         run: bun ./scripts/gates/check-lint-config.ts
@@ -119,6 +119,9 @@ jobs:
 
       - name: Check that every copy of tools/platform matches its source
         run: bun ./scripts/gates/sync-platform.ts
+
+      - name: Check the factory's lifecycle diagrams against its code
+        run: bun ./scripts/gates/check-factory-diagrams.ts
 
       # Replays the local pre-commit checks server-side, so a `--no-verify`
       # commit can't slip a version desync or bad frontmatter past review.

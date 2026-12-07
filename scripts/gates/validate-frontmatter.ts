@@ -82,7 +82,7 @@ for (const file of mdFiles) {
 
   if (!result.valid && result.error) {
     errors++;
-    const loc = result.error.line ? `:${result.error.line}:${result.error.col}` : "";
+    const loc = result.error.line === undefined ? "" : `:${result.error.line}:${result.error.col}`;
     console.log(`${RED}✗${RESET} ${file}${loc}`);
     console.log(`  ${result.error.message}`);
 

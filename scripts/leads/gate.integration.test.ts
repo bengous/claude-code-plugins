@@ -286,6 +286,7 @@ describe("decide", () => {
     const again = contextIn(box, gh, { env: FIRE_ENV, npm: npmWith(""), fetch: network.fetch });
 
     gh.takeWrites();
+
     expect(await decide(again.ctx, writeVerdicts(zustandVerdict("scan-minor")), NOW)).toBe(0);
     expect(again.printed).toContain("zustand@5.0.16: already decided");
     expect(gh.takeWrites()).toEqual([]);
@@ -340,6 +341,7 @@ describe("decide", () => {
       OPTIONS,
       NOW,
     );
+
     expect(network.calls).toHaveLength(0);
 
     await collect(
@@ -347,6 +349,7 @@ describe("decide", () => {
       OPTIONS,
       Date.parse("2026-10-30T11:30:00Z"),
     );
+
     expect(network.calls).toHaveLength(1);
   });
 
@@ -408,6 +411,7 @@ describe("decide", () => {
     await decide(world().ctx, writeVerdicts(zustandVerdict("scan-minor")), NOW);
     await collect(world().ctx, OPTIONS, NOW + 7 * 60 * 60 * 1000);
     await collect(world().ctx, OPTIONS, NOW + 14 * 60 * 60 * 1000);
+
     expect(network.calls).toHaveLength(3);
 
     const [scan] = scanIssues();
@@ -427,6 +431,7 @@ describe("decide", () => {
     gh.call("POST", `repos/${REPO}/issues/${scan?.number}/labels`, { labels: ["lead:scan-minor"] });
 
     await collect(world().ctx, OPTIONS, NOW + 25 * 60 * 60 * 1000);
+
     expect(network.calls).toHaveLength(4);
   });
 
@@ -442,12 +447,15 @@ describe("decide", () => {
       contextIn(box, gh, { env: FIRE_ENV, npm: npmWith(""), fetch: network.fetch });
 
     await decide(world().ctx, writeVerdicts(zustandVerdict("scan-minor")), NOW);
+
     expect(network.calls).toHaveLength(1);
 
     await collect(world().ctx, OPTIONS, NOW + 60 * 60 * 1000);
+
     expect(network.calls).toHaveLength(1);
 
     await collect(world().ctx, OPTIONS, NOW + 7 * 60 * 60 * 1000);
+
     expect(network.calls).toHaveLength(2);
   });
 
@@ -476,6 +484,7 @@ describe("decide", () => {
     });
 
     await collect(collected2.ctx, { ...OPTIONS, max: 999 }, NOW);
+
     expect(factsOf(collected2.printed)).toMatchObject({ refired: [], candidates: [] });
     expect(network.calls).toEqual([]);
   });
@@ -600,7 +609,9 @@ describe("dry run", () => {
 
     const world = contextIn(
       box,
-      dryRun(gh, (line) => printed.push(line)),
+      dryRun(gh, (line) => {
+        printed.push(line);
+      }),
       {
         env,
         npm: npmWith(""),

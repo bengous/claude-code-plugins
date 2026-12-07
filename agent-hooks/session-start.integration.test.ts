@@ -54,6 +54,7 @@ describe("session-start", () => {
     expect(
       await hookOutput("session-start", fixtureIn("session-start-startup", temp.repo)),
     ).toBeNull();
+
     const first = loadState("s1", temp.repo).photo;
     writeRepoFile(temp.repo, "b.ts", "made during the session\n");
     await hookOutput("session-start", fixtureIn("session-start-resume", temp.repo));

@@ -147,7 +147,7 @@ async function commit(repo: Repo, subject: string, signed: boolean): Promise<str
     },
   );
 
-  return git(repo, "rev-parse", "HEAD");
+  return await git(repo, "rev-parse", "HEAD");
 }
 
 async function run(
@@ -244,6 +244,7 @@ describe("gpg-sign-history", () => {
       old_head: tip,
       checks: { ok: true, compared: 2 },
     });
+
     const backup = String(apply.result.backup_ref);
 
     expect(backup).toStartWith("gpg-resign-backup-main-");
@@ -312,6 +313,7 @@ describe("gpg-sign-history", () => {
 
     expect(apply.result).toMatchObject({ ok: true, rewritten: 3, checks: { ok: true } });
     expect(await snapshot(repo, "HEAD")).toEqual(before);
+
     const parents = (await git(repo, "rev-parse", "HEAD~1^1", "HEAD~1^2")).split("\n");
 
     expect(parents[0]).toBe(mainline);
@@ -446,7 +448,7 @@ describe("gpg-sign-history", () => {
 
     expect(audit.result).toMatchObject({ unsigned_count: 0, rewrite: { count: 0 } });
     expect(audit.result.backups).toEqual(
-      [first.result.backup_ref, second.result.backup_ref].toSorted(),
+      [String(first.result.backup_ref), String(second.result.backup_ref)].toSorted(),
     );
 
     const third = await run(repo, ["apply"]);
@@ -539,7 +541,9 @@ describe("gpg-sign-history", () => {
       ok: false,
       error: "invalid-ref",
     });
+
     await git(repo, "switch", "--quiet", "--detach", tip);
+
     expect((await run(repo, ["apply"])).result).toMatchObject({
       ok: false,
       error: "detached-head",
@@ -555,6 +559,7 @@ describe("gpg-sign-history", () => {
     await git(repo, "switch", "--quiet", "main");
     writeFileSync(join(repo.dir, "a.txt"), "ours\n");
     await git(repo, "commit", "--quiet", "--no-gpg-sign", "-am", "ours");
+
     await expect(git(repo, "rebase", "other")).rejects.toThrow("could not apply");
 
     expect((await run(repo, ["apply"])).result).toMatchObject({

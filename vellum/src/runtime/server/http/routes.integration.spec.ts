@@ -14,6 +14,7 @@ import type { RULES } from "../../../review/contract.ts";
 import { UNREADABLE_DRAFT } from "../../../review/routes.ts";
 import type { ReviewServer } from "../../../review/server.ts";
 import { reviewServer } from "../../../review/server.ts";
+import type { ChannelLine } from "../../../workshop/channel.ts";
 import type { WipDir } from "../../../workshop/paths.ts";
 import { parseWipDir } from "../../../workshop/paths.ts";
 import type { RowKey } from "../../../workshop/rows.ts";
@@ -241,8 +242,11 @@ afterAll(() => {
 describe("routes", () => {
   test("the page is served bundled at /t/<token>/", async () => {
     const response = await fetch(url(`/t/${started.token}/`));
+
     expect(response.status).toBe(200);
+
     const html = await response.text();
+
     expect(html).toContain("<title>Vellum</title>");
     expect(html).toMatch(/<script[^>]+src="[^"]+\.js"/u);
   });
@@ -254,22 +258,27 @@ describe("routes", () => {
 
   test("files come with a sandbox CSP; escapes get 403 or vanish in URL parsing", async () => {
     const ok = await fetch(url(`/t/${started.token}/files/${WIP}mockup.html`));
+
     expect(ok.status).toBe(200);
     expect(ok.headers.get("content-security-policy")).toBe("sandbox allow-scripts");
 
     const dots = await fetch(url(`/t/${started.token}/files/%2e%2e/%2e%2e/etc/passwd`));
+
     expect([403, 404]).toContain(dots.status);
     expect(await dots.text()).not.toContain("root:");
 
     const symlink = await fetch(url(`/t/${started.token}/files/${WIP}escape/secret.txt`));
+
     expect(symlink.status).toBe(403);
 
     const missing = await fetch(url(`/t/${started.token}/files/${WIP}nope.html`));
+
     expect(missing.status).toBe(404);
   });
 
   test.if(!WINDOWS)("a link to a file outside the project gets 403", async () => {
     const link = await fetch(url(`/t/${started.token}/files/${WIP}escape.txt`));
+
     expect(link.status).toBe(403);
   });
 
@@ -277,20 +286,26 @@ describe("routes", () => {
     const tag = `<script src="/t/${started.token}/frame.js"></script>`;
 
     const framed = await fetch(url(`/t/${started.token}/files/${WIP}page.html`));
+
     expect(await framed.text()).toBe(`<body><p>hi</p>${tag}</body>\n`);
 
     const noBody = await fetch(url(`/t/${started.token}/files/${WIP}mockup.html`));
+
     expect(await noBody.text()).toBe(`<p>mock</p>${tag}`);
 
     const markdown = await fetch(url(`/t/${started.token}/files/${WIP}notes.md`));
+
     expect(await markdown.text()).toBe("# notes\n");
   });
 
   test("the frame script is served as JavaScript in its own scope, and only under the token", async () => {
     const script = await fetch(url(`/t/${started.token}/frame.js`));
+
     expect(script.status).toBe(200);
     expect(script.headers.get("content-type")).toStartWith("text/javascript");
+
     const text = await script.text();
+
     expect(text).toContain("vellum:pick");
     expect(text).toStartWith("(()=>{");
 
@@ -303,9 +318,13 @@ describe("routes", () => {
 
     if (reader === undefined) throw new Error("no event stream");
     const next = async (): Promise<string> => new TextDecoder().decode((await reader.read()).value);
+
     expect(await next()).toContain('"type":"workspace"');
+
     writeFileSync(join(root, WIP, "late.md"), "# late\n");
+
     expect(await next()).toContain('"type":"workspace"');
+
     await reader.cancel();
   });
 
@@ -315,25 +334,32 @@ describe("routes", () => {
 
     if (reader === undefined) throw new Error("no event stream");
     await reader.read();
+
     expect((await put("/api/draft", JSON.stringify(DRAFT))).status).toBe(204);
     expect(await Bun.file(join(root, DRAFT_PATH)).exists()).toBe(true);
+
     const next = await Promise.race([reader.read(), Bun.sleep(400).then(() => "quiet")]);
+
     expect(next).toBe("quiet");
+
     await reader.cancel();
   });
 
   test("gate answers 409 until plan.md exists, then the version", async () => {
     const missing = await post("/api/gate");
+
     expect(missing.status).toBe(409);
     expect(await missing.json()).toEqual({ error: `write plan.md in ${WIP} first` });
 
     writeFileSync(join(root, WIP, "plan.md"), "# Routed plan\n");
+
     expect(await (await post("/api/gate")).json()).toEqual({ version: 1, kept: false });
     expect(await (await post("/api/gate")).json()).toEqual({ version: 1, kept: true });
   });
 
   test("gate reads how an unchanged plan.md is treated from its body", async () => {
     const kept = await post("/api/gate", JSON.stringify({ unchanged: "keep" }));
+
     expect(await kept.json()).toEqual({ version: 1, kept: true });
   });
 
@@ -349,14 +375,20 @@ describe("routes", () => {
   });
 
   test("vellum-build answers this plugin's version and a full commit, behind the token", async () => {
-    const manifest = await Bun.file(
+    // SAFETY: plugin.json is this plugin's own manifest, which carries a string `version`.
+    const manifest = (await Bun.file(
       join(import.meta.dir, "../../../../.claude-plugin/plugin.json"),
-    ).json();
+    ).json()) as { readonly version: string };
 
     expect((await fetch(url("/api/vellum-build"))).status).toBe(401);
+
     const response = await fetch(url("/api/vellum-build"), { headers: headers() });
+
     expect(response.status).toBe(200);
-    const build = await response.json();
+
+    // SAFETY: the server under test answers `GET /api/vellum-build` with a `VellumBuild`, which the two asserts below read.
+    const build = (await response.json()) as { readonly version: string; readonly commit: string };
+
     expect(build.version).toBe(manifest.version);
     expect(build.commit).toMatch(/^[0-9a-f]{40}$/u);
   });
@@ -399,7 +431,9 @@ describe("routes", () => {
       review: reviewServer(review),
       frameScript: "",
       extensionRoutes: new Map(),
-      openBrowser: () => (opened += 1),
+      openBrowser: () => {
+        opened += 1;
+      },
       heartbeat: () => {},
       vellumBuild: NO_BUILD,
     });
@@ -413,30 +447,37 @@ describe("routes", () => {
 
     expect((await open()).status).toBe(204);
     expect(opened).toBe(1);
+
     await handle(new Request("http://x/t/t/events"));
     await open();
+
     expect(opened).toBe(1);
   });
 
   test("a Send carries an element anchor; an element without a selector is refused", async () => {
     const { dir, send } = drafting();
+
     expect((await send({ anchor: CARD, mark: BIGGER })).status).toBe(200);
     expect(await Bun.file(join(dir, WIP, ".review/v0.feedback-1.md")).text()).toContain(
       'element `#pricing > div.card`, under "Plans", `<div class="card">`: "Pro"',
     );
+
     const unnamed = { kind: "element", elements: [{ text: "Pro" }] };
+
     expect((await send({ anchor: unnamed, mark: BIGGER })).status).toBe(400);
   });
 
   test("an element without the context of its words is refused", async () => {
     const { send } = drafting();
     const anchor = { kind: "element", elements: [PRO_WITHOUT_CONTEXT] };
+
     expect((await send({ anchor, mark: BIGGER })).status).toBe(400);
   });
 
   test("an element from a page older than the description is taken, and named as that page named it", async () => {
     const { dir, send } = drafting();
     const anchor = { kind: "element", elements: [PRO_WITHOUT_DESCRIPTION] };
+
     expect((await send({ anchor, mark: BIGGER })).status).toBe(200);
     expect(await Bun.file(join(dir, WIP, ".review/v0.feedback-1.md")).text()).toContain(
       'element `#pricing > div.card` (div.card): "Pro"',
@@ -447,12 +488,14 @@ describe("routes", () => {
     const { send } = drafting();
     const description = { ...PRO.description, openingTag: 3 };
     const anchor = { kind: "element", elements: [{ ...PRO, description }] };
+
     expect((await send({ anchor, mark: BIGGER })).status).toBe(400);
   });
 
   test("a label mark round-trips to the batch, its sentence alone", async () => {
     const { dir, send } = drafting();
     const mark = { kind: "label", label: "verify", body: "Bun.serve or the watcher?" };
+
     expect((await send({ anchor: CARD, mark })).status).toBe(200);
     expect(await Bun.file(join(dir, WIP, ".review/v0.feedback-1.md")).text()).toContain(
       '"Pro"\n   Verify this against the code or the docs, and cite what you read.\n',
@@ -462,17 +505,20 @@ describe("routes", () => {
   test("an unknown label is refused", async () => {
     const { send } = drafting();
     const mark = { kind: "label", label: "nitpick" };
+
     expect((await send({ anchor: CARD, mark })).status).toBe(400);
   });
 
   test("a delete mark is taken on an element and refused on a global anchor", async () => {
     const { send } = drafting();
+
     expect((await send({ anchor: CARD, mark: { kind: "delete" } })).status).toBe(200);
     expect((await send({ anchor: { kind: "global" }, mark: { kind: "delete" } })).status).toBe(400);
   });
 
   test("edit is null, or a version and a text: missing or malformed is refused", async () => {
     const { decide } = drafting();
+
     expect((await decide({ kind: "approve" })).status).toBe(400);
     expect((await decide({ kind: "approve", edit: "# Q\n" })).status).toBe(400);
     expect((await decide({ kind: "approve", edit: { version: 0, text: "# Q\n" } })).status).toBe(
@@ -484,6 +530,7 @@ describe("routes", () => {
 
   test("a feedback is no decision any more: a Send is", async () => {
     const { decide } = drafting();
+
     expect((await decide({ kind: "feedback", edit: null })).status).toBe(400);
   });
 
@@ -518,8 +565,11 @@ describe("routes", () => {
     const { dir, sendBody, putDraft, getDraft } = await underReview();
     await putDraft({ ...DRAFT, edit: null });
     const sent = await sendBody({ ...ALL, choices: [SETTINGS] });
+
     expect(sent.status).toBe(200);
+
     const batch = await Bun.file(join(dir, `${WIP}.review/v1.feedback-1.md`)).text();
+
     expect(batch).toContain(
       `## Choices\n\n1. \`${WIP}mockup.html\`, decision \`layout\`: option \`settings\`, under "Layout", \`<article>\`\n`,
     );
@@ -542,13 +592,16 @@ describe("routes", () => {
       rule: "changed",
       text: "the saved draft no longer holds what you sent, changed in another tab",
     });
+
     const alone = await sendBody({ ...ALL, annotations: [], choices: [SETTINGS] });
+
     expect(alone.status).toBe(200);
   });
 
   test("a Send answers its batch and the entry's number, and leaves the page taking comments", async () => {
     const { dir, send, putDraft } = await underReview();
     const sent = await send({ anchor: CARD, mark: BIGGER });
+
     expect(await sent.json()).toEqual({
       file: `${WIP}.review/v1.feedback-1.md`,
       seq: 1,
@@ -560,6 +613,7 @@ describe("routes", () => {
 
   test("an approve without notes, or with notes that are no string, is refused", async () => {
     const { decide } = drafting();
+
     expect((await decide({ kind: "approve", edit: null })).status).toBe(400);
     expect((await decide({ kind: "approve", edit: null, notes: null })).status).toBe(400);
     expect((await decide({ kind: "approve", edit: null, notes: 3 })).status).toBe(400);
@@ -569,17 +623,23 @@ describe("routes", () => {
     const { dir, events, decide } = drafting();
     writeFileSync(join(dir, WIP, "plan.md"), "# Noted plan\n");
     await events.gate(RECORD, "claude");
+
     expect((await decide({ ...APPROVE, notes: "Slice 1 only." })).status).toBe(200);
+
     const notes = Bun.file(join(dir, "plans/2026-09-15/noted-plan/.review/v1.notes.md"));
+
     expect(await notes.text()).toEndWith("\n\nSlice 1 only.\n");
   });
 
   test("a draft is written to .review/draft.json and read back as it is; none is 204", async () => {
     const { dir, putDraft, getDraft } = drafting();
+
     expect((await getDraft()).status).toBe(204);
     expect((await putDraft(DRAFT)).status).toBe(204);
     expect(await Bun.file(join(dir, DRAFT_PATH)).json()).toEqual(DRAFT);
+
     const read = await getDraft();
+
     expect(read.headers.get("content-type")).toStartWith("application/json");
     expect(await read.json()).toEqual(DRAFT);
   });
@@ -588,6 +648,7 @@ describe("routes", () => {
     const { getDraft, putDraft } = drafting();
     await putDraft(DRAFT);
     const onNothing = { ...ON_MOCKUP, anchor: { kind: "global" }, mark: { kind: "delete" } };
+
     expect((await putDraft({ annotations: [ON_MOCKUP], typed: TYPED })).status).toBe(400);
     expect((await putDraft({ ...EMPTY_DRAFT, annotations: "none" })).status).toBe(400);
     expect((await putDraft({ ...EMPTY_DRAFT, annotations: [{ id: 1 }] })).status).toBe(400);
@@ -628,6 +689,7 @@ describe("routes", () => {
 
   test("a draft without what is typed, or with it malformed, is refused: the 0.11 shape included", async () => {
     const { putDraft } = drafting();
+
     expect((await putDraft({ annotations: [], edit: null })).status).toBe(400);
     expect((await putDraft({ ...EMPTY_DRAFT, typed: { general: "" } })).status).toBe(400);
     expect((await putDraft({ ...EMPTY_DRAFT, typed: { ...TYPED, general: 1 } })).status).toBe(400);
@@ -671,9 +733,12 @@ describe("routes", () => {
     const { dir, getDraft } = drafting();
     writeFileSync(join(dir, DRAFT_PATH), JSON.stringify({ annotations: [ON_MOCKUP], edit: null }));
     const read = await getDraft();
+
     expect(read.status).toBe(409);
     expect(await read.json()).toEqual({ error: UNREADABLE_DRAFT });
+
     writeFileSync(join(dir, DRAFT_PATH), "not json");
+
     expect((await getDraft()).status).toBe(409);
   });
 
@@ -683,6 +748,7 @@ describe("routes", () => {
     const draft = { ...DRAFT, annotations: [{ ...ON_MOCKUP, anchor }] };
     writeFileSync(join(dir, DRAFT_PATH), JSON.stringify(draft));
     const read = await getDraft();
+
     expect(read.status).toBe(409);
     expect(await read.json()).toEqual({ error: UNREADABLE_DRAFT });
   });
@@ -693,8 +759,11 @@ describe("routes", () => {
     const draft = { ...DRAFT, annotations: [{ ...ON_MOCKUP, anchor }] };
     writeFileSync(join(dir, DRAFT_PATH), JSON.stringify(draft));
     const read = await getDraft();
+
     expect(read.status).toBe(200);
+
     const kept = { kind: "element", elements: [{ ...PRO_WITHOUT_DESCRIPTION, description: null }] };
+
     expect(await read.json()).toEqual({ ...draft, annotations: [{ ...ON_MOCKUP, anchor: kept }] });
   });
 
@@ -702,6 +771,7 @@ describe("routes", () => {
     const { dir, getDraft } = drafting();
     writeFileSync(join(dir, DRAFT_PATH), JSON.stringify({ ...DRAFT, choices: undefined }));
     const read = await getDraft();
+
     expect(read.status).toBe(200);
     expect(await read.json()).toEqual({ ...DRAFT, choices: {} });
   });
@@ -709,6 +779,7 @@ describe("routes", () => {
   test("an empty draft deletes the file", async () => {
     const { dir, putDraft, getDraft } = drafting();
     await putDraft(DRAFT);
+
     expect((await putDraft(EMPTY_DRAFT)).status).toBe(204);
     expect(await Bun.file(join(dir, DRAFT_PATH)).exists()).toBe(false);
     expect((await getDraft()).status).toBe(204);
@@ -722,6 +793,7 @@ describe("routes", () => {
 
   test("after an approve a draft with content is refused, and the working directory stays gone", async () => {
     const { dir, decide, putDraft } = await underReview();
+
     expect((await decide(APPROVE)).status).toBe(200);
     expect((await putDraft(DRAFT)).status).toBe(409);
     expect(existsSync(join(dir, WIP))).toBe(false);
@@ -733,6 +805,7 @@ describe("routes", () => {
     const { dir, putDraft } = drafting();
     await putDraft(DRAFT);
     await putDraft(DRAFT);
+
     expect(readdirSync(join(dir, WIP, ".review"))).toEqual(["draft.json"]);
     expect(await Bun.file(join(dir, DRAFT_PATH)).json()).toEqual(DRAFT);
   });
@@ -741,15 +814,22 @@ describe("routes", () => {
     const { dir, send } = drafting();
     const passage = { quote: "the old gate", prefix: "", suffix: "", lines: [12, 14] };
     const anchor = { kind: "text", passages: [{ ...passage, removed: true, kind: "prose" }] };
+
     expect((await send({ anchor, mark: { kind: "delete" } })).status).toBe(200);
     expect(await Bun.file(join(dir, WIP, ".review/v0.feedback-1.md")).text()).toContain(
       "lines 12–14 (removed by the reviewer's edit)",
     );
+
     const bare = { kind: "text", passages: [{ ...passage, kind: "prose" }] };
+
     expect((await send({ anchor: bare, mark: { kind: "delete" } })).status).toBe(400);
+
     const unkinded = { kind: "text", passages: [{ ...passage, removed: false }] };
+
     expect((await send({ anchor: unkinded, mark: { kind: "delete" } })).status).toBe(400);
+
     const odd = { kind: "text", passages: [{ ...passage, removed: false, kind: "table" }] };
+
     expect((await send({ anchor: odd, mark: { kind: "delete" } })).status).toBe(400);
   });
 
@@ -766,6 +846,7 @@ describe("routes", () => {
     };
 
     const anchor = { kind: "text", passages: [passage] };
+
     expect((await send({ anchor, mark: { kind: "delete" } })).status).toBe(200);
     expect(await Bun.file(join(dir, WIP, ".review/v0.feedback-1.md")).text()).toContain(
       'lines 12–14: "the old gate"\n   Delete this.\n',
@@ -774,6 +855,7 @@ describe("routes", () => {
 
   test("a comment without a body is refused; a label takes none", async () => {
     const { send } = drafting();
+
     expect((await send({ anchor: CARD, mark: { kind: "comment" } })).status).toBe(400);
     expect((await send({ anchor: CARD, mark: { kind: "label", label: "verify" } })).status).toBe(
       200,
@@ -782,16 +864,22 @@ describe("routes", () => {
 
   test("an annotation without a mark, or with one of an unknown kind, is refused", async () => {
     const { send } = drafting();
+
     expect((await send({ anchor: CARD })).status).toBe(400);
     expect((await send({ anchor: CARD, mark: { kind: "shout", body: "x" } })).status).toBe(400);
   });
 
   test("decision round-trips over HTTP, and approve finalizes at once", async () => {
     const approve = await post("/api/decision", JSON.stringify(APPROVE));
+
     expect(approve.status).toBe(200);
 
     const channel = await fetch(url("/api/channel?after=0"), { headers: headers() });
-    expect((await channel.json()).at(-1)).toMatchObject({
+
+    // SAFETY: the server under test answers `GET /api/channel` with the lines of its channel file.
+    const lines = (await channel.json()) as readonly ChannelLine[];
+
+    expect(lines.at(-1)).toMatchObject({
       entry: { kind: "approved", version: 1, dir: "plans/2026-09-15/routed-plan/", notes: null },
     });
   });
@@ -807,6 +895,7 @@ const ROW_STATUS = {
     "a gate while a grill holds the review answers the hold's row, 409",
     async () => {
       const answer = await (await heldByAGrill()).gate();
+
       expect(answer.status).toBe(409);
       expect(await answer.json()).toEqual({ error: expect.stringContaining("plan.md waits") });
     },
@@ -815,6 +904,7 @@ const ROW_STATUS = {
     "Record with no plan.md answers the no-plan row, 409",
     async () => {
       const answer = await drafting().record();
+
       expect(answer.status).toBe(409);
       expect(await answer.json()).toMatchObject({ rule: "no-plan" });
     },
@@ -825,6 +915,7 @@ const ROW_STATUS = {
       const { putDraft, sendBody } = await heldByAGrill();
       await putDraft({ ...EMPTY_DRAFT, edit: { version: 1, text: "# Q\n" } });
       const answer = await sendBody({ ...ALL, annotations: [], edit: 1 });
+
       expect(answer.status).toBe(409);
       expect(await answer.json()).toMatchObject({ reason: "refused", rule: "held" });
     },
@@ -835,6 +926,7 @@ const ROW_STATUS = {
       const { putDraft, sendBody } = await underReview();
       await putDraft({ ...EMPTY_DRAFT, annotations: [ON_MOCKUP] });
       const answer = await sendBody({ ...ALL, annotations: ["a", "gone"] });
+
       expect(answer.status).toBe(409);
       expect(await answer.json()).toMatchObject({ reason: "refused", rule: "changed" });
     },
@@ -845,6 +937,7 @@ const ROW_STATUS = {
       const { putDraft, sendBody } = await underReview();
       await putDraft({ ...EMPTY_DRAFT, edit: { version: 2, text: "# Q\n" } });
       const answer = await sendBody({ ...ALL, annotations: [], edit: 2 });
+
       expect(answer.status).toBe(409);
       expect(await answer.json()).toMatchObject({ reason: "refused", rule: "stale" });
     },
@@ -859,6 +952,7 @@ const ROW_STATUS = {
         edit: { version: 1, text: "# Q\n" },
       });
       const answer = await sendBody({ ...ALL, annotations: ["p"] });
+
       expect(answer.status).toBe(409);
       expect(await answer.json()).toMatchObject({ reason: "refused", rule: "edit" });
     },
@@ -867,6 +961,7 @@ const ROW_STATUS = {
     "an approval while a grill holds answers the hold's row, 409, asking to confirm",
     async () => {
       const answer = await (await heldByAGrill()).decide(APPROVE);
+
       expect(answer.status).toBe(409);
       expect(await answer.json()).toMatchObject({ rule: "held" });
     },
@@ -875,6 +970,7 @@ const ROW_STATUS = {
     "an approval while drafting answers the no-version row, 409",
     async () => {
       const answer = await drafting().decide(APPROVE);
+
       expect(answer.status).toBe(409);
       expect(await answer.json()).toMatchObject({ rule: "no-version" });
     },
@@ -884,6 +980,7 @@ const ROW_STATUS = {
     async () => {
       const { decide } = await underReview();
       const answer = await decide({ ...APPROVE, edit: { version: 2, text: "# Q\n" } });
+
       expect(answer.status).toBe(409);
       expect(await answer.json()).toMatchObject({ rule: "approve-stale" });
     },
@@ -894,6 +991,7 @@ const ROW_STATUS = {
       const { dir, decide } = await underReview();
       writeFileSync(join(dir, WIP, "plan.md"), "# Locked plan\n\nrevised\n");
       const answer = await decide(APPROVE);
+
       expect(answer.status).toBe(409);
       expect(await answer.json()).toMatchObject({ rule: "approve-draft" });
     },

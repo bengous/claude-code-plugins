@@ -219,7 +219,8 @@ type RoutesOf<D> = D extends { readonly routes: infer R }
           ? { readonly body: B; readonly answer: A }
           : never;
     }
-  : Record<never, never>;
+  : // oxlint-disable-next-line typescript/no-generated-empty-object-type -- a declaration with no routes plugs none.
+    Record<never, never>;
 
 type HeardOf<D> = D extends { readonly hears: infer H }
   ? {
@@ -227,12 +228,14 @@ type HeardOf<D> = D extends { readonly hears: infer H }
         ? { readonly carries: Carries }
         : { readonly carries: readonly string[] };
     }
-  : Record<never, never>;
+  : // oxlint-disable-next-line typescript/no-generated-empty-object-type -- a declaration that hears nothing plugs no heard event.
+    Record<never, never>;
 
 type PayloadOf<D, K extends string> = D extends { readonly [Key in K]: Payload<infer T> }
   ? T
   : never;
 
+// oxlint-disable-next-line typescript/no-generated-empty-object-type -- a declaration with no events plugs none.
 type EventsOf<D> = D extends { readonly events: infer E extends Events } ? E : Record<never, never>;
 
 /** What a declaration plugs, as its halves are typed by it: `never` where it declares nothing. */

@@ -16,9 +16,10 @@ const ENV: Env = {
   graphql: "https://api.test/graphql",
   githubToken: "actions-token",
   appId: "42",
-  appPrivateKey: generateKeyPairSync("rsa", { modulusLength: 2048 })
-    .privateKey.export({ type: "pkcs1", format: "pem" })
-    .toString(),
+  appPrivateKey: generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
+    type: "pkcs1",
+    format: "pem",
+  }),
   nowSeconds: 1_000_000,
 };
 
@@ -91,9 +92,7 @@ function github(notes: readonly { readonly message: string }[]) {
     const method = init.method ?? "GET";
     const auth = new Headers(init.headers).get("authorization") ?? "";
 
-    calls.push(
-      `${method} ${url} ${auth === "Bearer app-token" ? "app" : ""} ${String(init.body ?? "")}`,
-    );
+    calls.push(`${method} ${url} ${auth === "Bearer app-token" ? "app" : ""} ${init.body ?? ""}`);
 
     const answer = routes.get(`${method} ${url}`);
 

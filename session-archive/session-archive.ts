@@ -54,7 +54,9 @@ const MARKER_PATH = join(homedir(), ".claude", ".session-archive-last-run");
 let log = console.log;
 
 function useStderrLog() {
-  log = (...args: unknown[]) => console.error(...args);
+  log = (...args: unknown[]) => {
+    console.error(...args);
+  };
 }
 
 // Why a session was kept or a pass failed -- stderr in CLI mode, a log file in background mode,
@@ -188,6 +190,7 @@ export function parseArgs(argv: string[]): Options {
     hook: false,
     max: 0, // 0 = unlimited (resolved later for hook mode)
     verbose: false,
+    // oxlint-disable-next-line typescript/prefer-nullish-coalescing -- an empty SESSION_ARCHIVE_VAULT is unset, so it falls back to the default vault
     vaultRoot: process.env["SESSION_ARCHIVE_VAULT"] || DEFAULT_VAULT,
   };
 
@@ -704,14 +707,15 @@ export async function loadArchiveIndex(archiveDir: string): Promise<ArchiveIndex
   const indexPath = join(archiveDir, "sessions-index.json");
 
   try {
-    const parsed = await Bun.file(indexPath).json();
+    // SAFETY: saveArchiveIndex writes this file; a damaged one fails the version and entries checks below.
+    const parsed = (await Bun.file(indexPath).json()) as { version: unknown; entries: unknown };
 
     if (parsed.version !== 1 || !Array.isArray(parsed.entries)) {
       return { version: 1, entries: [] };
     }
 
     parsed.entries = parsed.entries.filter(
-      (e: ArchiveEntry) => e.sessionId && isSessionUuid(e.sessionId),
+      (e: ArchiveEntry) => e.sessionId !== "" && isSessionUuid(e.sessionId),
     );
 
     // SAFETY: `version === 1` and `Array.isArray(entries)` are checked above,
@@ -1015,7 +1019,8 @@ async function runHookMode(): Promise<void> {
   if (!process.stdin.isTTY) {
     try {
       const stdinText = await Bun.stdin.text();
-      input = JSON.parse(stdinText);
+      // SAFETY: Claude Code writes the hook payload to stdin as JSON with these optional fields.
+      input = JSON.parse(stdinText) as HookInput;
     } catch {
       // Invalid stdin
     }
@@ -1037,7 +1042,8 @@ function isThrottled(): boolean {
   try {
     if (!existsSync(MARKER_PATH)) return false;
     const raw = readFileSync(MARKER_PATH, "utf-8");
-    const marker = JSON.parse(raw);
+    // SAFETY: writeMarker writes this file with a lastRunAt ISO string; a damaged one yields an invalid date below.
+    const marker = JSON.parse(raw) as { lastRunAt: string };
     const lastRun = new Date(marker.lastRunAt).getTime();
 
     if (Number.isNaN(lastRun)) return false;
@@ -1061,7 +1067,8 @@ async function runBackgroundWorker(options: Options): Promise<void> {
 
   try {
     const raw = Buffer.from(options.backgroundWorker!, "base64").toString("utf-8");
-    input = JSON.parse(raw);
+    // SAFETY: runHookMode encodes its own HookInput as the base64 argument of the worker.
+    input = JSON.parse(raw) as HookInput;
   } catch {
     // Corrupt payload: no transcript_path, so the profile check below does nothing
   }

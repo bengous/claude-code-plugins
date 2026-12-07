@@ -10,6 +10,7 @@ const sample = treeOf(SAMPLE);
 describe("open points", () => {
   test("every open point has a unique id and a text", () => {
     const items = openItems(sample);
+
     expect(items.length).toBeGreaterThan(0);
     expect(new Set(items.map((i) => i.id)).size).toBe(items.length);
 

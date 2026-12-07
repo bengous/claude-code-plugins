@@ -320,7 +320,9 @@ describe("an answer", () => {
     await post("answer", { id, answer: { kind: "move", move: GRILL } });
 
     expect(existsSync(join(dir, WIP, "grill-1.md"))).toBe(true);
+
     const [text] = await told();
+
     expect(text?.startsWith("Accepted: a grill on: auth. ")).toBe(true);
     expect(text?.slice("Accepted: a grill on: auth. ".length)).toMatch(OPENED_FIRST);
     expect(await wait(id)).toMatchObject({ kind: "answered", seq: 1 });
@@ -401,7 +403,7 @@ describe("an answer", () => {
 
     const statuses = await Promise.all([post("answer", grill), post("answer", grill)]);
 
-    expect(statuses.map(({ status }) => status).toSorted()).toEqual([204, 409]);
+    expect(statuses.map(({ status }) => status).toSorted((a, b) => a - b)).toEqual([204, 409]);
     expect(existsSync(join(dir, WIP, "grill-2.md"))).toBe(false);
   });
 
@@ -458,7 +460,9 @@ describe("the page", () => {
     // SAFETY: the server's own `Proposed`, serialized by `Response.json` in step/server.ts.
     const { id } = (await (await propose(request(PROPOSAL))).json()) as Proposed;
     const heard: Promise<Response>[] = [];
-    review.subscribe(() => heard.push(state(request())));
+    review.subscribe(() => {
+      heard.push(state(request()));
+    });
     await answer(request({ id, answer: { kind: "move", move: GRILL } }));
 
     expect(heard).toHaveLength(1);
@@ -594,7 +598,9 @@ describe("a pause (A2)", () => {
     expect([paused.status, await paused.json()]).toEqual([200, { wait: "paused" }]);
     expect(await region()).toMatchObject({ state: "open", wait: "paused" });
     expect((await state()).paused).toBe(true);
+
     await post("answer", { id, answer: { kind: "move", move: MOCKUP } });
+
     expect(await told()).toEqual(["Chose: a mockup of: the settings window."]);
     expect(await wait(id)).toMatchObject({ kind: "answered", seq: 1 });
   });
@@ -653,7 +659,9 @@ describe("a restart (A9)", () => {
 
     expect(await region()).toMatchObject({ state: "open", wait: "paused" });
     expect(await state()).toMatchObject({ pending: { id }, paused: true });
+
     await post("answer", { id, answer: { kind: "move", move: MOCKUP } });
+
     expect(await told()).toEqual(["Chose: a mockup of: the settings window."]);
     expect(await wait(id)).toMatchObject({ kind: "answered", seq: 1 });
   });

@@ -7,6 +7,14 @@ import { pillOf, refusedNow, stageOf, viewOf } from "./workshop/view.ts";
 import type { EventInput, RuleVerdict, Step, Workflow } from "./workshop/workflow.ts";
 import { next, SAMPLE_AT } from "./workshop/workflow.ts";
 
+/** Every row is among `actual`, in any order: what `expect.arrayContaining` says, typed. */
+function expectRows(
+  actual: readonly (readonly string[])[],
+  rows: readonly (readonly string[])[],
+): void {
+  for (const row of rows) expect(actual).toContainEqual(row);
+}
+
 function tried(w: Workflow, event: string, input: EventInput = {}): Step {
   return next(w, TABLE, event, input, "engine");
 }
@@ -123,15 +131,15 @@ describe("a grill holds the review (#235)", () => {
   });
 
   test("what is refused now under it: the version, a proposal, and Approve without a confirmation", () => {
-    expect(
+    expectRows(
       refusedNow(GRILLING, TABLE).map(({ event, effect, reason }) => [event, effect, reason]),
-    ).toEqual(
-      expect.arrayContaining([
+      [
         ["record", "refuse", "grill 1 is open: plan.md waits; you are told when it ends"],
         ["propose", "refuse", "grill 1 is open: no step is proposed until it ends"],
         ["approve", "confirm", "The review is held: grill 1 is open."],
-      ]),
+      ],
     );
+
     expect(refusedNow(GRILLING, TABLE).some(({ event }) => event === "send")).toBe(false);
   });
 });
@@ -506,17 +514,16 @@ describe("what the page and the band read (§ 5.8)", () => {
 
     expect(eachOnce(refused)).toBe(true);
     expect(heldBack().filter((event) => !refused.some(([id]) => id === event))).toEqual([]);
-    expect(refused).toEqual(
-      expect.arrayContaining([
-        ["record", "refuse", "grill 1 is open: plan.md waits; you are told when it ends"],
-        ["sendEdit", "refuse", "grill 1 is open: the edit waits in the draft until it ends"],
-        ["approve", "confirm", "The review is held: grill 1 is open."],
-        ["openGrill", "refuse", "grill-1.md is open"],
-        ["propose", "refuse", "grill 1 is open: no step is proposed until it ends"],
-        ["answerProposal", "refuse", "grill 1 is open"],
-        ["requestReview", "refuse", "grill 1 is open"],
-      ]),
-    );
+
+    expectRows(refused, [
+      ["record", "refuse", "grill 1 is open: plan.md waits; you are told when it ends"],
+      ["sendEdit", "refuse", "grill 1 is open: the edit waits in the draft until it ends"],
+      ["approve", "confirm", "The review is held: grill 1 is open."],
+      ["openGrill", "refuse", "grill-1.md is open"],
+      ["propose", "refuse", "grill 1 is open: no step is proposed until it ends"],
+      ["answerProposal", "refuse", "grill 1 is open"],
+      ["requestReview", "refuse", "grill 1 is open"],
+    ]);
   });
 
   test("refused under a plan review: each event once, in the words a real caller meets", () => {
@@ -526,17 +533,16 @@ describe("what the page and the band read (§ 5.8)", () => {
 
     expect(eachOnce(refused)).toBe(true);
     expect(heldBack().filter((event) => !refused.some(([id]) => id === event))).toEqual([]);
-    expect(refused).toEqual(
-      expect.arrayContaining([
-        ["record", "refuse", `${running}: plan.md waits; you are told when it ends`],
-        ["sendEdit", "refuse", `${running}: the edit waits in the draft until it ends`],
-        ["approve", "confirm", `The review is held: ${running}.`],
-        ["askQuestion", "refuse", "no grill is open"],
-        ["propose", "refuse", `${running}: no step is proposed until it ends`],
-        ["answerProposal", "refuse", running],
-        ["requestReview", "refuse", "a review of v1 is running"],
-      ]),
-    );
+
+    expectRows(refused, [
+      ["record", "refuse", `${running}: plan.md waits; you are told when it ends`],
+      ["sendEdit", "refuse", `${running}: the edit waits in the draft until it ends`],
+      ["approve", "confirm", `The review is held: ${running}.`],
+      ["askQuestion", "refuse", "no grill is open"],
+      ["propose", "refuse", `${running}: no step is proposed until it ends`],
+      ["answerProposal", "refuse", running],
+      ["requestReview", "refuse", "a review of v1 is running"],
+    ]);
   });
 
   test("refused on v2 under a grill: the edit of v2, in the hold's words, not a sample's v1", () => {

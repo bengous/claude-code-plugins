@@ -41,9 +41,10 @@ export type Folder = { readonly map: AtlasMap; readonly config: Config };
 export async function loadFolder(dir: string): Promise<Folder> {
   const mapFile = join(dir, MAP_FILE);
   const configFile = join(dir, CONFIG_FILE);
-  // Typed by the files themselves: each declares its default export `satisfies` the type of atlas.ts.
-  const map: { readonly default?: AtlasMap } = await import(mapFile);
-  const config: { readonly default?: Config } = await import(configFile);
+  // SAFETY: each file declares its default export `satisfies` the type of atlas.ts.
+  const map = (await import(mapFile)) as { readonly default?: AtlasMap };
+  // SAFETY: each file declares its default export `satisfies` the type of atlas.ts.
+  const config = (await import(configFile)) as { readonly default?: Config };
 
   if (map.default === undefined) {
     throw new Error(`${mapFile}: no default export; it exports the map's AtlasMap`);

@@ -119,7 +119,7 @@ async function pick(lines: string[], prompt: string): Promise<string> {
     { stdin: "pipe", stdout: "pipe", stderr: "inherit" },
   );
 
-  fzf.stdin.write(lines.join("\n"));
+  await fzf.stdin.write(lines.join("\n"));
   await fzf.stdin.end();
 
   const chosen = (await new Response(fzf.stdout).text()).trim();
@@ -185,7 +185,7 @@ async function chooseSource(root: PluginDir, plugin: PluginName): Promise<Plugin
 
   return source.kind === "checkout"
     ? source.dir
-    : materialize(main, source.ref, source.hasLocalBranch);
+    : await materialize(main, source.ref, source.hasLocalBranch);
 }
 
 export function claudeArgv(pluginDirs: string[], claudeArgs: string[]): string[] {
@@ -238,9 +238,10 @@ async function header(checkout: PluginDir, plugins: PluginName[]): Promise<strin
 
   const loaded = await Promise.all(
     plugins.map(async (plugin) => {
-      const manifest: Manifest = await Bun.file(
+      // SAFETY: a plugin.json is an object whose `name` and `version`, when present, are strings.
+      const manifest = (await Bun.file(
         join(checkout, plugin, ".claude-plugin", "plugin.json"),
-      ).json();
+      ).json()) as Manifest;
 
       // The install state is indexed by the declared name, not by the directory.
       const override = installed.get(manifest.name ?? plugin);
@@ -290,11 +291,9 @@ async function launch(
 
   if (claude === null) fail("tp: claude is not on PATH", 1);
 
-  const { execve } = process;
+  if (process.execve === undefined) fail("tp: this build of Bun has no process.execve", 1);
 
-  if (execve === undefined) fail("tp: this build of Bun has no process.execve", 1);
-
-  execve(claude, claudeArgv(pluginDirs, claudeArgs));
+  process.execve(claude, claudeArgv(pluginDirs, claudeArgs));
 }
 
 /** The working tree holding `path`, and the repository it belongs to. */

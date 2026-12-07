@@ -241,7 +241,9 @@ export function Dialog(props: DialogProps): JSX.Element {
       latest.current.onCancel();
     };
 
-    const onClose = (): void => latest.current.onCancel();
+    const onClose = (): void => {
+      latest.current.onCancel();
+    };
 
     const onPointerDown = (event: PointerEvent): void => {
       downOnBackdrop = event.target === element;

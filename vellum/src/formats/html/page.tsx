@@ -81,19 +81,21 @@ function HtmlDoc(props: RendererProps): JSX.Element {
     if (!on) setDraft(null);
   }, [on]);
 
-  useEffect(() => post({ type: "vellum:holding", holding: held }), [held]);
+  useEffect(() => {
+    post({ type: "vellum:holding", holding: held });
+  }, [held]);
 
-  useEffect(() => post({ type: "vellum:theme", theme: themeOf() }), [night]);
+  useEffect(() => {
+    post({ type: "vellum:theme", theme: themeOf() });
+  }, [night]);
 
-  useEffect(
-    () => post({ type: "vellum:commented", places }),
-    [JSON.stringify(places), props.doc.path],
-  );
+  useEffect(() => {
+    post({ type: "vellum:commented", places });
+  }, [JSON.stringify(places), props.doc.path]);
 
-  useEffect(
-    () => post({ type: "vellum:chosen", choices: chosen }),
-    [JSON.stringify(chosen), props.doc.path],
-  );
+  useEffect(() => {
+    post({ type: "vellum:chosen", choices: chosen });
+  }, [JSON.stringify(chosen), props.doc.path]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent): void => {
@@ -124,7 +126,9 @@ function HtmlDoc(props: RendererProps): JSX.Element {
 
     window.addEventListener("message", onMessage);
 
-    return () => window.removeEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("message", onMessage);
+    };
   }, [props.doc.path]);
 
   // The focus goes back to the mockup, where the pick was made.
@@ -150,7 +154,9 @@ function HtmlDoc(props: RendererProps): JSX.Element {
           post({ type: "vellum:commented", places });
           post({ type: "vellum:chosen", choices: chosen });
         }}
-        onPointerLeave={() => post({ type: "vellum:leave" })}
+        onPointerLeave={() => {
+          post({ type: "vellum:leave" });
+        }}
       />
       {draft !== null && at !== null && (
         <Composer

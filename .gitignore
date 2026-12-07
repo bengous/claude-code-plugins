@@ -16,7 +16,8 @@ plans
 node_modules
 
 # Claude Code writes one at a mod's root, when it has none, at each --plugin-dir load; it extends the untracked
-# .claude-plugin/types/. A plugin's own tsconfig.json, vellum's or atlas's, is tracked, which no ignore pattern affects.
+# .claude-plugin/types/ and names no Bun type. Every mod tracks its own tsconfig.json, which no ignore pattern
+# affects, so Claude Code writes none and type-aware linting reads the same one on every machine.
 /*/tsconfig.json
 
 # Playwright's traces of failed e2e tests, and its JSON report under CI

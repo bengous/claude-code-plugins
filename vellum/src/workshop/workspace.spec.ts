@@ -81,10 +81,13 @@ describe("workspaceFromListing", () => {
 
   test("a final directory with the approved version's notes file says so; an earlier version's does not count", () => {
     const noted = listing("v2.md", "v2.notes.md", "v3.md", "v3.notes.md");
+
     expect(workspaceFromListing(FINAL, noted)).toMatchObject({
       value: { version: 3, notes: true },
     });
+
     const earlier = listing("v2.md", "v2.notes.md", "v3.md");
+
     expect(workspaceFromListing(FINAL, earlier)).toMatchObject({
       value: { version: 3, notes: false },
     });
@@ -105,6 +108,7 @@ describe("workspaceOf", () => {
 
   test("the approved memory wins over the directory, which was renamed", () => {
     const memory = { kind: "approved", version: V1, dir: FINAL, notes: true } as const;
+
     expect(workspaceOf(drafting, memory)).toEqual({
       kind: "approved",
       dir: FINAL,
@@ -133,6 +137,7 @@ describe("a batch's file", () => {
   test("its name says the version and the batch, and no other name is one", () => {
     expect(batchOf("v12.feedback-3.md")).toEqual({ version: 12, batch: 3 });
     expect(batchOf("v0.feedback-1.md")).toEqual({ version: 0, batch: 1 });
+
     const names = ["v1.feedback.md", "v1.feedback-0.md", "v1.md", "draft.json"];
 
     expect(names.map((name) => batchOf(name))).toEqual([null, null, null, null]);

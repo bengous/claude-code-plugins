@@ -105,7 +105,11 @@ export function DecisionBar(props: BarProps): JSX.Element {
   const chosen = choicesIn(choices);
   const since = view?.plan?.previous?.version;
   const changed = planChanges === null ? null : countChanges(planChanges);
-  const close = (): void => setPopover(CLOSED);
+
+  const close = (): void => {
+    setPopover(CLOSED);
+  };
+
   const title = titleOf(planText);
   const unanswered = parts.flatMap((part) => part.unanswered);
   const counted = count + sendable.length + (edited === null ? 0 : 1);
@@ -259,7 +263,13 @@ export function DecisionBar(props: BarProps): JSX.Element {
         </Chip>
       )}
       {refusedAt !== null && refused.length > 0 && (
-        <RefusedNow lines={refused} left={refusedAt} onClose={() => setRefusedAt(null)} />
+        <RefusedNow
+          lines={refused}
+          left={refusedAt}
+          onClose={() => {
+            setRefusedAt(null);
+          }}
+        />
       )}
       <span className="spacer" />
       {props.actions.map((Action, index) => (
@@ -270,14 +280,18 @@ export function DecisionBar(props: BarProps): JSX.Element {
           <Button
             disabled={live.approve.disabled}
             title={live.approve.title ?? undefined}
-            onClick={() => ask({ kind: "approve" })}
+            onClick={() => {
+              ask({ kind: "approve" });
+            }}
           >
             Approve
           </Button>
           <Button
             disabled={live.notes.disabled}
             title={live.notes.title ?? undefined}
-            onClick={() => ask({ kind: "notes" })}
+            onClick={() => {
+              ask({ kind: "notes" });
+            }}
           >
             Approve with notes…
           </Button>
@@ -288,7 +302,9 @@ export function DecisionBar(props: BarProps): JSX.Element {
           variant="send"
           disabled={live.send.disabled}
           title={live.send.title ?? undefined}
-          onClick={() => ask({ kind: "send", unanswered })}
+          onClick={() => {
+            ask({ kind: "send", unanswered });
+          }}
         >
           Send {sendCount > 0 && <Badge>{sendCount}</Badge>}
         </Button>
@@ -306,12 +322,20 @@ export function DecisionBar(props: BarProps): JSX.Element {
           <Gear />
         </Button>
       )}
-      {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && (
+        <Settings
+          onClose={() => {
+            setSettingsOpen(false);
+          }}
+        />
+      )}
       {popover.kind === "notes" && editing === null && (
         <ApprovalNotes
           text={popover.text}
           disabled={notesLive.disabled}
-          onInput={(text) => setPopover({ ...popover, text })}
+          onInput={(text) => {
+            setPopover({ ...popover, text });
+          }}
           onApprove={() => {
             if (!notesLive.disabled) ask({ kind: "noted", notes: popover });
           }}
@@ -326,8 +350,12 @@ export function DecisionBar(props: BarProps): JSX.Element {
           unanswered={popover.next.kind === "send" ? popover.next.unanswered.length : 0}
           hold={popover.next.kind === "send" ? null : hold}
           typed={popover.next.kind === "send" ? strayTyped : unsentTyped}
-          onProceed={() => proceed(popover.next)}
-          onCancel={() => setPopover(popover.next.kind === "noted" ? popover.next.notes : CLOSED)}
+          onProceed={() => {
+            proceed(popover.next);
+          }}
+          onCancel={() => {
+            setPopover(popover.next.kind === "noted" ? popover.next.notes : CLOSED);
+          }}
         />
       )}
     </header>

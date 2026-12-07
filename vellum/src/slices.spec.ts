@@ -25,12 +25,14 @@ const LISTENS = ["prompted", "answered", "agentAnswered", "staged", "closing"] a
 const SLOTS = ["renderers", "useSend", "actions", "notices", "panel"] as const;
 
 /** Both lists name every listener and every slot, and the workshop every slot the page offers: one more in either fails here. */
+// oxlint-disable typescript/no-duplicate-type-constituents -- each member is `never` while the lists hold, which is what this check asserts.
 const EVERY: [
   | Exclude<Listen, (typeof LISTENS)[number]>
   | Exclude<PageSlot, (typeof SLOTS)[number]>
   | Exclude<Exclude<keyof PageExtension, "id">, PageSlot>,
 ] extends [never]
-  ? true
+  ? // oxlint-enable typescript/no-duplicate-type-constituents
+    true
   : never = true;
 
 // oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- a half as this suite reads it off a module found on disk: its keys are what is checked, its values are never read.

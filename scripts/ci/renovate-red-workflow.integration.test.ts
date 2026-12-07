@@ -25,7 +25,8 @@ interface Workflow {
 const ROOT = join(import.meta.dir, "../..");
 
 async function workflow(): Promise<Workflow> {
-  return parse(await Bun.file(join(ROOT, ".github/workflows/renovate-red.yml")).text());
+  // SAFETY: renovate-red.yml parses as a mapping of the fields `Workflow` names; a test that reads a missing one fails on its value.
+  return parse(await Bun.file(join(ROOT, ".github/workflows/renovate-red.yml")).text()) as Workflow;
 }
 
 let bin = "";
@@ -246,7 +247,9 @@ test("a first failure opens a ready repair issue named after the update, which r
   const { code, calls } = await runStep({});
 
   expect(code).toBe(0);
+
   const post = opened(calls);
+
   expect(post).toContain(`-f title=${KEY}`);
   expect(post).toContain(`at ${HEAD}: https://ci/1`);
   expect(post).toContain("error: yaml.parse is not a function");

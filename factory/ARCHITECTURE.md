@@ -1,10 +1,10 @@
 # Factory architecture
 
-[`README.md`](README.md) says how to install and use the factory. This page is its map: who acts, where the owner is called, and the failure each piece answers. Read it before writing an install or changing a gate: a piece copied without its reason tends to lose the guard it was there for. The numbers are the pull requests and issues of this repository where a reason was found; the reason itself is in the line.
+[`README.md`](README.md) says how to install and use the factory, and [`LIFECYCLE.md`](LIFECYCLE.md) draws what it does today: its lanes, the states of a pull request, one change end to end, and a table of every state. This page is its map: who acts, where the owner is called, and the failure each piece answers. Read it before writing an install or changing a gate: a piece copied without its reason tends to lose the guard it was there for. The numbers are the pull requests and issues of this repository where a reason was found; the reason itself is in the line.
 
 ## Lanes
 
-Six actors write to the repository, each with its own identity. GitHub tells them apart by login and by the app a write goes through, and every gate reads that pair rather than trusting what a text says.
+Seven actors write to the repository, each with its own identity. GitHub tells them apart by login and by the app a write goes through, and every gate reads that pair rather than trusting what a text says.
 
 ```mermaid
 flowchart TB
@@ -18,11 +18,13 @@ flowchart TB
     CA[Claude GitHub App: the owner's login, through an app]
     GA[workflows on the default branch: github-actions bot, GITHUB_TOKEN]
     FA[factory App: its own bot, key in the environment factory]
+    AA[agents' App: its own bot, named in the workflows beside the owner]
     B[(default branch: ruleset, CODEOWNERS)]
   end
   O -- ready, human-approved, needs-human off, ok on his brief --> GA
   W -- commits, pull request, replies --> CA
   CA -- pull request --> B
+  AA -- branch, pull request, issue, replies --> B
   GA -- dispatch: fires the routine --> R
   GA -- test, review, owner-gate, conflict status, labels --> B
   FA -- arms auto-merge, owner-gate signed, brief-approved, draft and ready again --> B
@@ -37,6 +39,7 @@ flowchart TB
 | Workflows | `github-actions[bot]`, the job's `GITHUB_TOKEN`, each file as the default branch holds it | checks `test`, `review`, `owner-gate`, the `conflict` status, labels, the brief, the mention | start another workflow: a merge or push made with that token starts no run |
 | Factory App | its own bot; key `AGENTS_APP_ID`/`AGENTS_APP_KEY` in the environment `factory`, deployment branch the default one alone | arm auto-merge, open and close `owner-gate (signed)`, put `brief-approved`, turn a pull request whose review failed before its verdict into a draft and ready again | be read by a pull request's own workflow, which runs on its merge ref |
 | Claude GitHub App | the owner's login | the Worker's and the review's writes | anything the gates take for the owner |
+| Agents' App | its own bot, `AGENT` in `owner-gate.yml` and `review.yml`, beside the owner in `dispatch.yml` and `worker.md` | a branch, a pull request the review and the tier judge as the owner's own, an issue his `ready` starts, replies | any owner move: its login is not his, so none of its labels, comments, closes or readies counts as one |
 
 Trust boundaries, in one line each:
 
@@ -64,7 +67,7 @@ flowchart LR
   M --> U[unclaim.yml: in-progress off]
 ```
 
-**Entry gate.** A Worker starts only on an open issue labelled `ready` by the owner's login with no app, and opened by him; or on an issue `github-actions[bot]` opened as `trunk-red` or `renovate-red`. The Worker checks the same conditions again and claims the issue by swapping `ready` for `in-progress`, so a second fire stops at the gate.
+**Entry gate.** A Worker starts only on an open issue labelled `ready` by the owner's login with no app, and opened by him or under the agents' App; or on an issue `github-actions[bot]` opened as `trunk-red` or `renovate-red`. The Worker checks the same conditions again and claims the issue by swapping `ready` for `in-progress`, so a second fire stops at the gate.
 
 **Exit gates.** The ruleset of the default branch requires `test`, `review`, `owner-gate` and `owner-gate (signed)`, every review thread resolved, squash alone. `owner-gate` gives the head commit a tier: `tier:low` merges once green; `tier:human` waits for the owner's `human-approved` on that head, or his `ok` on the brief that lists it. Any push removes the approval.
 
@@ -119,7 +122,7 @@ What this repository runs and `factory/templates` does not ship yet, so an insta
 | `owner-mention.yml` | mentions the owner on a pull request that waits on him alone | no |
 | `owner-brief.yml` | the brief, twice a day | no |
 | `renovate-red.yml` | a repair issue per red Renovate update | no |
-| The brief's decision in `dispatch.yml` and `owner-gate.yml` | the owner's comment on his brief approves and starts what it lists | the label `ready` and `human-approved` alone |
+| The brief's decision in `dispatch.yml` and `owner-gate.yml` | the owner's `ok` on his brief approves the pull requests it lists, and his `go` starts at most two of its proposed issues | the label `ready` and `human-approved` alone |
 | The report hold: `report-hold.ts` in `owner-gate.yml` and `unclaim.yml`, `worker.md`, `CLAUDE.md` *Owner gate* | holds the pull request of an `exploratory` issue until the owner's `merge-report`; his unmerged close, with a comment of his on it, closes the issue | none: such a pull request merges from its tier |
 | `owner-gate (signed)` | opened and closed by the App, required by the ruleset | no signed check; the install's ruleset requires three checks |
 | The environment `factory` | holds the App's key, read by `auto-merge.yml`, `dispatch.yml` and `owner-gate.yml` | `github.ts apply` creates it and the install guides the key into it, but no templated workflow reads it yet |

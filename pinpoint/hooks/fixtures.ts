@@ -128,8 +128,12 @@ function children(on: On, spawn: Spawn, spawned: Child[]): void {
         });
         life.wake();
       },
-      exit: (how) => ended({ exit: how }),
-      fail: (cause) => ended({ fail: cause }),
+      exit: (how) => {
+        ended({ exit: how });
+      },
+      fail: (cause) => {
+        ended({ fail: cause });
+      },
       killed: () => life.killed,
     };
 

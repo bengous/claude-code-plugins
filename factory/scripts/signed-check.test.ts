@@ -16,9 +16,10 @@ const REPO = "o/r";
 
 const HEAD = "a".repeat(40);
 
-const PEM = generateKeyPairSync("rsa", { modulusLength: 2048 })
-  .privateKey.export({ type: "pkcs1", format: "pem" })
-  .toString();
+const PEM = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
+  type: "pkcs1",
+  format: "pem",
+});
 
 const ENV: Env = {
   api: "https://api.test",
@@ -52,7 +53,7 @@ function github(routes: Routes): FakeGithub {
       method,
       url,
       auth: new Headers(init.headers).get("authorization") ?? "",
-      body: init.body === undefined ? undefined : JSON.parse(String(init.body)),
+      body: init.body === undefined ? undefined : JSON.parse(init.body),
     });
 
     const answer = routes[`${method} ${url}`];
@@ -225,6 +226,7 @@ test("every template job that reads the App's key runs in the environment only t
       if (!JSON.stringify(job).includes("secrets.AGENTS_APP_KEY")) continue;
 
       readers.push(`${file}:${name}`);
+
       expect(workflow.on).not.toHaveProperty("pull_request");
       expect(job.environment).toEqual(ENVIRONMENT);
     }

@@ -158,6 +158,7 @@ describe("the command", () => {
       expect((await fetch(url)).status).toBe(200);
       expect(view.plan?.text).toBe("# Plan\n");
       expect(view.docs.map((doc) => basename(doc.path))).toEqual(["mockup.html"]);
+
       preview.kill("SIGINT");
       await preview.exited;
 
@@ -175,6 +176,7 @@ describe("the command", () => {
       await api(url, "/api/decision", APPROVE);
 
       expect(readdirSync(join(fixed.project, "plans", today()))).toEqual(["plan"]);
+
       preview.kill("SIGINT");
       await preview.exited;
 

@@ -347,6 +347,35 @@ function githubSquash(pull: FakePull) {
   pull.mergeCommit = git(clone, "rev-parse", "HEAD");
 }
 
+/**
+ * `hub`'s `gh` where something happens to the release pull request right after a read of it answered
+ * mergeable, before the script acts on that answer: `then` runs on it, and with `failing` every later
+ * `gh pr view` fails.
+ */
+function pastMergeable(hub: FakeGitHub, then: (pull: FakePull) => void, failing = false): Gh {
+  let read = false;
+
+  return async (args) => {
+    if (read && failing && args[1] === "view") throw new Error("gh pr view exited 1: HTTP 502");
+
+    const out = await hub.gh(args);
+
+    for (const pull of hub.pulls) {
+      if (args[1] === "view" && pull.state === "OPEN" && pull.mergeStateStatus === "CLEAN") {
+        read = true;
+        then(pull);
+      }
+    }
+
+    return out;
+  };
+}
+
+/** `hub`'s `gh` with GitHub's auto-merge armed on the release pull request, which merges it once mergeable. */
+function autoMerging(hub: FakeGitHub): Gh {
+  return pastMergeable(hub, githubSquash);
+}
+
 /** The owner adds `human-approved` and the required checks go green: GitHub calls it mergeable. */
 function approve(pull: FakePull) {
   if (pull.state === "OPEN") pull.mergeStateStatus = "CLEAN";
@@ -409,11 +438,12 @@ function refuseOnOrigin(ref: string) {
 
 /** The real lefthook `sync-versions` job, its script and what it imports, installed in the fixture, with a README table to sync. */
 function installSyncVersions() {
-  const real = parse(readFileSync(join(import.meta.dir, "..", "lefthook.yml"), "utf8"));
+  // SAFETY: the repository's lefthook.yml lists its pre-commit jobs, each with a name.
+  const real = parse(readFileSync(join(import.meta.dir, "..", "lefthook.yml"), "utf8")) as {
+    "pre-commit": { jobs: { name: string }[] };
+  };
 
-  const job = real["pre-commit"].jobs.find(
-    ({ name }: { name: string }) => name === "sync-versions",
-  );
+  const job = real["pre-commit"].jobs.find(({ name }) => name === "sync-versions");
 
   write("lefthook.yml", stringify({ "pre-commit": { jobs: [job] } }));
 
@@ -546,7 +576,7 @@ describe("a release", () => {
     const head = commit("test(vellum): b");
     const tags = plannedTags(repo, shipped(), head);
 
-    expect(tags.map(({ tag, commit: at }) => [`${tag}`, at])).toEqual([
+    expect(tags.map(({ tag, commit: at }): string[] => [tag, at])).toEqual([
       ["vellum-v0.2.1", setThree],
     ]);
     expect(
@@ -581,7 +611,7 @@ describe("a release", () => {
     const again = commit("chore(release): vellum@0.2.0 (#2)");
 
     expect(
-      plannedTags(repo, shipped(), again).map(({ tag, commit: at }) => [`${tag}`, at]),
+      plannedTags(repo, shipped(), again).map(({ tag, commit: at }): string[] => [tag, at]),
     ).toEqual([["vellum-v0.2.0", again]]);
   });
 
@@ -714,7 +744,9 @@ describe("a release with bumps", () => {
       const outcome = await ship(
         repo,
         plan,
-        context(hub.gh, (line) => said.push(line)),
+        context(hub.gh, (line) => {
+          said.push(line);
+        }),
       );
 
       const head = git(origin, "rev-parse", "refs/heads/dev");
@@ -726,6 +758,7 @@ describe("a release with bumps", () => {
         "pr list",
         "pr list",
         "pr create",
+        "pr view",
         "pr view",
         "pr merge",
         "pr view",
@@ -798,7 +831,7 @@ describe("a release with bumps", () => {
 
       expect(
         outcome.kind === "released"
-          ? outcome.tags.map(({ tag, commit: at }) => [`${tag}`, at])
+          ? outcome.tags.map(({ tag, commit: at }): string[] => [tag, at])
           : outcome,
       ).toEqual([
         ["vellum-v0.2.0", head],
@@ -838,7 +871,9 @@ describe("a release with bumps", () => {
       const outcome = await ship(
         repo,
         plan,
-        context(github(approve).gh, (line) => said.push(line)),
+        context(github(approve).gh, (line) => {
+          said.push(line);
+        }),
       );
 
       const head = git(origin, "rev-parse", "refs/heads/dev");
@@ -1049,7 +1084,13 @@ describe("a release with bumps", () => {
       expect(reportOf(outcome).text).toBe(
         `The release pull request #1 (${urlOf(1)}) is mergeable, but nothing merged and main is unmoved: ${why}. Close it (gh pr close 1 --delete-branch --comment "dev moved under the release plan"), then run the dry-run again: its plan judges what dev gained.`,
       );
-      expect(commands(hub.asked)).toEqual(["pr list", "pr list", "pr create", "pr view"]);
+      expect(commands(hub.asked)).toEqual([
+        "pr list",
+        "pr list",
+        "pr create",
+        "pr view",
+        "pr view",
+      ]);
       expect(git(origin, "log", "-1", "--format=%s", dev())).not.toContain("chore(release)");
       expect(git(origin, "tag", "--list")).toBe("");
     },
@@ -1124,6 +1165,107 @@ describe("a release with bumps", () => {
       );
       expect(git(origin, "rev-parse", "refs/heads/main")).toBe(plan.shipped);
       expect(git(origin, "tag", "--list")).toBe("");
+    },
+    SLOW,
+  );
+
+  test(
+    "carries on from the squash commit when GitHub merged the pull request after the wait read it mergeable",
+    async () => {
+      write("vellum/a.ts", "a\n");
+      const target = commit("fix(vellum): a");
+
+      pushDev();
+      answerVellumMinor();
+
+      const plan = await sealedPlan(target);
+
+      const hub = github(approve);
+      const outcome = await ship(repo, plan, context(autoMerging(hub)));
+      const head = git(origin, "rev-parse", "refs/heads/dev");
+
+      expect(outcome).toHaveProperty("kind", "released");
+      expect(commands(hub.asked)).not.toContain("pr merge");
+      expect(git(origin, "log", "-1", "--format=%s", head)).toBe(
+        "chore(release): vellum@0.2.0 (#1)",
+      );
+      expect(git(origin, "rev-parse", "refs/heads/main")).toBe(head);
+      expect(git(origin, "rev-parse", "refs/tags/vellum-v0.2.0^{commit}")).toBe(head);
+    },
+    SLOW,
+  );
+
+  test(
+    "says to revert the release commit when GitHub merged it above a commit under a bumped plugin after the wait read it mergeable",
+    async () => {
+      write("vellum/a.ts", "a\n");
+      const target = commit("fix(vellum): a");
+
+      pushDev();
+      answerVellumMinor();
+
+      const plan = await sealedPlan(target);
+      let fix = "";
+
+      // As #716 did on the release of 2026-12-06: a fix lands while the pull request waits on the owner's label.
+      const hub = github((pull) => {
+        if (fix === "") fix = landOnDev("vellum/c.ts", "fix(vellum): c");
+
+        approve(pull);
+      });
+
+      const outcome = await ship(repo, plan, context(autoMerging(hub)));
+      const head = git(origin, "rev-parse", "refs/heads/dev");
+      const line = `${fix.slice(0, 7)} fix(vellum): c`;
+
+      expect(outcome).toEqual({
+        kind: "unplanned",
+        head,
+        why: `dev moved to ${fix.slice(0, 7)} with commits under a plugin the plan bumps (${line}): run the dry-run again`,
+        commits: [line],
+      });
+      expect(reportOf(outcome).text).not.toContain("nothing merged");
+      expect(reportOf(outcome).text).toContain(
+        `Revert ${head.slice(0, 7)} on dev through a pull request (git revert ${head}), then run the dry-run again`,
+      );
+      expect(commands(hub.asked)).not.toContain("pr merge");
+      expect(git(origin, "rev-parse", "refs/heads/main")).toBe(plan.shipped);
+      expect(git(origin, "tag", "--list")).toBe("");
+    },
+    SLOW,
+  );
+
+  test.each<readonly [string, (hub: FakeGitHub) => Gh, MergeStop]>([
+    [
+      "closed",
+      (hub) =>
+        pastMergeable(hub, (pull) => {
+          pull.state = "CLOSED";
+        }),
+      { kind: "closed" },
+    ],
+    [
+      "unread",
+      (hub) => pastMergeable(hub, () => {}, true),
+      { kind: "failed", why: "gh pr view exited 1: HTTP 502" },
+    ],
+  ])(
+    "merges nothing when the pull request reads %s after the wait read it mergeable",
+    async (_, gh, wait) => {
+      write("vellum/a.ts", "a\n");
+      const target = commit("fix(vellum): a");
+
+      pushDev();
+      answerVellumMinor();
+
+      const plan = await sealedPlan(target);
+      const hub = github(approve);
+      const outcome = await ship(repo, plan, context(gh(hub)));
+
+      expect(outcome).toEqual({ kind: "not-merged", pr: { number: 1, url: urlOf(1) }, wait });
+      expect(commands(hub.asked)).not.toContain("pr merge");
+      expect(git(origin, "rev-parse", "refs/heads/dev")).toBe(target);
+      expect(git(origin, "rev-parse", "refs/heads/main")).toBe(plan.shipped);
     },
     SLOW,
   );
@@ -1399,7 +1541,13 @@ describe("a release with bumps", () => {
       const outcome = await ship(
         repo,
         plan,
-        context(hub.gh, (line) => said.push(line), { timeoutMs: 50, pollMs: 10 }),
+        context(
+          hub.gh,
+          (line) => {
+            said.push(line);
+          },
+          { timeoutMs: 50, pollMs: 10 },
+        ),
       );
 
       expect(outcome).toEqual({
@@ -1421,7 +1569,9 @@ describe("a release with bumps", () => {
         await ship(
           repo,
           plan,
-          context(hub.gh, (line) => said.push(line)),
+          context(hub.gh, (line) => {
+            said.push(line);
+          }),
         ),
       ).toHaveProperty("kind", "released");
       expect(hub.asked.filter((line) => line.startsWith("pr create"))).toHaveLength(1);
@@ -1560,6 +1710,7 @@ describe("a release with bumps", () => {
       expect(hub.asked.filter((line) => line.startsWith("pr view"))).toHaveLength(1);
 
       if (name.includes("review")) expect(reportOf(outcome).text).not.toMatch(/re-?run/iu);
+
       expect(git(origin, "rev-parse", "refs/heads/dev")).toBe(target);
       expect(git(origin, "rev-parse", "refs/heads/main")).toBe(shipped());
     },
@@ -2051,9 +2202,13 @@ describe("the commit hooks", () => {
         "vellum/.claude-plugin/plugin.json",
         "vellum/CHANGELOG.md",
       ]);
-      expect(
-        JSON.parse(git(origin, "show", `${head}:.claude-plugin/marketplace.json`)).plugins[0],
-      ).toEqual({
+
+      // SAFETY: the release commit leaves marketplace.json an object whose `plugins` lists the catalog's entries.
+      const released = JSON.parse(
+        git(origin, "show", `${head}:.claude-plugin/marketplace.json`),
+      ) as { plugins: unknown[] };
+
+      expect(released.plugins[0]).toEqual({
         name: "vellum",
         source: "./vellum",
         version: "0.2.0",

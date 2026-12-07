@@ -375,7 +375,7 @@ export async function restore(host: Host, state: State, wiring: Wiring): Promise
   stopTimers(state);
   const tenure = tenureFor(host, state, id, wiring);
 
-  return settled(host, stored, await relaunched(host, stored), wiring, tenure);
+  return await settled(host, stored, await relaunched(host, stored), wiring, tenure);
 }
 
 /** When the mode's servers ended unexpectedly, this one at `now` included, within the window. */
@@ -427,7 +427,7 @@ export async function revived(
 
   stopTimers(from);
 
-  return settled(host, session, got, wiring, tenure);
+  return await settled(host, session, got, wiring, tenure);
 }
 
 /**
@@ -448,7 +448,7 @@ export async function connect(host: Host, state: State, wiring: Wiring): Promise
   if (kept !== null) {
     const stored = { ...kept, pinnedCwd };
 
-    return settled(host, stored, await relaunched(host, stored), wiring, tenure);
+    return await settled(host, stored, await relaunched(host, stored), wiring, tenure);
   }
 
   // The root, not the session's directory: the pin sends every command back there.
@@ -459,5 +459,5 @@ export async function connect(host: Host, state: State, wiring: Wiring): Promise
   if (launched.kind !== "up") return { kind: "idle" };
   const session = { id, server: launched.server.info, project, workdir, final: null, pinnedCwd };
 
-  return settled(host, session, { ...launched, session }, wiring, tenure);
+  return await settled(host, session, { ...launched, session }, wiring, tenure);
 }

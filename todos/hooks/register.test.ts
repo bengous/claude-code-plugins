@@ -220,6 +220,7 @@ test("/todos reports the count and draws the list newest first", async ($, on) =
   const answer = await $.command.run(TODOS);
 
   expect(answer.text).toBe("3 TODOs above the prompt.");
+
   const shown = await texts(await $.ui.mount(BAND));
 
   const order = ["newer comment", "list item from TODO.md", "FIXME older comment"].map((title) =>
@@ -265,8 +266,10 @@ test("an interactive session start shows the band without holding the session", 
   const ui = await $.ui.mount(BAND);
 
   expect(await ui.find({ type: "Text", text: "todos" })).toBeUndefined();
+
   releaseGrep();
   await clock.settle();
+
   expect(await ui.find({ type: "Text", text: "todos" })).toBeDefined();
 });
 
@@ -298,7 +301,9 @@ test(
     const ui = await $.ui.mount(BAND);
 
     expect(await ui.find({ type: "Text", text: "todos" })).toBeUndefined();
+
     await $.command.run(TODOS);
+
     expect(await ui.find({ type: "Text", text: "todos" })).toBeDefined();
   },
 );
@@ -328,7 +333,9 @@ test("the wheel scrolls the list under its header", { options: { rows: 2 } }, as
   expect(shown).toContain("FIXME older comment");
   expect(shown).not.toContain("newer comment");
   expect(shown.some((text) => text.startsWith("2–3 of 3"))).toBe(true);
+
   await $.ui.scroll({ ...WHEEL, offset: 0, by: -5 });
+
   expect(await texts(ui)).toContain("newer comment");
 });
 
@@ -341,6 +348,7 @@ test("the arrows page the list, each on its digit", { options: { rows: 2 } }, as
     label: "↓ 1 more",
     hotkey: "9",
   });
+
   await ui.press({ key: "down" });
   const shown = await texts(ui);
 
@@ -350,7 +358,9 @@ test("the arrows page the list, each on its digit", { options: { rows: 2 } }, as
     label: "↑ 1 more",
     hotkey: "8",
   });
+
   await ui.press({ key: "up" });
+
   expect(await texts(ui)).toContain("newer comment");
 });
 
@@ -367,7 +377,9 @@ test(
       hotkey: "8",
       dimColor: true,
     });
+
     await ui.press({ key: "up" });
+
     expect((await texts(ui)).some((text) => text.startsWith("1–2 of 3"))).toBe(true);
   },
 );
@@ -378,6 +390,7 @@ test("two presses before a redraw both land", { options: { rows: 1 } }, async ($
   const ui = await $.ui.mount(BAND);
 
   await Promise.all([ui.press({ key: "down" }), ui.press({ key: "down" })]);
+
   expect((await texts(ui)).some((text) => text.startsWith("3–3 of 3"))).toBe(true);
 });
 
@@ -416,6 +429,7 @@ test("the wheel over the arrows scrolls the list", { options: { rows: 2 } }, asy
   const ui = await $.ui.mount(BAND);
 
   await $.ui.scroll({ ...WHEEL, offset: 1, by: 1, pointer: { row: 4, column: 3 } });
+
   expect(passed).toEqual([]);
   expect(await texts(ui)).not.toContain("newer comment");
 });
@@ -444,10 +458,13 @@ test("Show Claude puts the picked TODOs in the prompt box", async ($, on) => {
   const ui = await $.ui.mount(BAND);
 
   expect(await ui.find({ type: "Button", key: "show" })).toBeUndefined();
+
   await ui.press({ key: await pickKey(ui, 0) });
   await ui.press({ key: await pickKey(ui, 2) });
+
   expect(await pickMarks(ui)).toEqual(["●", "○", "●"]);
   expect((await texts(ui)).some((text) => text.includes("2 selected"))).toBe(true);
+
   await ui.press({ key: "show" });
 
   // `insert` keeps the draft; no `cursor` leaves the caret past the TODOs.
@@ -504,9 +521,12 @@ test("a pick pressed twice is dropped, and Clear drops them all", async ($, on) 
 
   await ui.press({ key: await pickKey(ui, 0) });
   await ui.press({ key: await pickKey(ui, 0) });
+
   expect(await ui.find({ type: "Button", key: "show" })).toBeUndefined();
+
   await ui.press({ key: await pickKey(ui, 1) });
   await ui.press({ key: "clear" });
+
   expect(await pickMarks(ui)).toEqual(["○", "○", "○"]);
 });
 
@@ -532,9 +552,12 @@ test("a tick off the list leaves it to the engine", { options: { rows: 2 } }, as
   const ui = await $.ui.mount(BAND);
 
   await $.ui.scroll({ ...WHEEL, offset: 1, by: 1, pointer: { row: 5, column: 3 } });
+
   expect(passed).toEqual([1]);
   expect(await texts(ui)).toContain("newer comment");
+
   await $.ui.scroll({ ...WHEEL, offset: 1, by: 1, pointer: { row: 3, column: 3 } });
+
   expect(passed).toEqual([1]);
   expect(await texts(ui)).not.toContain("newer comment");
 });
@@ -551,8 +574,11 @@ test(
     const overflowing = { ...WHEEL, bodyRows: 3, contentRows: 7 };
 
     await $.ui.scroll({ ...overflowing, offset: 1, by: 1, pointer: { row: 9, column: 3 } });
+
     expect((await texts(ui)).some((text) => text.startsWith("2–3 of 3"))).toBe(true);
+
     await $.ui.scroll({ ...overflowing, offset: 2, by: 1 });
+
     expect(passed).toEqual([1]);
   },
 );
@@ -565,6 +591,7 @@ test("a plugin's scroll is the engine's", { options: { rows: 2 } }, async ($, on
   const ui = await $.ui.mount(BAND);
 
   await $.ui.scroll({ ...WHEEL, offset: 1, by: 1, origin: { kind: "plugin", name: "other" } });
+
   expect(passed).toEqual([1]);
   expect(await texts(ui)).toContain("newer comment");
 });
@@ -592,6 +619,7 @@ test("Mine starts the list at its top", { options: { rows: 1 } }, async ($, on) 
 
   await $.ui.scroll({ ...WHEEL, offset: 1, by: 1 });
   await ui.press({ key: "mine" });
+
   expect(await texts(ui)).toContain("newer comment");
 });
 
@@ -608,8 +636,11 @@ test("a scan that moves a picked TODO drops the pick", async ($, on) => {
   const ui = await $.ui.mount(BAND);
 
   await ui.press({ key: await pickKey(ui, 1) });
+
   expect(await ui.find({ type: "Button", key: "show" })).toBeDefined();
+
   await $.command.run(TODOS);
+
   expect(await ui.find({ type: "Button", key: "show" })).toBeUndefined();
 });
 
@@ -648,7 +679,9 @@ test("Mine keeps the TODOs whose git author is you", async ($, on) => {
 
   expect(shown).toContain("· 2 of 3 yours");
   expect(shown).not.toContain("FIXME older comment");
+
   await ui.press({ key: "mine" });
+
   expect(await texts(ui)).toContain("FIXME older comment");
 });
 
@@ -779,6 +812,7 @@ test("Hide hides the band", async ($, on) => {
   const ui = await $.ui.mount(BAND);
 
   await ui.press({ key: "hide" });
+
   expect(await ui.find({ type: "Text", text: "todos" })).toBeUndefined();
 });
 
@@ -808,6 +842,7 @@ test("findings from the buffer join the band, a security one in red", async ($, 
   const answer = await $.command.run(TODOS);
 
   expect(answer.text).toBe("3 TODOs above the prompt; 2 findings to review.");
+
   const ui = await $.ui.mount(BAND);
   const shown = await texts(ui);
 
@@ -821,7 +856,7 @@ test("findings from the buffer join the band, a security one in red", async ($, 
   expect((await ui.find({ type: "Text", text: "SECURITY prints the token" }))?.props).toMatchObject(
     {
       color: "red",
-      bold: true,
+      weight: "semibold",
     },
   );
   expect(
@@ -938,7 +973,9 @@ test("a recorded finding rereads the buffer alone, and toasts no older failure a
     return { result: { stdout: "Recorded finding a1b2c3d4", stderr: "", interrupted: false } };
   });
   await $.command.run(TODOS);
+
   expect(toasts).toEqual(["git blame src/a.ts: fatal: bad revision (+2 more)"]);
+
   gitCommands.length = 0;
   await $.tool.call({ tool: "Bash", command: "todos-finding src/a.ts:4 'retries forever'" });
   await clock.settle();

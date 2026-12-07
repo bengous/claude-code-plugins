@@ -161,6 +161,7 @@ describe("git-clean-apply", () => {
 
     // Branch is gone
     const branches = await git(repo, "branch", "--format=%(refname:short)");
+
     expect(branches.split("\n")).not.toContain("feature/done");
 
     // File is consumed on success
@@ -201,7 +202,9 @@ describe("git-clean-apply", () => {
     const { result } = await runApply(repo, "--manifest-file", manifestFile);
 
     expect(result.ok).toBe(true);
+
     const branches = await git(repo, "branch", "--format=%(refname:short)");
+
     expect(branches.split("\n")).not.toContain("worktree-agent-abc");
   });
 
@@ -254,8 +257,10 @@ describe("git-clean-apply", () => {
 
     expect(exitCode).toBe(1);
     expect(result.error).toContain("conflicting branch entries");
+
     // Nothing ran: the branch is untouched and the file is left for inspection.
     const branches = await git(repo, "branch", "--format=%(refname:short)");
+
     expect(branches.split("\n")).toContain("feature/conflicted");
     expect(existsSync(manifestFile)).toBe(true);
   });
@@ -276,6 +281,7 @@ describe("git-clean-apply", () => {
     const { result } = await runApply(repo, "--manifest-file", path);
 
     const op = opFor(result, "dev");
+
     expect(op?.success).toBe(false);
     expect(op?.error).toContain("protected");
     expect(await git(repo, "rev-parse", "refs/heads/dev")).toBe(oid);
@@ -295,7 +301,9 @@ describe("git-clean-apply", () => {
 
     expect(exitCode).toBe(1);
     expect(opFor(result, "main")?.error).toContain("base branch");
+
     const branches = await git(repo, "branch", "--format=%(refname:short)");
+
     expect(branches.split("\n")).toContain("main");
   });
 
@@ -321,7 +329,9 @@ describe("git-clean-apply", () => {
 
     expect(exitCode).toBe(1);
     expect(opFor(result, "feature/moving")?.error).toContain("moved since the audit");
+
     const branches = await git(repo, "branch", "--format=%(refname:short)");
+
     expect(branches.split("\n")).toContain("feature/moving");
   });
 
@@ -366,7 +376,9 @@ describe("git-clean-apply", () => {
     const { result } = await runApply(repo, "--manifest-file", manifestFile);
 
     expect(opFor(result, chosenDir)?.success).toBe(true);
+
     const listed = await git(repo, "worktree", "list", "--porcelain");
+
     expect(listed.split("\n").filter((line) => line.startsWith("worktree "))).toHaveLength(2);
     expect(listed).toContain("branch refs/heads/feature/declined");
   });
@@ -492,7 +504,9 @@ describe("git-clean-apply", () => {
     const { result } = await runApply(repo, "--manifest-file", manifestFile);
 
     expect(result.ok).toBe(true);
+
     const remoteRefs = await git(repo, "ls-remote", "--heads", "origin");
+
     expect(remoteRefs).not.toContain("feature/remote-gone");
   });
 
@@ -523,8 +537,10 @@ describe("git-clean-apply", () => {
 
     expect(exitCode).toBe(1);
     expect(opFor(result, "origin/feature/busy")?.success).toBe(false);
+
     // Their commit survives.
     const remoteRefs = await git(repo, "ls-remote", "--heads", "origin");
+
     expect(remoteRefs).toContain("feature/busy");
   });
 
@@ -604,11 +620,17 @@ describe("git-clean-apply", () => {
     // The file survives, holding ONLY what is left to do.
     expect(existsSync(manifestFile)).toBe(true);
     expect(result.manifest_remaining).toEqual({ path: manifestFile, operations: 1 });
-    const saved = JSON.parse(await Bun.file(manifestFile).text());
+
+    // SAFETY: the manifest file is the JSON git-clean-apply.ts rewrites with the operations left to do, plus the kept list.
+    const saved = JSON.parse(await Bun.file(manifestFile).text()) as {
+      manifest: { base: string; branches: { name: string }[] };
+      kept: { name: string }[];
+    };
+
     expect(saved.manifest.branches).toHaveLength(1);
-    expect(saved.manifest.branches[0].name).toBe("feature/stale-oid");
+    expect(saved.manifest.branches[0]?.name).toBe("feature/stale-oid");
     expect(saved.manifest.base).toBe("main");
     // The kept list is carried over so a follow-up still reports it.
-    expect(saved.kept[0].name).toBe("main");
+    expect(saved.kept[0]?.name).toBe("main");
   });
 });

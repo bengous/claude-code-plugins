@@ -285,11 +285,13 @@ describe("bootstrap.sh", () => {
     const clones = join(root, "clones");
 
     mkdirSync(clones);
+
     expect(await runBootstrap(clones)).toMatchObject({ exitCode: 0 });
     expect(fileOf(join(home, ".cloud-env-setup.log"))).toContain("FAILED  0 clones hold");
 
     makeClone(clones, "one");
     makeClone(clones, "two");
+
     expect(await runBootstrap(clones)).toMatchObject({ exitCode: 0 });
     expect(fileOf(join(home, "setup.ran"))).toBe("");
     expect(fileOf(join(home, ".cloud-env-setup.log"))).toContain("FAILED  2 clones hold");

@@ -133,7 +133,7 @@ async function failedRounds(
 ): Promise<string> {
   const [filter = ""] = await roundFilters(file);
 
-  return runJq(
+  return await runJq(
     filter,
     pages.map((runs) => ({ check_runs: runs })),
     since,
@@ -150,7 +150,7 @@ async function headRound(
 ): Promise<string> {
   const [, filter = ""] = await roundFilters(file);
 
-  return runJq(filter, { check_runs: runs }, "", trunk);
+  return await runJq(filter, { check_runs: runs }, "", trunk);
 }
 
 test.each(WORKFLOWS)(
@@ -586,7 +586,8 @@ esac
     expect(complaint).toBe("");
     expect(code).toBe(0);
 
-    return (await Bun.file(posted).json()).body;
+    // SAFETY: the stub `gh` wrote the request body the step posted, a JSON object with the review's `body`.
+    return ((await Bun.file(posted).json()) as { body: string }).body;
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

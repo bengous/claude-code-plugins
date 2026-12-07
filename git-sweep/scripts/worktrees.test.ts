@@ -22,6 +22,7 @@ const parsedOne = (block: string): LinkedWorktree => {
   const parsed = parseWorktreeList(listOf(block));
 
   if ("error" in parsed) throw new Error(parsed.error);
+
   expect(parsed.linked).toHaveLength(1);
 
   return parsed.linked[0]!;

@@ -354,14 +354,15 @@ interface CheckRun {
 export async function testedAlready(env: Env, gh: Gh): Promise<boolean> {
   if (env.GITHUB_EVENT_NAME !== "push") return false;
 
-  const runs: CheckRun[] = JSON.parse(
+  // SAFETY: `--jq .check_runs` prints GitHub's array of check runs, each carrying a `conclusion`.
+  const runs = JSON.parse(
     await gh([
       "api",
       `repos/${env.GITHUB_REPOSITORY}/commits/${env.GITHUB_SHA}/check-runs?check_name=mutation`,
       "--jq",
       ".check_runs",
     ]),
-  );
+  ) as CheckRun[];
 
   return runs.some((run) => run.conclusion === "success");
 }
@@ -393,7 +394,7 @@ export async function mutate(repoRoot: string, module: string): Promise<MutantRe
   // Stryker copies the working directory into its sandbox, and mutates the copy.
   process.chdir(repoRoot);
 
-  return new Runner({ ...config, ...runOptions(module, repoRoot) }).runMutationTest();
+  return await new Runner({ ...config, ...runOptions(module, repoRoot) }).runMutationTest();
 }
 
 async function existsAt(repoRoot: string, sha: string, path: string): Promise<boolean> {

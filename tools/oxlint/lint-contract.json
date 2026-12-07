@@ -21,7 +21,60 @@
       "specifier": "./tools/oxlint/local/index.ts"
     }
   ],
+  "options": {
+    "typeAware": true
+  },
   "overrides": [
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.spec.ts",
+        "**/*.e2e.ts"
+      ],
+      "plugins": [
+        "jest"
+      ],
+      "rules": {
+        "jest/padding-around-all": "error"
+      }
+    },
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.spec.ts",
+        "**/*.e2e.ts"
+      ],
+      "rules": {
+        "typescript/no-confusing-void-expression": "off",
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-assignment": "off"
+      }
+    },
+    {
+      "files": [
+        "atlas/hooks/**/*.ts",
+        "griller/hooks/**/*.ts",
+        "pinpoint/hooks/**/*.ts",
+        "secret-pane/hooks/**/*.ts",
+        "todos/hooks/**/*.ts"
+      ],
+      "rules": {
+        "typescript/no-misused-promises": [
+          "error",
+          {
+            "checksVoidReturn": {
+              "properties": false
+            }
+          }
+        ],
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/strict-boolean-expressions": "off"
+      }
+    },
     {
       "files": [
         "vellum/src/**/*.ts",
@@ -152,6 +205,7 @@
     "max-lines-per-function": "off",
     "no-inline-comments": "off",
     "no-warning-comments": "off",
+    "typescript/await-thenable": "off",
     "typescript/ban-ts-comment": [
       "error",
       {
@@ -162,12 +216,39 @@
         "ts-nocheck": true
       }
     ],
+    "typescript/consistent-return": "off",
+    "typescript/no-meaningless-void-operator": "off",
+    "typescript/no-redundant-type-constituents": "off",
+    "typescript/no-unnecessary-type-arguments": "off",
+    "typescript/no-unnecessary-type-parameters": "off",
+    "typescript/no-unsafe-type-assertion": "off",
+    "typescript/prefer-readonly-parameter-types": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/return-await": [
+      "error",
+      "always"
+    ],
+    "typescript/strict-boolean-expressions": [
+      "error",
+      {
+        "allowNullableBoolean": true,
+        "allowNullableString": true
+      }
+    ],
+    "typescript/strict-void-return": "off",
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      {
+        "considerDefaultExhaustiveForUnions": true
+      }
+    ],
     "unicorn/no-useless-undefined": [
       "error",
       {
         "checkArguments": false
       }
     ],
-    "unicorn/prefer-number-coercion": "off"
+    "unicorn/prefer-number-coercion": "off",
+    "unicorn/prefer-type-error": "off"
   }
 }

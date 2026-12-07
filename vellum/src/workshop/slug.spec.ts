@@ -6,6 +6,7 @@ import { slugFromFileName, slugFromTitle } from "./slug.ts";
 describe("slugFromTitle", () => {
   test("first heading, lowercased, accents stripped, punctuation folded", () => {
     const plan = "intro\n\n# Vellum v1 : relire un plan, écran & revue\n\n## Two\n";
+
     expect(slugFromTitle(plan)).toEqual({
       ok: true,
       value: "vellum-v1-relire-un-plan-ecran-revue" as never,
@@ -21,6 +22,7 @@ describe("slugFromTitle", () => {
 
   test("a long heading is cut between two words, never inside one", () => {
     const words = "# A very long artifact name for the offline conflict resolution walkthrough";
+
     expect(slugFromTitle(words)).toEqual({
       ok: true,
       value: "a-very-long-artifact-name-for-the-offline-conflict" as never,

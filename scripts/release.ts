@@ -755,6 +755,8 @@ function afterMerge(
 /**
  * Merge the release pull request once mergeable: dev's head checked first, nothing merged when dev
  * moved by commits the plan does not cover; then a squash merge of the one head the release pushed.
+ * A pull request someone merged since the wait read it is checked as merged: its squash commit on
+ * dev is no drift.
  */
 async function mergeRelease(
   repo: PluginDir,
@@ -763,6 +765,22 @@ async function mergeRelease(
   pushed: string,
   context: Context,
 ): Promise<Bumped> {
+  let now: PullView;
+
+  try {
+    now = await viewOf(context.gh, pr);
+  } catch (error) {
+    return { kind: "not-merged", pr, wait: { kind: "failed", why: messageOf(error) } };
+  }
+
+  if (now.state === "MERGED") {
+    context.say(`${pr.url} merged already, not by this script, as ${short(now.mergeCommit)}`);
+
+    return afterMerge(repo, plan, { commit: now.mergeCommit, head: now.headRefOid, pushed });
+  }
+
+  if (now.state === "CLOSED") return { kind: "not-merged", pr, wait: { kind: "closed" } };
+
   const dev = devHead(repo);
   const drift = driftRefusal(repo, plan, dev, dev);
 
@@ -826,7 +844,7 @@ async function bumpOnDev(repo: PluginDir, plan: ReleasePlan, context: Context): 
     case "merged":
       return afterMerge(repo, plan, { ...wait, pushed: opened.pushed });
     case "mergeable":
-      return mergeRelease(repo, plan, opened.pr, opened.pushed, context);
+      return await mergeRelease(repo, plan, opened.pr, opened.pushed, context);
     default:
       return { kind: "not-merged", pr: opened.pr, wait };
   }

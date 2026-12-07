@@ -133,6 +133,7 @@ describe("recording", () => {
     const worktree = join(base, "worktree");
 
     git(repo, "worktree", "add", "--quiet", worktree);
+
     expect(run(["src/a.ts", "seen from a worktree"], worktree, NOW).exitCode).toBe(0);
     expect(recorded().map(({ record }) => record.why)).toEqual(["seen from a worktree"]);
   });

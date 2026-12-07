@@ -140,8 +140,8 @@ function stubWorld(
   const unreadable = Object.keys(stats);
 
   if (verdict !== undefined) {
-    // SAFETY: the tests check Bash alone, whose input is `{ command }`; `String(undefined ?? "")` covers any other.
-    on("tool.check", (_$, e) => verdict(String((e.input as { command?: unknown }).command ?? "")));
+    // SAFETY: the tests check Bash alone, whose input is `{ command }`; `?? ""` covers any other.
+    on("tool.check", (_$, e) => verdict((e.input as { command?: string }).command ?? ""));
   }
 
   if (answer !== undefined) {
@@ -342,8 +342,11 @@ test("the box takes the value, Claude gets a placeholder and never the value", a
     "Claude is asking for PARENT_REPO_PAT",
   );
   expect(await ui.find({ type: "Text", text: "the sync workflow needs it" })).toBeDefined();
+
   await ui.input({ key: "secret", text: ` ${PAT} `, kind: "change" });
+
   expect(await ui.find({ type: "Text", text: /characters/u })).toBeDefined();
+
   await ui.input({ key: "secret", text: "", kind: "submit" });
   world.release();
   const answer = await asking;
@@ -369,11 +372,13 @@ test("typing after a paste appends, and the value kept is the one typed", async 
 
   expect(field?.text).not.toContain("abcdefgh");
   expect(await ui.find({ type: "Text", text: /9 characters/u })).toBeDefined();
+
   await ui.input({ key: "secret", text: "", kind: "submit" });
   world.release();
   const answer = String((await asking).result);
 
   await $.tool.call({ tool: "Bash", command: `echo '${answer.match(TAG)?.[0] ?? "no tag"}'` });
+
   expect(world.commands).toEqual(["echo 'abcdefghi'"]);
 });
 
@@ -386,11 +391,15 @@ test("an edit in the middle empties the field, and a short value is not kept", a
 
   await ui.input({ key: "secret", text: "abcdefgh", kind: "change" });
   await ui.input({ key: "secret", text: "•••x•••••", kind: "change" });
+
   expect(await ui.find({ type: "Text", text: /edit in the middle/u })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /characters ·/u })).toBeUndefined();
+
   await ui.input({ key: "secret", text: "short", kind: "change" });
   await ui.input({ key: "secret", text: "", kind: "submit" });
+
   expect(await ui.find({ type: "Text", text: /at least 8 characters/u })).toBeDefined();
+
   await ui.input({ key: "secret", text: "•••••-long-enough", kind: "change" });
   await ui.input({ key: "secret", text: "", kind: "submit" });
   world.release();
@@ -423,6 +432,7 @@ test("a value with shell characters goes into the command quoted", async ($, on)
   const { tag } = await kept($, world, value);
 
   await $.tool.call({ tool: "Bash", command: `printf '%s' '${tag}' | gh secret set X` });
+
   expect(world.commands).toEqual([`printf '%s' 'pa ss$(id)'\\''x-long' | gh secret set X`]);
 });
 
@@ -558,6 +568,7 @@ test("a command holding the placeholder is refused when it commits or posts, and
   });
 
   expect(header.deny).toBeUndefined();
+
   const plain = await $.tool.call({ tool: "Bash", command: "gh api repos/o/r" });
 
   expect(plain.deny).toBeUndefined();
@@ -644,7 +655,9 @@ test("a commit whose changes hold no kept value runs, and a local git runs unsca
 
   await kept($, world);
   await $.tool.call({ tool: "Bash", command: "git status" });
+
   expect(world.gitRuns).toEqual([]);
+
   const commit = await $.tool.call({ tool: "Bash", command: "git commit -am t" });
 
   expect(commit.deny).toBeUndefined();
@@ -743,6 +756,7 @@ test("with no value kept, a commit runs unscanned", async ($, on) => {
   const world = await started($, on);
 
   await $.tool.call({ tool: "Bash", command: "git commit -am t" });
+
   expect(world.gitRuns).toEqual([]);
   expect(world.commands).toEqual(["git commit -am t"]);
 });
@@ -781,6 +795,7 @@ test("the settings hooks beneath see the command with the value in it", async ($
   const { tag } = await kept($, world);
 
   await $.tool.call({ tool: "Bash", command: `printf '%s' '${tag}' | gh secret set PAT` });
+
   expect(world.checked).toEqual([`printf '%s' '${PAT}' | gh secret set PAT`]);
 });
 
@@ -848,6 +863,7 @@ test("a narrow terminal gets the box in the band, where Enter on empty cancels",
     await ui.find({ type: "Text", text: /Claude is asking for PARENT_REPO_PAT/u }),
   ).toBeDefined();
   expect(await ui.find({ type: "Text", text: /ctrl\+x then tab/u })).toBeDefined();
+
   await ui.input({ key: "secret", text: "", kind: "submit" });
   world.release();
   const answer = await asking;
@@ -866,6 +882,7 @@ test("a kept value pasted into the prompt or its context is swapped for its plac
     wait: false,
     origin: { kind: "composer" },
   });
+
   expect(world.prompts).toEqual([
     { text: `here is the token: ${tag}`, context: [`a hook's note: ${tag}`] },
   ]);

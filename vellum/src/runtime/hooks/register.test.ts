@@ -720,6 +720,7 @@ describe("a server that ends", () => {
 
     expect(seen.children[0]?.killed()).toBe(true);
     expect(seen.children[1]?.argv.slice(-5)).toEqual(REVIVAL);
+
     answering = true;
     emit(seen, sent());
     await seen.clock.settle();
@@ -800,10 +801,12 @@ describe("a server that ends", () => {
     expect(await $.tool.check({ tool: "Edit", input: { file_path: `${CWD}/src/cli.ts` } })).toEqual(
       { decision: "deny", reason: DENIAL },
     );
+
     await seen.clock.advance(LOST_RETRY_MS);
 
     expect(seen.children[2]?.argv.slice(-5)).toEqual(REVIVAL);
     expect(seen.statuses.at(-1)).toBeUndefined();
+
     emit(seen, sent());
     await seen.clock.settle();
 
@@ -846,7 +849,7 @@ describe("a server that ends", () => {
       spawn: async (child, run) => {
         if (run === 2) await seen.clock.sleep(1_000);
 
-        return STARTS(child, run);
+        return await STARTS(child, run);
       },
     });
 
@@ -944,6 +947,7 @@ describe("the band above the prompt", () => {
     await seen.clock.settle();
 
     expect(await drawn.text()).toBe("vellum │ plan draft │ Drafting │ Review page ↗");
+
     const pill = { text: "In review", tone: "neutral" } as const;
     server?.write(stage(inReview(2), { pill, segments: ["plan v2 · in review"] }));
     await seen.clock.settle();
@@ -971,6 +975,7 @@ describe("the band above the prompt", () => {
     const drawn = await band($);
 
     expect(await drawn.text()).toBe("vellum │ Review page ↗");
+
     await $.skill.prompt(STOP_PROMPT);
 
     expect([await drawn.text(), await drawn.href()]).toEqual(["", undefined]);
@@ -1030,6 +1035,7 @@ describe("command.run", () => {
     await seen.clock.settle();
 
     expect(seen.children[0]?.killed()).toBe(true);
+
     await $.skill.prompt(START_PROMPT);
 
     expect(seen.children[1]?.argv.slice(-5)).toEqual(REVIVAL);
@@ -1166,6 +1172,7 @@ describe("what the reviewer sends comes back as a prompt", () => {
 
     expect(seen.children[0]?.argv.slice(-5)).toEqual(REVIVAL);
     expect(seen.prompts, "read past the record, from the file").toEqual(["Reviewer: Q2: no"]);
+
     seen.children[0]?.write(channelLine({ seq: 2, entry: told("Reviewer: Q2: no") }));
     emit(seen, told("Reviewer: Q3: maybe"));
     await seen.clock.settle();
@@ -1238,6 +1245,7 @@ describe("what the reviewer sends comes back as a prompt", () => {
     await seen.clock.settle();
 
     expect(seen.store.has(`session:${SESSION_ID}`)).toBe(true);
+
     seen.refuseStore = undefined;
     await seen.clock.advance(HEARTBEAT_MS);
 
@@ -1304,6 +1312,7 @@ describe("what the reviewer sends comes back as a prompt", () => {
     await seen.clock.settle();
 
     expect(seen.prompts).toEqual([]);
+
     seen.children[0]?.print(whole.slice(20));
     await seen.clock.settle();
 
@@ -1330,6 +1339,7 @@ describe("what the reviewer sends comes back as a prompt", () => {
     await seen.clock.settle();
 
     expect(seen.prompts).toEqual([]);
+
     seen.drop = undefined;
     await seen.clock.advance(HEARTBEAT_MS);
 
@@ -1342,8 +1352,11 @@ describe("every shell command starts at the project's root while the mode holds"
   test("/vellum:start sets the variable once the server is up, /vellum:stop unsets it", async ($, on) => {
     const seen = world(on);
     await $.skill.prompt(START_PROMPT);
+
     expect(seen.env.get(PIN)).toBe("1");
+
     await $.skill.prompt(STOP_PROMPT);
+
     expect(seen.env.has(PIN)).toBe(false);
   });
 
@@ -1352,20 +1365,25 @@ describe("every shell command starts at the project's root while the mode holds"
     await $.skill.prompt(START_PROMPT);
     emit(seen, approved(1));
     await seen.clock.settle();
+
     expect(seen.env.has(PIN)).toBe(false);
   });
 
   test("a launch that fails never sets it", async ($, on) => {
     const seen = world(on, { spawn: () => REFUSED });
     await $.skill.prompt(START_PROMPT);
+
     expect(seen.envWrites).toEqual([]);
   });
 
   test("a variable the person set is theirs: neither the way in nor the way out touches it", async ($, on) => {
     const seen = world(on, { env: { [PIN]: "true" } });
     await $.skill.prompt(START_PROMPT);
+
     expect(seen.store.get(`session:${SESSION_ID}`)).toMatchObject({ pinnedCwd: false });
+
     await $.skill.prompt(STOP_PROMPT);
+
     expect(seen.envWrites).toEqual([]);
   });
 
@@ -1373,6 +1391,7 @@ describe("every shell command starts at the project's root while the mode holds"
     const seen = world(on, { stored: storedSession(), env: { [PIN]: "1" } });
     await $.session.start(SESSION);
     await $.skill.prompt(STOP_PROMPT);
+
     expect(seen.env.has(PIN)).toBe(false);
   });
 
@@ -1387,8 +1406,11 @@ describe("every shell command starts at the project's root while the mode holds"
     await $.skill.prompt(START_PROMPT);
     seen.id = OTHER_ID;
     await $.session.start(SESSION);
+
     expect(seen.env.get(PIN)).toBe("1");
+
     await $.skill.prompt(STOP_PROMPT);
+
     expect(seen.env.has(PIN)).toBe(false);
   });
 

@@ -136,6 +136,7 @@ describe("camera", () => {
   test("entering a view starts from the picture on screen and ends on the view", () => {
     const cam = go(IDLE, "app", 1000);
     expectSameScreen(at(null), shown(cam, 1000));
+
     expect(camera(cam, { type: "tick", now: 1700 }, between)).toEqual({
       kind: "idle",
       image: { ...imageOf("app"), op: 1, other: { space: null, op: 0 } },
@@ -144,8 +145,11 @@ describe("camera", () => {
 
   test("the views cross-fade during the middle third only", () => {
     const cam = go(IDLE, "app", 0);
+
     expect([opacityOf(shown(cam, 200), null), opacityOf(shown(cam, 200), "app")]).toEqual([1, 0]);
+
     const mid = shown(cam, 350);
+
     expect(opacityOf(mid, null)).toBeGreaterThan(0);
     expect(opacityOf(mid, "app")).toBeGreaterThan(0);
     expect([opacityOf(shown(cam, 500), null), opacityOf(shown(cam, 500), "app")]).toEqual([0, 1]);
@@ -202,6 +206,7 @@ describe("camera", () => {
     const inApp: Camera = { kind: "idle", image: at("app") };
     const cam = go(inApp, null, 0);
     expectSameScreen(inApp.image, shown(cam, 0));
+
     expect(camera(cam, { type: "tick", now: 700 }, between)).toEqual({
       kind: "idle",
       image: { ...imageOf(null), op: 1, other: { space: "app", op: 0 } },

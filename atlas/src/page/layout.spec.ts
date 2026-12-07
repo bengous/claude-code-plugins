@@ -40,7 +40,9 @@ async function bunLayouter(): Promise<Layouter> {
         onmessage: null,
         postMessage: (m: Packet) => {
           port = made;
-          setTimeout(() => self.onmessage?.call(self, new MessageEvent("message", { data: m })), 0);
+          setTimeout(() => {
+            self.onmessage?.call(self, new MessageEvent("message", { data: m }));
+          }, 0);
         },
       };
 
@@ -165,6 +167,7 @@ describe("elkLayered", () => {
       const laid = await elkLayered(leaves, edgesOf(view, leaves), ASPECT, elk);
 
       expect(astray(leaves, laid), `view ${id}`).toEqual([]);
+
       checked.push(id);
     }
 
@@ -258,9 +261,11 @@ describe("elkLayered by rank", () => {
     const unranked = chain.map((l) => leaf(l.id, null));
 
     const wrapped = await elkLayered(unranked, edges, 0.5, elk, "RIGHT");
+
     expect(disordered(chain, wrapped, "RIGHT")).not.toEqual([]);
 
     const whole = await elkLayered(chain, edges, 0.5, elk, "RIGHT");
+
     expect(disordered(chain, whole, "RIGHT")).toEqual([]);
   });
 

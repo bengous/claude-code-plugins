@@ -85,7 +85,7 @@ export interface Unbumped {
 }
 
 interface CatalogFile {
-  readonly plugins: readonly { readonly name?: string; readonly source: string }[];
+  readonly plugins: { readonly name?: string; readonly source: string }[];
 }
 
 interface ManifestFile {
@@ -212,7 +212,8 @@ function jsonAt<Content>(repo: PluginDir, commit: CommitId, path: string): Conte
   const text = git(repo, ["show", `${commit}:${path}`]);
 
   try {
-    return JSON.parse(text);
+    // SAFETY: the caller names as `Content` the shape the repository's file at `path` has, which a field of it is checked for.
+    return JSON.parse(text) as Content;
   } catch (error) {
     throw new Error(`${path} at ${commit}: not JSON`, { cause: error });
   }

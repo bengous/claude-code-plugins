@@ -66,7 +66,7 @@ function pull(number: number, fields: Partial<ApiListedPull> = {}): ApiListedPul
     number,
     state: "open",
     draft: false,
-    head: { sha: HEAD },
+    head: { sha: HEAD, ref: "feature/x" },
     labels: [{ name: "tier:human" }],
     ...fields,
   };
@@ -79,14 +79,14 @@ function issue(number: number, fields: Partial<ApiIssue> = {}): ApiIssue {
     html_url: `https://github.com/o/r/issues/${number}`,
     state: "open",
     created_at: BEFORE,
-    labels: [],
+    labels: [{ name: "proposed" }],
     user: { login: "bengous" },
     ...fields,
   };
 }
 
-/** A brief as owner-brief.ts renders it: pulls 7, 8 and 9 at HEAD, issues 10 and 11. */
-function brief(fields: Partial<ApiBrief> = {}): ApiBrief {
+/** A brief as owner-brief.ts renders it: pulls 7, 8 and 9 at HEAD, issues 10 and 11 proposed, or `issues`. */
+function brief(fields: Partial<ApiBrief> = {}, issues: readonly number[] = [10, 11]): ApiBrief {
   const pulls = [7, 8, 9].map((number) => ({
     number,
     title: `Pull ${number}`,
@@ -96,7 +96,7 @@ function brief(fields: Partial<ApiBrief> = {}): ApiBrief {
     diagrams: [],
   }));
 
-  const unready = [10, 11].map((number) => ({
+  const proposed = issues.map((number) => ({
     number,
     title: `Issue ${number}`,
     url: `u${number}`,
@@ -113,7 +113,8 @@ function brief(fields: Partial<ApiBrief> = {}): ApiBrief {
       {
         waiting: pulls,
         merged: [],
-        unready,
+        proposed,
+        others: 0,
         reports: [{ number: 12, title: "Report", url: "u12" }],
       },
       "bengous",
@@ -174,16 +175,18 @@ const writes = (calls: readonly string[][]): string[][] =>
   calls.filter((call) => call.includes("-X"));
 
 describe("answerOf", () => {
-  test.each<[string, boolean, number[]]>([
-    ["ok", true, []],
-    ["OK, except #647", true, [647]],
-    ["oui sauf #3 et #4, et encore #3", true, [3, 4]],
-    ["Yes!", true, []],
-    ["okay", false, []],
-    ["not ok", false, []],
-    ["", false, []],
-  ])("%p accepts %p and leaves %p", (body, accepts, left) => {
-    expect(answerOf(body)).toEqual({ accepts, left });
+  test.each<[string, boolean, boolean, number[]]>([
+    ["ok", true, false, []],
+    ["OK, except #647", true, false, [647]],
+    ["oui sauf #3 et #4, et encore #3", true, false, [3, 4]],
+    ["Yes!", true, false, []],
+    ["go", false, true, []],
+    ["Lance sauf #12", false, true, [12]],
+    ["okay", false, false, []],
+    ["not ok", false, false, []],
+    ["", false, false, []],
+  ])("%p accepts %p, starts %p and leaves %p", (body, accepts, starts, left) => {
+    expect(answerOf(body)).toEqual({ accepts, starts, left });
   });
 });
 
@@ -211,7 +214,7 @@ describe("judgePull and judgeIssue", () => {
   });
 
   test.each<[string, ApiListedPull, ApiApprovalRun[], Verdict]>([
-    ["pushed since", pull(7, { head: { sha: PUSHED } }), waiting(), "stale"],
+    ["pushed since", pull(7, { head: { sha: PUSHED, ref: "feature/x" } }), waiting(), "stale"],
     ["closed", pull(7, { state: "closed" }), waiting(), "stale"],
     [
       "already approved on a brief, its gate green",
@@ -250,8 +253,15 @@ describe("judgePull and judgeIssue", () => {
       "late",
     );
     expect(
-      judgeIssue(listed, issue(10, { labels: [{ name: "in-progress" }] }), posted, "bengous", ok),
+      judgeIssue(
+        listed,
+        issue(10, { labels: [{ name: "proposed" }, { name: "in-progress" }] }),
+        posted,
+        "bengous",
+        ok,
+      ),
     ).toBe("stale");
+    expect(judgeIssue(listed, issue(10, { labels: [] }), posted, "bengous", ok)).toBe("stale");
     expect(
       judgeIssue(listed, issue(10, { user: { login: "someone" } }), posted, "bengous", ok),
     ).toBe("stale");
@@ -264,7 +274,7 @@ const decideGithub = (said: ApiDecisionComment, listed: ApiBrief = brief()) => (
   "repos/o/r/issues/600": listed,
   "repos/o/r/pulls/7": pull(7),
   "repos/o/r/pulls/8": pull(8),
-  "repos/o/r/pulls/9": pull(9, { head: { sha: PUSHED } }),
+  "repos/o/r/pulls/9": pull(9, { head: { sha: PUSHED, ref: "feature/x" } }),
   [`repos/o/r/commits/${HEAD}/check-runs`]: pages(waiting()),
   "repos/o/r/issues/10": issue(10),
   "repos/o/r/issues/11": issue(11, { created_at: AFTER }),
@@ -275,7 +285,7 @@ const refused = (): Promise<void> =>
   Promise.reject(new Error("the secrets AGENTS_APP_ID and AGENTS_APP_KEY are not set"));
 
 describe("decide", () => {
-  test("the owner's ok approves each listed pull request at its head but the one he names, and starts each issue", async () => {
+  test("the owner's ok approves each listed pull request at its head but the one he names, and starts no issue", async () => {
     const { gh, calls } = fakeGh(decideGithub(comment("ok except #8")));
 
     const restarted: number[] = [];
@@ -292,7 +302,7 @@ describe("decide", () => {
       4242,
     );
 
-    expect(outcome.started).toEqual([10]);
+    expect(outcome.started).toEqual([]);
 
     const approvals = writes(calls).filter((call) => call.includes("repos/o/r/check-runs"));
 
@@ -306,6 +316,27 @@ describe("decide", () => {
       ]),
     );
     expect(restarted).toEqual([7]);
+    expect(calls.some((call) => call.some((arg) => arg.includes("issues/10")))).toBe(false);
+
+    const body =
+      writes(calls)
+        .find((call) => call.includes("PATCH"))
+        ?.find((arg) => arg.startsWith("body=")) ?? "";
+
+    expect(body).toContain("- Approved at the head listed: #7\n- Refused, left waiting: #8\n");
+    expect(body).toContain("- Not approved: it moved or no longer waits on you: #9");
+    expect(body).not.toContain("Started");
+    expect(body).not.toContain("did not start again");
+    expect(itemsOf(body)).toEqual(itemsOf(brief().body ?? ""));
+  });
+
+  test("the owner's go starts each proposed issue but the late one, and approves no pull request", async () => {
+    const { gh, calls } = fakeGh(decideGithub(comment("go")));
+
+    const outcome = await decide(gh, refused, "o/r", "bengous", 4242);
+
+    expect(outcome.started).toEqual([10]);
+    expect(writes(calls).filter((call) => call.includes("repos/o/r/check-runs"))).toEqual([]);
     expect(writes(calls)).toContainEqual([
       "api",
       "-X",
@@ -321,11 +352,44 @@ describe("decide", () => {
         .find((call) => call.includes("PATCH"))
         ?.find((arg) => arg.startsWith("body=")) ?? "";
 
-    expect(body).toContain("- Approved at the head listed: #7\n- Refused, left waiting: #8\n");
-    expect(body).toContain("- Not approved: it moved or no longer waits on you: #9");
     expect(body).toContain("- Started: #10\n- Not started: opened after this brief: #11");
-    expect(body).not.toContain("did not start again");
-    expect(itemsOf(body)).toEqual(itemsOf(brief().body ?? ""));
+    expect(body).not.toContain("Approved");
+  });
+
+  test("past the cap, go starts no issue and the decision says so; naming one brings it under", async () => {
+    const listed = brief({}, [10, 13, 14]);
+
+    const answers = {
+      ...decideGithub(comment("go"), listed),
+      "repos/o/r/issues/13": issue(13),
+      "repos/o/r/issues/14": issue(14),
+    };
+
+    const { gh, calls } = fakeGh(answers);
+
+    expect((await decide(gh, refused, "o/r", "bengous", 4242)).started).toEqual([]);
+    expect(writes(calls).filter((call) => call.some((arg) => arg.endsWith("/labels")))).toEqual([]);
+    expect(
+      writes(calls)
+        .find((call) => call.includes("PATCH"))
+        ?.find((arg) => arg.startsWith("body=")),
+    ).toContain(
+      "- Not started: more than 2 issues to start, so none started; name the ones to leave: #10, #13, #14",
+    );
+
+    const named = fakeGh({ ...answers, "repos/o/r/issues/comments/4242": comment("go #14") });
+
+    expect((await decide(named.gh, refused, "o/r", "bengous", 4242)).started).toEqual([10, 13]);
+  });
+
+  test("a go on a brief whose issues are no longer proposed starts none of them", async () => {
+    const { gh, calls } = fakeGh({
+      ...decideGithub(comment("go")),
+      "repos/o/r/issues/10": issue(10, { labels: [] }),
+    });
+
+    expect((await decide(gh, refused, "o/r", "bengous", 4242)).started).toEqual([]);
+    expect(writes(calls).filter((call) => call.some((arg) => arg.endsWith("/labels")))).toEqual([]);
   });
 
   test("a gate that does not start again is written in the brief's decision", async () => {
@@ -359,6 +423,7 @@ describe("decide", () => {
       const { gh, calls } = fakeGh(answers);
 
       await decide(gh, refused, "o/r", "bengous", 4242);
+
       expect(writes(calls)).toEqual([]);
     }
   });
@@ -552,7 +617,10 @@ interface Workflow {
 }
 
 async function workflowOf(file: string): Promise<Workflow> {
-  return parse(await Bun.file(join(import.meta.dir, "../../.github/workflows", file)).text());
+  // SAFETY: each workflow parses as a mapping of the fields `Workflow` names; a test that reads a missing one fails on its value.
+  return parse(
+    await Bun.file(join(import.meta.dir, "../../.github/workflows", file)).text(),
+  ) as Workflow;
 }
 
 const SCRIPTS =

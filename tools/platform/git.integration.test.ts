@@ -147,9 +147,13 @@ describe("git and gitSync", () => {
 
     const thrown = [
       await git(["--version"], options).catch((cause: unknown) => cause),
-      thrownBy(() => gitSync(["--version"], options)),
+      thrownBy(() => {
+        gitSync(["--version"], options);
+      }),
       await gitRead(["--version"], options).catch((cause: unknown) => cause),
-      thrownBy(() => gitReadSync(["--version"], options)),
+      thrownBy(() => {
+        gitReadSync(["--version"], options);
+      }),
     ];
 
     expect(thrown.map((cause) => cause instanceof GitMissingError && messageOf(cause))).toEqual(
@@ -216,7 +220,9 @@ describe("gitRead and gitReadSync", () => {
       (cause: unknown) => cause,
     );
 
-    const failureSync = thrownBy(() => gitReadSync(["rev-parse", "--verify", "nope"], { cwd }));
+    const failureSync = thrownBy(() => {
+      gitReadSync(["rev-parse", "--verify", "nope"], { cwd });
+    });
 
     expect(failure).toBeInstanceOf(GitError);
     expect(failureSync).toBeInstanceOf(GitError);

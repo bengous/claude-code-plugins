@@ -11,17 +11,19 @@
  * hour began, so a delayed or repeated schedule posts once. The brief lists:
  *
  * - each ready pull request against the base labelled `tier:human`, without `human-approved` or `needs-human`,
- *   whose newest `test` and `review` runs are green and whose `owner-gate` has ended on its head: its link, its
- *   head commit, the reason the gate gave (the `Tier human` notice of its run) and the diagrams of its body (`diagramsOf`);
- *   body, when it has one;
+ *   whose newest `test` and `review` runs are green, whose `owner-gate` has ended on its head and whose review
+ *   threads are all resolved: its link, its head commit, the reason the gate gave (the `Tier human` notice of its
+ *   run) and the diagrams of its body (`diagramsOf`);
  * - each pull request merged into the base since the previous brief without his `human-approved` label, nor his
  *   own merge of a Renovate `major`;
- * - each open issue he wrote that no `ready` or `in-progress` label moves yet;
+ * - each open issue he wrote labelled `proposed` that no `ready` or `in-progress` label moves yet: the issues an
+ *   agent proposes he start, at most `MAX_STARTS` of which one comment starts; his other open issues are a count;
  * - each ready pull request against the base labelled `exploratory` without `merge-report`: a report
  *   `report-hold.ts` holds for him to read, comment and close, which no comment of his on the brief approves.
  *
- * A brief with nothing to list is not posted. A posted brief mentions him once, says how his comment decides it
- * (`owner-decision.ts`), and closes the previous one. Each
+ * A brief with nothing to list is not posted. A posted brief mentions him once, says how his comments decide it
+ * (`owner-decision.ts`): one word approves the pull requests, another starts the issues. It closes the previous
+ * one. Each
  * item ends with a marker, `<!-- brief:<kind> <number> [<sha>] -->`, which `itemsOf` reads back. Nothing of a pull
  * request's code runs: everything is read through GitHub's REST API, and the titles are quoted so none mentions.
  */
@@ -41,6 +43,7 @@ import {
   previousBriefOf,
   RELEASE_LABEL,
   REPORT_LABEL,
+  reviewStateOf,
   waitsOnLabel,
 } from "./owner-mention.ts";
 
@@ -49,6 +52,15 @@ import {
  * need not guess them in a language not his own.
  */
 export const ACCEPT: readonly string[] = ["ok", "oui", "yes"];
+
+/** The first words of an owner's comment on a brief that start its proposed issues, and approve no pull request. */
+export const START: readonly string[] = ["go", "lance"];
+
+/** The label of an issue an agent proposes the owner start: his brief lists it, his `go` starts it. */
+export const PROPOSED_LABEL = "proposed";
+
+/** The most issues one comment starts: past it, `owner-decision.ts` starts none. */
+export const MAX_STARTS = 2;
 
 /** GitHub refuses an issue body past 65536 characters: past this, the brief drops its diagrams. */
 export const MAX_BODY = 60_000;
@@ -133,7 +145,9 @@ export interface Report {
 export interface Brief {
   readonly waiting: readonly Waiting[];
   readonly merged: readonly Merged[];
-  readonly unready: readonly Unready[];
+  readonly proposed: readonly Unready[];
+  /** The owner's other open issues that wait on his `ready`: a count, which no comment starts. */
+  readonly others: number;
   readonly reports: readonly Report[];
 }
 
@@ -222,6 +236,11 @@ export function unreadyOf(issues: readonly ApiIssue[]): Unready[] {
   );
 }
 
+/** The issues of the owner proposed to start: those that wait on his `ready`, labelled `proposed`. */
+export function proposedOf(issues: readonly ApiIssue[]): Unready[] {
+  return unreadyOf(issues.filter((issue) => namesOf(issue.labels).includes(PROPOSED_LABEL)));
+}
+
 /** The ready pull requests held as reports: labelled `exploratory`, without the owner's `merge-report`. */
 export function reportsOf(pulls: readonly ApiOpenPull[]): Report[] {
   return pulls.flatMap((pull) => {
@@ -275,11 +294,13 @@ function fenceOf(diagram: string): string {
 
 const short = (sha: string): string => sha.slice(0, 7);
 
+const words = (list: readonly string[]): string => list.map((word) => `\`${word}\``).join(", ");
+
 export function isEmpty(listed: Brief): boolean {
   return (
     listed.waiting.length === 0 &&
     listed.merged.length === 0 &&
-    listed.unready.length === 0 &&
+    listed.proposed.length === 0 &&
     listed.reports.length === 0
   );
 }
@@ -290,15 +311,13 @@ export function render(listed: Brief, owner: string, since: Date, diagrams = tru
     `@${owner} what waits on you, and what merged without you since ${since.toISOString()}.`,
   ];
 
-  if (listed.waiting.length > 0 || listed.unready.length > 0) {
+  if (listed.waiting.length > 0) {
     lines.push(
       "",
-      `Comment ${ACCEPT.map((word) => `\`${word}\``).join(", ")} on this brief: it approves each pull request that waits on your \`human-approved\` at the head it shows and starts each issue that waits on \`ready\`. Name an item to leave it waiting: \`${ACCEPT[0]} #123\`.`,
+      `## Ready to merge, waits on your \`human-approved\` (${listed.waiting.length})`,
+      "",
+      `Comment ${words(ACCEPT)} on this brief: it approves each pull request below at the head it shows, and starts no issue. Name one to leave it waiting: \`${ACCEPT[0]} #123\`.`,
     );
-  }
-
-  if (listed.waiting.length > 0) {
-    lines.push("", `## Waits on your \`human-approved\` (${listed.waiting.length})`);
 
     for (const pull of listed.waiting) {
       lines.push(
@@ -332,12 +351,20 @@ export function render(listed: Brief, owner: string, since: Date, diagrams = tru
     }
   }
 
-  if (listed.unready.length > 0) {
-    lines.push("", `## Your issues that wait on \`ready\` (${listed.unready.length})`, "");
+  if (listed.proposed.length > 0) {
+    lines.push(
+      "",
+      `## Issues proposed to start (${listed.proposed.length})`,
+      "",
+      listed.proposed.length > MAX_STARTS
+        ? `More than ${MAX_STARTS} are proposed: a comment starts at most ${MAX_STARTS}, so ${words(START)} starts none. Name the ones to leave until ${MAX_STARTS} remain: \`${START[0]} #123\`.`
+        : `Comment ${words(START)} on this brief, apart from your \`${ACCEPT[0]}\`: it labels each issue below \`ready\`, which starts a session on it. Name one to leave it: \`${START[0]} #123\`.`,
+      "",
+    );
 
-    for (const issue of listed.unready) {
+    for (const issue of listed.proposed) {
       lines.push(
-        `- [#${issue.number}](${issue.url}) ${quote(issue.title)}: \`${ACCEPT[0]}\` starts it, \`#${issue.number}\` leaves it. <!-- brief:issue ${issue.number} -->`,
+        `- [#${issue.number}](${issue.url}) ${quote(issue.title)} <!-- brief:issue ${issue.number} -->`,
       );
     }
   }
@@ -350,6 +377,13 @@ export function render(listed: Brief, owner: string, since: Date, diagrams = tru
         `- [#${pull.number}](${pull.url}) ${quote(pull.title)}: read it, then comment on it and close it; no comment here approves it, your \`${RELEASE_LABEL}\` label lands it. <!-- brief:report ${pull.number} -->`,
       );
     }
+  }
+
+  if (listed.others > 0) {
+    lines.push(
+      "",
+      `Your other open issues that wait on \`ready\`: ${listed.others}. No comment here starts them.`,
+    );
   }
 
   const body = lines.join("\n");
@@ -432,6 +466,9 @@ export async function gather(
 
     if (!waitsOnLabel(pull, runs)) continue;
 
+    // Not ready to merge: GitHub merges it only once each thread is resolved, whatever his label says.
+    if ((await reviewStateOf(gh, repo, pull.number)).threads > 0) continue;
+
     const gate = gateRunOf(runs);
 
     const annotations =
@@ -460,7 +497,15 @@ export async function gather(
     await pagesOf<ApiIssue[]>(gh, `repos/${repo}/issues?state=open&creator=${owner}&per_page=100`)
   ).flat();
 
-  return { waiting, merged, unready: unreadyOf(issues), reports };
+  const proposed = proposedOf(issues);
+
+  return {
+    waiting,
+    merged,
+    proposed,
+    others: unreadyOf(issues).length - proposed.length,
+    reports,
+  };
 }
 
 /** A day back, when no brief was ever posted. */
@@ -508,7 +553,7 @@ export async function brief(gh: Gh, args: Args, now: Date): Promise<string> {
     ]);
   }
 
-  return `posted #${created.number}: ${listed.waiting.length} waiting, ${listed.merged.length} merged, ${listed.unready.length} issues, ${listed.reports.length} reports`;
+  return `posted #${created.number}: ${listed.waiting.length} waiting, ${listed.merged.length} merged, ${listed.proposed.length} proposed, ${listed.others} other issues, ${listed.reports.length} reports`;
 }
 
 export interface Args {

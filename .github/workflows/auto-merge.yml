@@ -5,7 +5,8 @@ name: Auto-merge
 # becomes one that can be armed: opened, reopened or marked ready, its base changed to dev, as a stack's upper layer is,
 # or its needs-human label taken off. pull_request_target runs this file as dev holds it; no code of the pull request is
 # checked out. scripts/ci/arm-auto-merge.ts decides, from dev, and leaves a draft, Renovate's pull requests, a
-# needs-human one and one the factory stopped that the owner has not restarted with a comment of his as they are.
+# release's, which scripts/release.ts merges itself, a needs-human one and one the factory stopped that the owner has
+# not restarted with a comment of his as they are.
 # If the App fails, owner-mention.yml remains the net.
 on:
   pull_request_target:
