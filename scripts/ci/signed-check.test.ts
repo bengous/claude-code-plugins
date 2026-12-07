@@ -165,6 +165,7 @@ test("every job that reads the App's key runs in the environment only dev reache
   expect(readers.toSorted()).toEqual([
     "auto-merge.yml:arm",
     "dispatch.yml:dispatch",
+    "merge-net.yml:merge",
     "owner-gate.yml:owner-gate",
     "review-relaunch.yml:relaunch",
   ]);

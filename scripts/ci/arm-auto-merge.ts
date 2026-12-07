@@ -177,20 +177,24 @@ export const MERGE =
 /** GitHub's refusal to arm a pull request that can merge now. */
 export const CLEAN_STATUS = "clean status";
 
-/** Runs a mutation on the pull request, and returns GitHub's refusal, `null` when it took it. */
+/**
+ * Runs a mutation on the pull request, `id`, with the `variables` its query names beside it, and returns GitHub's
+ * refusal, `null` when it took it.
+ */
 export async function mutate(
   fetch: Fetch,
   url: string,
   headers: Readonly<Record<string, string>>,
   query: string,
   id: string,
+  variables: Readonly<Record<string, string>> = {},
 ): Promise<string | null> {
   // SAFETY: a GraphQL response carries `errors` when the mutation failed, and answers HTTP 200 all the same.
   const result = JSON.parse(
     await call(fetch, url, {
       method: "POST",
       headers,
-      body: JSON.stringify({ query, variables: { id } }),
+      body: JSON.stringify({ query, variables: { ...variables, id } }),
     }),
   ) as { readonly errors?: readonly { readonly message: string }[] };
 

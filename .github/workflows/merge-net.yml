@@ -1,0 +1,43 @@
+name: Merge net
+# GitHub's auto-merge, which auto-merge.yml arms, sometimes leaves a pull request open whose every rule is met, and
+# records no reason: the owner then merges it by hand. Each time CI, the review or the owner gate ends, this workflow
+# waits a minute for GitHub's own merge, then has the factory's App merge, at the head it read, each armed pull
+# request against dev that GitHub still reports mergeable. The ruleset judges that merge as it judges auto-merge's.
+# workflow_run runs this file as it is on dev; no code of a pull request is checked out. scripts/ci/merge-net.ts
+# decides, from dev.
+on:
+  workflow_run:
+    workflows: ["CI", "Code Review", "Owner gate"]
+    types: [completed]
+# One run at a time: GitHub keeps the newest one waiting, which reads every pull request again.
+concurrency:
+  group: merge-net
+  cancel-in-progress: false
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    # The App's key, which only a run on dev reaches: a workflow a pull request adds runs on its merge ref.
+    environment:
+      name: factory
+      deployment: false
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BASE: dev
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: dev
+          sparse-checkout: |
+            scripts/ci/merge-net.ts
+            scripts/ci/arm-auto-merge.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@v2.2.0
+      - name: Merge each armed pull request GitHub left open though it can merge it
+        env:
+          APP_ID: ${{ secrets.AGENTS_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
+        run: bun ./scripts/ci/merge-net.ts --repo "$REPO" --base "$BASE"
