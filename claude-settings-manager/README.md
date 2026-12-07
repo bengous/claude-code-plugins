@@ -110,7 +110,7 @@ For sync, check, and validate operations, use `settings-manager` directly (see M
 
 ## Manual Usage
 
-The `settings-manager` script can be used directly without slash commands.
+The `settings-manager` script can be used directly without slash commands: `scripts/settings-manager.ts` in the plugin, or `settings-manager` on your PATH once `setup --install-global` installed it.
 
 ### Setup
 
@@ -232,7 +232,8 @@ your-project/
 │   └── settings.json        # Generated (don't edit)
 ├── scripts/
 │   ├── claude/
-│   │   └── settings-sync.sh
+│   │   ├── settings-sync.sh
+│   │   └── settings-manager.js  # Copy of the tool the sync script runs
 │   └── git/
 │       └── block-settings-json.sh
 ├── lefthook.yml             # or .husky/pre-commit
@@ -245,6 +246,8 @@ your-project/
 your-dotfiles/
 ├── dot_claude/
 │   └── __settings.jsonc     # Edit this (chezmoi source)
+├── dot_local/bin/
+│   └── settings-manager.js  # Copy of the tool the run_onchange_ script runs
 ├── run_onchange_after_claude-settings.sh.tmpl
 └── .chezmoiignore
 ```
@@ -269,7 +272,7 @@ SETTINGS_BYPASS=1 git commit -m "Emergency settings fix"
 
 ## Requirements
 
-- Node.js (for JSONC parsing)
+- [Bun](https://bun.sh) (runs `settings-manager` and the scripts `setup` generates)
 - Git (for hook-based workflows)
 - lefthook, husky, or chezmoi (depending on your setup)
 - Claude Code CLI (optional, for AI error explanations)
