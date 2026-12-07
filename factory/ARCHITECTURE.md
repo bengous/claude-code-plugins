@@ -4,7 +4,7 @@
 
 ## Lanes
 
-Six actors write to the repository, each with its own identity. GitHub tells them apart by login and by the app a write goes through, and every gate reads that pair rather than trusting what a text says.
+Seven actors write to the repository, each with its own identity. GitHub tells them apart by login and by the app a write goes through, and every gate reads that pair rather than trusting what a text says.
 
 ```mermaid
 flowchart TB
@@ -18,11 +18,13 @@ flowchart TB
     CA[Claude GitHub App: the owner's login, through an app]
     GA[workflows on the default branch: github-actions bot, GITHUB_TOKEN]
     FA[factory App: its own bot, key in the environment factory]
+    AA[agents' App: its own bot, named in the workflows beside the owner]
     B[(default branch: ruleset, CODEOWNERS)]
   end
   O -- ready, human-approved, needs-human off, ok on his brief --> GA
   W -- commits, pull request, replies --> CA
   CA -- pull request --> B
+  AA -- branch, pull request, issue, replies --> B
   GA -- dispatch: fires the routine --> R
   GA -- test, review, owner-gate, conflict status, labels --> B
   FA -- arms auto-merge, owner-gate signed, brief-approved, draft and ready again --> B
@@ -37,6 +39,7 @@ flowchart TB
 | Workflows | `github-actions[bot]`, the job's `GITHUB_TOKEN`, each file as the default branch holds it | checks `test`, `review`, `owner-gate`, the `conflict` status, labels, the brief, the mention | start another workflow: a merge or push made with that token starts no run |
 | Factory App | its own bot; key `AGENTS_APP_ID`/`AGENTS_APP_KEY` in the environment `factory`, deployment branch the default one alone | arm auto-merge, open and close `owner-gate (signed)`, put `brief-approved`, turn a pull request whose review failed before its verdict into a draft and ready again | be read by a pull request's own workflow, which runs on its merge ref |
 | Claude GitHub App | the owner's login | the Worker's and the review's writes | anything the gates take for the owner |
+| Agents' App | its own bot, `AGENT` in `owner-gate.yml` and `review.yml`, beside the owner in `dispatch.yml` and `worker.md` | a branch, a pull request the review and the tier judge as the owner's own, an issue his `ready` starts, replies | any owner move: its login is not his, so none of its labels, comments, closes or readies counts as one |
 
 Trust boundaries, in one line each:
 
@@ -64,7 +67,7 @@ flowchart LR
   M --> U[unclaim.yml: in-progress off]
 ```
 
-**Entry gate.** A Worker starts only on an open issue labelled `ready` by the owner's login with no app, and opened by him; or on an issue `github-actions[bot]` opened as `trunk-red` or `renovate-red`. The Worker checks the same conditions again and claims the issue by swapping `ready` for `in-progress`, so a second fire stops at the gate.
+**Entry gate.** A Worker starts only on an open issue labelled `ready` by the owner's login with no app, and opened by him or under the agents' App; or on an issue `github-actions[bot]` opened as `trunk-red` or `renovate-red`. The Worker checks the same conditions again and claims the issue by swapping `ready` for `in-progress`, so a second fire stops at the gate.
 
 **Exit gates.** The ruleset of the default branch requires `test`, `review`, `owner-gate` and `owner-gate (signed)`, every review thread resolved, squash alone. `owner-gate` gives the head commit a tier: `tier:low` merges once green; `tier:human` waits for the owner's `human-approved` on that head, or his `ok` on the brief that lists it. Any push removes the approval.
 

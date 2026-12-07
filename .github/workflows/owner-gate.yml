@@ -28,6 +28,8 @@ jobs:
       ACTION: ${{ github.event.action }}
       AUTHOR: ${{ github.event.pull_request.user.login }}
       OWNER: bengous
+      # A second identity the owner's agents write under: its own bot, never his login.
+      AGENT: bengous-local-agents[bot]
     steps:
       # The tier rules, the signer and the reader of the owner's approval on his brief alone, from dev: the pull
       # request's code is never checked out, and no file of
@@ -66,7 +68,8 @@ jobs:
           echo "$out"
           echo "id=$(tail -n1 <<<"$out")" >> "$GITHUB_OUTPUT"
       # The classifier and the review spend the owner's token, so a move of his starts them. A pull request
-      # opened under his login gets both. A dependency update of Renovate, from the configuration he wrote, is
+      # opened under his login, or under his agents' own identity, gets both; no label or comment of that identity
+      # counts as his. A dependency update of Renovate, from the configuration he wrote, is
       # low past the floor, or gets the classifier when a major or a replacement, and the review too once the gate
       # holds it for him. His ready label on a
       # pull request he did not open gets it the review alone, and leaves the merge to him. review.yml reads
@@ -78,6 +81,8 @@ jobs:
           who=other
           if [ "$AUTHOR" = "$OWNER" ]; then
             who=owner
+          elif [ "$AUTHOR" = "$AGENT" ]; then
+            who=agent
           elif [ "$AUTHOR" = "renovate[bot]" ]; then
             # Anyone with write access can push to a branch Renovate opened. Renovate commits through
             # GitHub's API, which signs for it: a commit of anyone else makes the pull request someone else's.
@@ -90,7 +95,7 @@ jobs:
             --jq '.[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "ready") | "\(.event) \(.performed_via_github_app == null) \(.actor.login)"' | tail -n1)
           if [ "$last" = "labeled true $OWNER" ]; then ready=true; fi
           by=""
-          if [ "$who" = owner ]; then
+          if [ "$who" = owner ] || [ "$who" = agent ]; then
             by=author
           elif [ "$ready" = true ]; then
             by=label
