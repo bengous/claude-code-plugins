@@ -374,7 +374,7 @@ async function runTests(
     const code =
       retryJob === undefined
         ? await Bun.spawn(argv, { cwd: repoRoot, stdio: ["inherit", "inherit", "inherit"] }).exited
-        : await retryReported("bun", argv, retryJob, `${retryJob}-${at + 1}`);
+        : await retryReported(argv, retryJob, `${retryJob}-${at + 1}`);
 
     if (code !== 0) return code;
   }
