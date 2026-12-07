@@ -120,11 +120,17 @@ describe("rename and renameSync", () => {
     "a folder Windows holds is renamed again until it lets go, within heldRetryMs",
     async () => {
       const release = holdFolder(join(dir, "from"));
+      const started = performance.now();
       setTimeout(release, 300);
-      await rename(join(dir, "from"), join(dir, "to"), { heldRetryMs: 2000 });
+      // The ceiling leaves seconds past the release: on a CI runner another program, such as a
+      // virus scan of the file just written, can hold the folder a while after this test lets go.
+      await rename(join(dir, "from"), join(dir, "to"), { heldRetryMs: 5000 });
 
       expect(existsSync(join(dir, "to", "held.txt"))).toBe(true);
+      expect(performance.now() - started).toBeGreaterThanOrEqual(250);
     },
+    // Past bun's 5 s and the ceiling, so a folder never let go fails on the rename's own error.
+    10_000,
   );
 
   test.if(WINDOWS)("a folder held past heldRetryMs throws what isHeld names", async () => {
