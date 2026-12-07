@@ -41,16 +41,26 @@ export type Host = {
   /** Where `path` lands, relative to the session's working directory, every link followed; `null` for nowhere. */
   readonly place: (path: string) => Promise<string | null>;
   readonly exists: (path: string) => Promise<boolean>;
-  /** The live server of `folder` the store keeps, `null` when it keeps none that reads. */
-  readonly mapRecord: (folder: string) => Promise<MapRecord | null>;
+  /**
+   * What the store keeps of `folder`, its live server or a claim, `null` when it keeps none that
+   * reads, and the version the key stands at, 0 while unset.
+   */
+  readonly mapRecord: (folder: string) => Promise<Versioned>;
   readonly storeSet: (key: string, value: MapRecord | SessionRecord | Selection) => Promise<void>;
+  /** Writes `key` only while it stands at `version`, decided under the store's lock across sessions: whether it landed. */
+  readonly storeSetAt: (key: string, value: MapRecord, version: number) => Promise<boolean>;
   readonly storeDelete: (key: string) => Promise<void>;
+  /** Removes `key` only while it stands at `version`: whether it did. */
+  readonly storeDeleteAt: (key: string, version: number) => Promise<boolean>;
   /** The line under the prompt, for a lost board alone; `undefined` clears it. */
   readonly status: (text: string | undefined) => void;
   readonly log: (text: string) => void;
   /** `$.ui.log` to the debug log alone: the server's own lines, read and dropped. */
   readonly debug: (text: string) => void;
 };
+
+/** A map folder's record and the store's version of it. */
+export type Versioned = { readonly record: MapRecord | null; readonly version: number };
 
 /** How long a start waits for the page's address: the first build of a cold cache included. */
 export const START_TIMEOUT_MS = 10_000;
