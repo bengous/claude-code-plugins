@@ -121,6 +121,17 @@ function runScript(action = "run", cwd = project) {
   };
 }
 
+// A slow runner reaches a step seconds late: a test that acts on it waits for it, and fails by
+// name when it never comes, instead of acting on the step before.
+const STEP_WAIT_MS = 10_000;
+
+/** Waits until `reached` holds, polling while the script runs; throws naming `what` past the wait. */
+async function until(what: string, reached: () => boolean): Promise<void> {
+  for (const deadline = Date.now() + STEP_WAIT_MS; !reached(); await Bun.sleep(20)) {
+    if (Date.now() > deadline) throw new Error(`no ${what} after ${STEP_WAIT_MS / 1000} s`);
+  }
+}
+
 /** The script run beside the test, for a test that does something while it works. */
 async function runScriptAsync(action = "run") {
   const proc = Bun.spawn([process.execPath, SCRIPT, action], {
@@ -539,10 +550,11 @@ describe("run", () => {
 
     let seen = runState(statePaths(join(project, ".git")));
 
-    for (let tries = 0; tries < 100 && (seen.kind === "idle" || seen.holder === null); tries++) {
-      await Bun.sleep(20);
+    await until("holder", () => {
       seen = runState(statePaths(join(project, ".git")));
-    }
+
+      return seen.kind !== "idle" && seen.holder !== null;
+    });
 
     await run;
 
@@ -679,7 +691,7 @@ describe("run", () => {
     write(stub("agent-sleep"), "5");
     const run = runScriptAsync();
 
-    for (let tries = 0; tries < 150 && recorded("agent-pids") === ""; tries++) await Bun.sleep(20);
+    await until("agent session", () => recorded("agent-pids") !== "");
     const holder = runState(statePaths(join(project, ".git")));
 
     if (holder.kind !== "running" || holder.holder === null)
@@ -706,7 +718,7 @@ describe("run", () => {
     write(stub("types-held"), "");
     const run = runScriptAsync();
 
-    for (let tries = 0; tries < 150 && recorded("types-pids") === ""; tries++) await Bun.sleep(20);
+    await until("types session", () => recorded("types-pids") !== "");
     const holder = runState(statePaths(join(project, ".git")));
 
     if (holder.kind !== "running" || holder.holder === null)
@@ -728,7 +740,7 @@ describe("run", () => {
     write(stub("types-deaf"), "");
     const run = runScriptAsync();
 
-    for (let tries = 0; tries < 150 && recorded("types-pids") === ""; tries++) await Bun.sleep(20);
+    await until("types session", () => recorded("types-pids") !== "");
     const holder = runState(statePaths(join(project, ".git")));
 
     if (holder.kind !== "running" || holder.holder === null)

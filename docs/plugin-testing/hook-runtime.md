@@ -213,7 +213,11 @@ line says otherwise.
   given `{ ifVersion }` is decided under that lock, across sessions:
   `ifVersion: 0` lands only while the key is unset, so one session alone
   claims it, and `get(key, { isVersioned: true })` reads the version to hand
-  back. Read in `claude-code.d.ts` (`StoreCondition`), not measured.
+  back. Measured on Linux with Claude Code 2.1.339: six `claude -p` sessions
+  of a probe module read the key at version 0, then wrote it at that version
+  1.5 s later, and one write landed; a removal at a version the key does not
+  stand at removes nothing. A version is no counter: it reads as a large
+  number that does not grow from one write to the next.
 
 - Saving a file under `--plugin-dir` prints `<plugin>: reloaded (N hooks: …)`
   and raises `session.start` again for that plugin alone, so a mode kept in

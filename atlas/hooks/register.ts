@@ -49,9 +49,6 @@ export const CRASHES = 3;
 
 export const CRASH_WINDOW_MS = 60_000;
 
-/** How long a claim on a map folder must stand before its session starts the server. */
-export const CLAIM_SETTLE_MS = 300;
-
 /** How often a session reads the claim of another that is starting the server. */
 const CLAIM_POLL_MS = 500;
 
@@ -239,9 +236,17 @@ function hostOf($: EngineInterface): Host {
       );
     },
     exists: (path) => $.fs.exists(path),
-    mapRecord: async (folder) => parseMapRecord(await $.store.get(mapKey(folder))),
+    mapRecord: async (folder) => {
+      const { value, version } = await $.store.get(mapKey(folder), { isVersioned: true });
+
+      return { record: parseMapRecord(value), version };
+    },
     storeSet: (key, value) => $.store.set(key, value),
+    storeSetAt: async (key, value, version) =>
+      (await $.store.set(key, value, { ifVersion: version })).isSet,
     storeDelete: (key) => $.store.delete(key),
+    storeDeleteAt: async (key, version) =>
+      (await $.store.delete(key, { ifVersion: version })).isDeleted,
     status: (text) => $.ui.status(text),
     log: (text) => $.ui.log(text),
     debug: (text) => $.ui.log(text, { to: "debug" }),
@@ -303,7 +308,7 @@ const REFUSE = "Refuse";
  * selection, while the store still names that server: another session may have started its own.
  */
 async function forget(host: Host, owned: Owned): Promise<void> {
-  const record = await host.mapRecord(owned.folder);
+  const { record } = await host.mapRecord(owned.folder);
   const me = await host.sessionId();
 
   if (record?.kind !== "live" || record.port !== owned.child.port || record.session !== me) return;
@@ -311,11 +316,16 @@ async function forget(host: Host, owned: Owned): Promise<void> {
   await host.storeDelete(selectionKey(owned.folder));
 }
 
-/** Drops this session's claim on `folder`, a start it gave up, so another session need not wait it out. */
+/**
+ * Drops this session's claim on `folder`, a start it gave up, so another session need not wait it
+ * out: only at the version that claim stands at, so a claim another session writes meanwhile stays.
+ */
 async function release(host: Host, folder: string, me: string): Promise<void> {
-  const record = await host.mapRecord(folder);
+  const { record, version } = await host.mapRecord(folder);
 
-  if (record?.kind === "claimed" && record.session === me) await host.storeDelete(mapKey(folder));
+  if (record?.kind === "claimed" && record.session === me) {
+    await host.storeDeleteAt(mapKey(folder), version);
+  }
 }
 
 /** release, after a start a failing store or clock broke: what is left of the claim, said, when it fails too. */
@@ -428,11 +438,12 @@ export const register: Register = (on) => {
   /**
    * Waits until this session may start `folder`'s server: `{ join }` once a server answers for it
    * on this session's own port or on the one the store names, whichever session started it, else
-   * `{ start }` with the port its last server had, once this session's claim on the folder still
-   * stands CLAIM_SETTLE_MS after it was written, so of two sessions that claim at once one starts
-   * it. A standing claim of another session is waited out. A probe may wait long on a port that
-   * never answers: the record is read again right before the claim is written, and looked at anew
-   * when another session wrote it meanwhile.
+   * `{ start }` with the port its last server had, once this session's claim on the folder landed:
+   * one write, made only while the record stands at the version this session read, so of two
+   * sessions that claim at once the first lands and the other reads its claim. A standing claim of
+   * another session is waited out. A probe may wait long on a port that never answers: the record
+   * is read again right before the claim is written, and looked at anew when another session wrote
+   * it meanwhile.
    */
   async function claimed(
     host: Host,
@@ -443,7 +454,7 @@ export const register: Register = (on) => {
     let own = port.own;
 
     for (;;) {
-      const record = await host.mapRecord(from.folder);
+      const { record } = await host.mapRecord(from.folder);
       const recorded = record?.kind === "live" ? record.port : port.last;
       const known = [...new Set([own, recorded])].filter((p): p is number => p !== null);
 
@@ -457,19 +468,24 @@ export const register: Register = (on) => {
       const now = await host.now();
       const fresh = await host.mapRecord(from.folder);
 
-      if (!sameRecord(fresh, record)) continue;
+      if (!sameRecord(fresh.record, record)) continue;
 
-      if (fresh?.kind === "claimed" && fresh.session !== me && isStanding(fresh.at, now)) {
+      if (
+        fresh.record?.kind === "claimed" &&
+        fresh.record.session !== me &&
+        isStanding(fresh.record.at, now)
+      ) {
         await host.sleep(CLAIM_POLL_MS);
         own = null;
         continue;
       }
 
-      await host.storeSet(mapKey(from.folder), { kind: "claimed", session: me, at: now });
-      await host.sleep(CLAIM_SETTLE_MS);
-      const after = await host.mapRecord(from.folder);
+      const claim = { kind: "claimed", session: me, at: now } as const;
 
-      if (after?.kind === "claimed" && after.session === me) return { start: own ?? recorded };
+      if (await host.storeSetAt(mapKey(from.folder), claim, fresh.version)) {
+        return { start: own ?? recorded };
+      }
+
       own = null;
     }
   }
