@@ -518,7 +518,9 @@ export async function brief(gh: Gh, args: Args, now: Date): Promise<string> {
   const previous = await previousBriefOf(gh, args.repo);
   const previousAt = previous === null ? null : new Date(previous.created_at);
 
-  if (!args.now && !due(now, args.hours, args.tz, previousAt)) {
+  const isDue = due(now, args.hours, args.tz, previousAt);
+
+  if (!isDue && !args.now) {
     return `not due: ${titleOf(now, args.tz)} (${args.tz}), hours ${args.hours.join(",")}, previous ${previous?.created_at ?? "none"}`;
   }
 
@@ -528,10 +530,11 @@ export async function brief(gh: Gh, args: Args, now: Date): Promise<string> {
   if (isEmpty(listed)) return `nothing to list since ${since.toISOString()}: no brief`;
 
   // A brief asked off the owner's hours is for his approval: with nothing that waits on it, it would only notify him.
-  if (args.now && listed.waiting.length === 0) return `nothing waits on ${args.owner}: no brief`;
+  // At one of his hours the brief is due whoever asked, and `now` never stops it.
+  if (!isDue && listed.waiting.length === 0) return `nothing waits on ${args.owner}: no brief`;
 
   // Two agents can each ask for the batch they finished: a brief still open that lists every one at its head is enough.
-  if (args.now && previous !== null && previous.state === "open") {
+  if (!isDue && previous !== null && previous.state === "open") {
     const there = itemsOf(previous.body ?? "");
 
     const shown = listed.waiting.every(({ number, head }) =>

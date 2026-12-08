@@ -619,6 +619,17 @@ describe("brief", () => {
     expect(calls.filter((call) => call.includes("POST") || call.includes("PATCH"))).toEqual([]);
   });
 
+  test("with now at one of the owner's hours, posts the brief that is due even when nothing waits", async () => {
+    const { gh } = fakeGh({
+      ...READY,
+      "repos/o/r/pulls?state=open&base=dev": [[open(8, ["tier:low"])]],
+    });
+
+    expect(await brief(gh, NOW, AT_NINE)).toBe(
+      "posted #900: 0 waiting, 1 merged, 1 proposed, 1 other issues, 0 reports",
+    );
+  });
+
   test("with now, posts nothing when the open brief lists each waiting pull request at its head, and posts once one moved", async () => {
     const listed = listing(HEAD);
 
