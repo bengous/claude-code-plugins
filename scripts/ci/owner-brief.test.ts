@@ -630,6 +630,10 @@ describe("brief", () => {
     );
   });
 
+  test("with now at one of the owner's hours, posts the brief that is due even when the open brief lists each waiting pull request", async () => {
+    expect(await brief(listing(HEAD).gh, NOW, AT_NINE)).toStartWith("posted #900: 1 waiting");
+  });
+
   test("with now, posts nothing when the open brief lists each waiting pull request at its head, and posts once one moved", async () => {
     const listed = listing(HEAD);
 
