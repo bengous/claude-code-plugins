@@ -71,7 +71,7 @@ flowchart LR
 
 **Exit gates.** The ruleset of the default branch requires `test`, `review`, `owner-gate` and `owner-gate (signed)`, every review thread resolved, squash alone. `owner-gate` gives the head commit a tier: `tier:low` merges once green; `tier:human` waits for the owner's `human-approved` on that head, or his `ok` on the brief that lists it. Any push removes the approval.
 
-**Where the owner is called.** Only for a change a revert cannot undo or a check cannot catch (the tier), a sensitive path (the floor), or a bound: a fourth failed round, a third conflict, a force-push, a trunk still red after two repairs, a Renovate update red twice. The brief gathers the first two twice a day; a bound stops the pull request and names him in it.
+**Where the owner is called.** Only for a change a revert cannot undo or a check cannot catch (the tier), a sensitive path (the floor), or a bound: a fourth failed round, a third conflict, a force-push, a trunk still red after two repairs, a Renovate update red twice. The brief gathers the first two twice a day, or as soon as an agent starts it for a batch that waits on him; a bound stops the pull request and names him in it.
 
 **Bounds.** Three failed rounds; a third asks the Worker to rethink once, a fourth stops it as a draft naming the owner. A third conflict or a force-push labels `needs-human`. Two repairs of a red trunk. One repair per Renovate update.
 

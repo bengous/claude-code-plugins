@@ -96,6 +96,7 @@ export interface ApiBriefIssue {
   readonly state: string;
   readonly created_at: string;
   readonly user: { readonly login: string } | null;
+  readonly body?: string | null;
 }
 
 /** The label of the owner's brief, an issue `owner-brief.ts` opens. */
