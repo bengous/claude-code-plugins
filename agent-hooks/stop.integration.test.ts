@@ -288,7 +288,9 @@ describe("stop: verdicts", () => {
   });
 
   test("a lane still running near the deadline is killed and its timeout reported", async () => {
-    fakeTool(temp.repo, "slow", "sleep 30");
+    // `exec`: the kill reaches the process that holds the pipes, so the result does not wait out the output grace:
+    // it keeps the whole 1.5 s settle margin before the deadline, not its last 500 ms, which a loaded machine overruns.
+    fakeTool(temp.repo, "slow", "exec sleep 30");
     lanes('"slow": { "on": "**", "takes": "project", "run": "slow" }');
     await sessionStart();
     writeRepoFile(temp.repo, "src/a.ts", "x\n");
