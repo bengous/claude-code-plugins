@@ -5,10 +5,12 @@
  * merged without him, so he looks once per brief instead of once per pull request. `owner-brief.yml` runs this
  * twice an hour, from `dev`:
  *
- *   bun ./scripts/ci/owner-brief.ts --repo <owner/name> --owner <login> --base <branch> --hours <h,h> --tz <zone>
+ *   bun ./scripts/ci/owner-brief.ts --repo <owner/name> --owner <login> --base <branch> --hours <h,h> --tz <zone> [--now]
  *
  * A run posts only when the hour in the owner's time zone is one of `--hours` and no brief was posted since that
- * hour began, so a delayed or repeated schedule posts once. The brief lists:
+ * hour began, so a delayed or repeated schedule posts once. With `--now` it posts at any hour, once a pull request
+ * waits on his label: a batch of pull requests that are ready together gets one brief, and one comment of his, as
+ * soon as it is ready. The brief lists:
  *
  * - each ready pull request against the base labelled `tier:human`, without `human-approved` or `needs-human`,
  *   whose newest `test` and `review` runs are green, whose `owner-gate` has ended on its head and whose review
@@ -516,7 +518,9 @@ export async function brief(gh: Gh, args: Args, now: Date): Promise<string> {
   const previous = await previousBriefOf(gh, args.repo);
   const previousAt = previous === null ? null : new Date(previous.created_at);
 
-  if (!due(now, args.hours, args.tz, previousAt)) {
+  const isDue = due(now, args.hours, args.tz, previousAt);
+
+  if (!isDue && !args.now) {
     return `not due: ${titleOf(now, args.tz)} (${args.tz}), hours ${args.hours.join(",")}, previous ${previous?.created_at ?? "none"}`;
   }
 
@@ -524,6 +528,21 @@ export async function brief(gh: Gh, args: Args, now: Date): Promise<string> {
   const listed = await gather(gh, args.repo, args.owner, args.base, since);
 
   if (isEmpty(listed)) return `nothing to list since ${since.toISOString()}: no brief`;
+
+  // A brief asked off the owner's hours is for his approval: with nothing that waits on it, it would only notify him.
+  // At one of his hours the brief is due whoever asked, and `now` never stops it.
+  if (!isDue && listed.waiting.length === 0) return `nothing waits on ${args.owner}: no brief`;
+
+  // Two agents can each ask for the batch they finished: a brief still open that lists every one at its head is enough.
+  if (!isDue && previous !== null && previous.state === "open") {
+    const there = itemsOf(previous.body ?? "");
+
+    const shown = listed.waiting.every(({ number, head }) =>
+      there.some((item) => item.kind === "pull" && item.number === number && item.sha === head),
+    );
+
+    if (shown) return `every pull request that waits is in #${previous.number} already: no brief`;
+  }
 
   // SAFETY: `POST /repos/{repo}/issues` answers the created issue, whose `number` is a number.
   const created = JSON.parse(
@@ -562,10 +581,13 @@ export interface Args {
   readonly base: string;
   readonly hours: readonly number[];
   readonly tz: string;
+  /** Post at any hour, once a pull request waits on the owner's label. */
+  readonly now: boolean;
 }
 
 export function parseArgs(args: readonly string[]): Args | null {
   const [f1, repo, f2, owner, f3, base, f4, hours, f5, tz, ...extra] = args;
+  const now = extra.length === 1 && extra[0] === "--now";
 
   if (
     f1 !== "--repo" ||
@@ -573,7 +595,7 @@ export function parseArgs(args: readonly string[]): Args | null {
     f3 !== "--base" ||
     f4 !== "--hours" ||
     f5 !== "--tz" ||
-    extra.length > 0
+    (extra.length > 0 && !now)
   ) {
     return null;
   }
@@ -582,7 +604,7 @@ export function parseArgs(args: readonly string[]): Args | null {
 
   const parsed = parseHours(hours, tz);
 
-  return parsed === null ? null : { repo, owner, base, ...parsed };
+  return parsed === null ? null : { repo, owner, base, ...parsed, now };
 }
 
 function ghCli(args: readonly string[]): Promise<string> {
@@ -594,7 +616,7 @@ if (import.meta.main) {
 
   if (parsed === null) {
     console.error(
-      "usage: bun ./scripts/ci/owner-brief.ts --repo <owner/name> --owner <login> --base <branch> --hours <h,h> --tz <zone>",
+      "usage: bun ./scripts/ci/owner-brief.ts --repo <owner/name> --owner <login> --base <branch> --hours <h,h> --tz <zone> [--now]",
     );
     process.exit(2);
   }

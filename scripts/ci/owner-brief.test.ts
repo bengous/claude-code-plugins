@@ -25,7 +25,13 @@ import {
   reportsOf,
   unreadyOf,
 } from "./owner-brief.ts";
-import { type ApiCheckRun, type ApiThreadPage, type Gh, waitsOnLabel } from "./owner-mention.ts";
+import {
+  type ApiBriefIssue,
+  type ApiCheckRun,
+  type ApiThreadPage,
+  type Gh,
+  waitsOnLabel,
+} from "./owner-mention.ts";
 
 const HEAD = "abc1230000000000000000000000000000000000";
 
@@ -491,7 +497,10 @@ const ARGS: Args = {
   base: "dev",
   hours: [9, 19],
   tz: "Europe/Paris",
+  now: false,
 };
+
+const NOW: Args = { ...ARGS, now: true };
 
 const AT_NINE = new Date("2026-12-03T08:07:00Z");
 
@@ -500,35 +509,49 @@ const previousBrief = issue(500, ["brief"], {
   user: { login: "github-actions[bot]" },
 });
 
+/** One pull request ready to merge (7), one with an open thread (6), one merged and one proposed issue. */
+const READY = {
+  "repos/o/r/issues?state=all&labels=brief": [
+    issue(501, ["brief"], { created_at: "2026-12-03T07:00:00Z" }),
+    previousBrief,
+  ],
+  "repos/o/r/pulls?state=open&base=dev": [
+    [
+      open(6, ["tier:human"]),
+      open(7, ["tier:human"]),
+      open(8, ["tier:low"]),
+      open(9, ["tier:human"], { draft: true }),
+    ],
+  ],
+  "graphql pr=6": threads(1),
+  "graphql pr=7": threads(0),
+  [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: green() }],
+  "repos/o/r/check-runs/999/annotations": [{ title: "Tier human", message: "touches .github/" }],
+  "repos/o/r/pulls?state=closed&base=dev": [
+    closed(1, "2026-12-03T07:00:00Z"),
+    closed(2, "2026-12-02T10:00:00Z"),
+  ],
+  "repos/o/r/issues?state=open&creator=bengous": [
+    [issue(10), issue(11, ["ready"]), issue(13, ["proposed"])],
+  ],
+} satisfies Answers;
+
+/** The brief still open, from `github-actions[bot]`, that lists pull request 7 at `sha`. */
+const openBrief = (sha: string): ApiIssue & ApiBriefIssue => ({
+  ...issue(501, ["brief"], {
+    created_at: "2026-12-03T07:00:00Z",
+    user: { login: "github-actions[bot]" },
+  }),
+  body: `<!-- brief:pull 7 ${sha} -->`,
+});
+
+/** `READY`, with the brief still open that lists pull request 7 at `sha`. */
+const listing = (sha: string): FakeGh =>
+  fakeGh({ ...READY, "repos/o/r/issues?state=all&labels=brief": [openBrief(sha)] });
+
 describe("brief", () => {
   test("posts one brief from GitHub's JSON, closes the previous one, and reads the gate's reason; a pull request with an open thread is not ready to merge", async () => {
-    const { gh, calls } = fakeGh({
-      "repos/o/r/issues?state=all&labels=brief": [
-        issue(501, ["brief"], { created_at: "2026-12-03T07:00:00Z" }),
-        previousBrief,
-      ],
-      "repos/o/r/pulls?state=open&base=dev": [
-        [
-          open(6, ["tier:human"]),
-          open(7, ["tier:human"]),
-          open(8, ["tier:low"]),
-          open(9, ["tier:human"], { draft: true }),
-        ],
-      ],
-      "graphql pr=6": threads(1),
-      "graphql pr=7": threads(0),
-      [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: green() }],
-      "repos/o/r/check-runs/999/annotations": [
-        { title: "Tier human", message: "touches .github/" },
-      ],
-      "repos/o/r/pulls?state=closed&base=dev": [
-        closed(1, "2026-12-03T07:00:00Z"),
-        closed(2, "2026-12-02T10:00:00Z"),
-      ],
-      "repos/o/r/issues?state=open&creator=bengous": [
-        [issue(10), issue(11, ["ready"]), issue(13, ["proposed"])],
-      ],
-    });
+    const { gh, calls } = fakeGh(READY);
 
     expect(await brief(gh, ARGS, AT_NINE)).toBe(
       "posted #900: 1 waiting, 1 merged, 1 proposed, 1 other issues, 0 reports",
@@ -574,6 +597,57 @@ describe("brief", () => {
     expect(await brief(gh, ARGS, new Date("2026-12-03T10:07:00Z"))).toStartWith("not due:");
     expect(calls).toHaveLength(1);
   });
+
+  test("with now, posts outside the owner's hours once a pull request waits on his label", async () => {
+    const { gh, calls } = fakeGh(READY);
+
+    expect(await brief(gh, NOW, new Date("2026-12-03T10:07:00Z"))).toBe(
+      "posted #900: 1 waiting, 1 merged, 1 proposed, 1 other issues, 0 reports",
+    );
+    expect(calls.find((call) => call.includes("POST"))).toContain("title=Brief 2026-12-03 11:00");
+  });
+
+  test("with now, posts nothing when no pull request waits on his label", async () => {
+    const { gh, calls } = fakeGh({
+      ...READY,
+      "repos/o/r/pulls?state=open&base=dev": [[open(8, ["tier:low"])]],
+    });
+
+    expect(await brief(gh, NOW, new Date("2026-12-03T10:07:00Z"))).toBe(
+      "nothing waits on bengous: no brief",
+    );
+    expect(calls.filter((call) => call.includes("POST") || call.includes("PATCH"))).toEqual([]);
+  });
+
+  test("with now at one of the owner's hours, posts the brief that is due even when nothing waits", async () => {
+    const { gh } = fakeGh({
+      ...READY,
+      "repos/o/r/pulls?state=open&base=dev": [[open(8, ["tier:low"])]],
+    });
+
+    expect(await brief(gh, NOW, AT_NINE)).toBe(
+      "posted #900: 0 waiting, 1 merged, 1 proposed, 1 other issues, 0 reports",
+    );
+  });
+
+  test("with now at one of the owner's hours, posts the brief that is due even when the open brief lists each waiting pull request", async () => {
+    expect(await brief(listing(HEAD).gh, NOW, AT_NINE)).toStartWith("posted #900: 1 waiting");
+  });
+
+  test("with now, posts nothing when the open brief lists each waiting pull request at its head, and posts once one moved", async () => {
+    const listed = listing(HEAD);
+
+    expect(await brief(listed.gh, NOW, new Date("2026-12-03T10:07:00Z"))).toBe(
+      "every pull request that waits is in #501 already: no brief",
+    );
+    expect(listed.calls.filter((call) => call.includes("POST") || call.includes("PATCH"))).toEqual(
+      [],
+    );
+
+    expect(await brief(listing(MERGE).gh, NOW, new Date("2026-12-03T10:07:00Z"))).toStartWith(
+      "posted #900:",
+    );
+  });
 });
 
 describe("parseArgs", () => {
@@ -595,6 +669,8 @@ describe("parseArgs", () => {
     expect(parseArgs([...args.slice(0, 7), "9,24", "--tz", "UTC"])).toBeNull();
     expect(parseArgs([...args.slice(0, 7), "nine", "--tz", "UTC"])).toBeNull();
     expect(parseArgs([...args, "UTC", "extra"])).toBeNull();
+    expect(parseArgs([...args, "Europe/Paris", "--now"])).toEqual(NOW);
+    expect(parseArgs([...args, "Europe/Paris", "--now", "--now"])).toBeNull();
   });
 });
 
@@ -646,7 +722,23 @@ describe("owner-brief.yml", () => {
       "sparse-checkout": "scripts/ci/owner-brief.ts\nscripts/ci/owner-mention.ts\n",
     });
     expect(steps.at(-1)?.run).toBe(
-      'bun ./scripts/ci/owner-brief.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --hours "$HOURS" --tz "$ZONE"',
+      [
+        "now=()",
+        'if [ "$NOW" = true ]; then now=(--now); fi',
+        'bun ./scripts/ci/owner-brief.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --hours "$HOURS" --tz "$ZONE" "${now[@]}"',
+        "",
+      ].join("\n"),
     );
+    // Started by hand with now, the brief comes at any hour; a scheduled run has no input and passes no flag.
+    expect(workflow.on.workflow_dispatch).toEqual({
+      inputs: {
+        now: {
+          description: "Post now, at any hour, once a pull request waits on the owner's label",
+          type: "boolean",
+          default: false,
+        },
+      },
+    });
+    expect(job?.env?.["NOW"]).toBe("${{ inputs.now }}");
   });
 });
