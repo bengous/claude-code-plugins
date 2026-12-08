@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import type { Runner } from "./core/util/exec.ts";
+import { OUTPUT_GRACE_MS } from "./core/util/exec.ts";
 import { loadState } from "./state.ts";
 import type { Json, TempRepo } from "./test-support.ts";
 import {
@@ -23,6 +25,21 @@ let temp: TempRepo;
 let runs: string;
 
 const LINT_LANE = '"lint": { "on": "**/*.ts", "takes": "files", "run": "lint {files}" }';
+
+/**
+ * A lane run as `run` answers a killed shell whose child holds the pipes: timed out once the output grace passed, or at
+ * once when no time is left. On a timer, which fires in the order it is due beside the hook's deadline, however loaded
+ * the machine.
+ */
+const killedShell: Runner = (_argv, { timeoutMs }) =>
+  new Promise((resolve) => {
+    setTimeout(
+      () => {
+        resolve({ kind: "timedOut", timeoutMs, stdout: "", stderr: "", outputLost: true });
+      },
+      timeoutMs <= 0 ? 0 : timeoutMs + OUTPUT_GRACE_MS,
+    );
+  });
 
 beforeEach(() => {
   scrubGitEnv();
@@ -288,14 +305,15 @@ describe("stop: verdicts", () => {
   });
 
   test("a lane still running near the deadline is killed and its timeout reported", async () => {
-    // `exec`: the kill reaches the process that holds the pipes, so the result does not wait out the output grace:
-    // it keeps the whole 1.5 s settle margin before the deadline, not its last 500 ms, which a loaded machine overruns.
-    fakeTool(temp.repo, "slow", "exec sleep 30");
+    fakeTool(temp.repo, "slow", "sleep 30");
     lanes('"slow": { "on": "**", "takes": "project", "run": "slow" }');
     await sessionStart();
     writeRepoFile(temp.repo, "src/a.ts", "x\n");
 
-    const output = await stop({}, 4000);
+    const output = await hookOutput("stop", fixtureIn("stop", temp.repo), {
+      deadlineMs: 4000,
+      runner: killedShell,
+    });
 
     expect(output?.["decision"]).toBe("block");
     expect(String(output?.["reason"])).toMatch(/### slow\nslow timed out after \d+ ms/u);
