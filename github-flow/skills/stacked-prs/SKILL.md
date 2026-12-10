@@ -13,7 +13,7 @@ allowed-tools: Bash(gh stack view:*), Bash(git worktree list:*)
 
 # Stacked PRs with `gh stack`
 
-A stack is a chain of branches above the trunk, one PR per branch, each PR based on the branch below it. Each PR shows only its own diff. Nothing merges before the end: the stack lands in one operation, bottom to top. Local tracking lives in `.git/gh-stack` (never versioned); the stack object lives on GitHub.
+A stack is a chain of branches above the trunk, one PR per branch, each PR based on the branch below it. Each PR shows only its own diff. Nothing merges before the end: the stack lands in one operation, bottom to top, except in a repository with the factory gate, where it lands one layer at a time (*Under the factory gate*). Local tracking lives in `.git/gh-stack` (never versioned); the stack object lives on GitHub.
 
 ```
 trunk
@@ -42,12 +42,40 @@ trunk
 
 ## The rules
 
-1. One PR per layer, base = the layer below. The CLI sets it; never fix a base by hand with `gh pr edit`.
+1. One PR per layer, base = the layer below. The CLI sets it; never fix a base by hand with `gh pr edit`, but to move a layer onto the trunk under the factory gate.
 2. Branch from the top, never from the trunk nor from the stack base. Two layers cut side by side from the same base conflict on additive files (lockfile, changelog, docs index).
 3. One checkout = one session. `add` changes the current branch; `sync` and `rebase` rewrite the SHAs of the whole stack; `sync --prune` moves the checkout when the current branch is merged. Two sessions on one checkout step on each other; parallel sessions take a worktree.
 4. After every rebase (`sync`, `rebase`, `modify`): green verification gate, then a check of the produced content, not only of the absence of conflicts: a rebase that reports no conflict can still leave a wrong file behind, and nothing warns about it.
 5. No code of the stack reaches the trunk before the landing. Otherwise the PR turns empty ("No commits between X and Y"): a PR shows the gap between its base and its head, and the code is on both sides.
 6. `Closes #N` fires only on merge into the default branch. After `merge`, check that the issues closed; otherwise close them by hand.
+
+## Under the factory gate
+
+A repository the factory set up has a `.github/factory/` directory at its root: each pull request there merges alone, under its own checks, by GitHub's auto-merge, and a force-push of its branch stops it as `needs-human`. Look before any step that pushes or lands a layer:
+
+```bash
+test -d "$(git rev-parse --show-toplevel)/.github/factory" && echo gated
+```
+
+Without it, the cycle above holds. With it, this section replaces every landing and every update of a pushed layer; `init`, `add`, `view`, `checkout`, `link`, `unstack` and the navigation stay.
+
+```
+dev ◀── layer 1   lands under the gate like any pull request
+         ◀── layer 2   base moves to dev ─▶ dev comes in by merge ─▶ plain push ─▶ checks run ─▶ lands
+              ◀── layer 3   the same, once layer 2 is in
+```
+
+1. Open the stack once, while none of its branches is on GitHub: `gh stack submit --auto` pushes new branches, which rewrites nothing. From then on a layer takes new commits only, pushed with `git push`.
+2. The bottom layer, based on `dev`, lands like any pull request: its checks, its review, its auto-merge.
+3. A layer above stays red on `owner-gate` and `review` while its base is the layer below: expected, push nothing for it and arm no auto-merge on it.
+4. Once the layer below is merged, read the layer's base: `gh api repos/<owner>/<repo>/pulls/<n> --jq .base.ref`. When it still names the merged branch, move it: `gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -f base=dev`.
+5. Bring in the last state of the layer below, then `dev`, both by merge: `git switch <layer>`, `git fetch origin pull/<n-below>/head` and `git merge FETCH_HEAD`, which carries every commit the layer below took up to its merge, review fixes included (GitHub keeps that ref after it deletes the branch); then `git fetch origin dev` and `git merge origin/dev`. The layer below landed squashed, as one commit under another SHA, and the merge takes its changes on both sides as one; it conflicts where this layer changed the lines of the layer below or the lines beside them: in a hunk where `dev` brings nothing but the layer below, keep this layer's version, which now carries all of it; a hunk where another change of `dev` meets this layer is resolved so that both hold. Then the verification gate and a check of the merged content, as rule 4.
+6. `git push`, plain, which only adds commits. The change of base runs no check; the push runs them against `dev`. Auto-merge: the factory arms it when the base moves to `dev`; on the owner's machine, `gh pr merge <n> --auto --squash`.
+7. The next layer: steps 4 to 6, once this one is in.
+
+When `dev` or a layer takes a commit while the stack is open, the layers above bring it in by merge, never by a rebase: the bottom layer takes `dev` with `git merge origin/dev`; each layer above merges the layer below (`git merge <layer-below>`) as soon as that one takes a commit, a review fix included, then `git push`, so it always carries the whole layer below; a layer above takes `dev` at its own step 5.
+
+Never, on a pushed layer under the gate: `gh stack rebase`, `gh stack sync`, `gh stack push`, a second `gh stack submit`, `gh stack modify`, `gh stack merge`, `git rebase`, `git push --force` or `--force-with-lease`. `rebase`, `sync` and `modify` rewrite every layer above the trunk; `push` and `submit` send a rewritten layer up as a force-push; `merge` lands the layers at once, outside the gate, which judges each alone against `dev`. In the repair table below, `⚠ Needs rebase` there means a merge of the layer below, or of `dev` for the bottom layer, and a rewrite row has no gated form: open a new layer instead.
 
 ## What the CLI does not decide
 

@@ -10,7 +10,7 @@ GitHub lifecycle for Claude Code through `gh`: agent-ready issues, review-ready 
 | `pr` | `/github-flow:pr [--dry-run] [image.png#alt ...] [notes]` | Settles the branch's open decisions, reviews a hot branch, writes a short body in a fixed shape, checks it with `scripts/check-pr.ts`, pushes it and opens or updates its PR; images go up through `gh --attach`. |
 | `triage` | `/github-flow:triage [--dry-run] [number\|url]` | Verifies an issue or PR against the current code, gives a one-word verdict with proof, then closes or comments as the verdict fixes; valid work is reported, not implemented. Manual. |
 | `commit-push-pr` | `/github-flow:commit-push-pr [issue] [images] [notes]` | Chains `git:commit` then `github-flow:pr`. |
-| `stacked-prs` | `/github-flow:stacked-prs [subcommand \| symptom]` | Runs a stack of PRs with `gh stack`: the cycle, the rules the CLI does not enforce, the repair table, and a worktree per layer cut from the top of the stack with its handoff symlinked in. |
+| `stacked-prs` | `/github-flow:stacked-prs [subcommand \| symptom]` | Runs a stack of PRs with `gh stack`: the cycle, the rules the CLI does not enforce, the landing one layer at a time with no history rewritten in a repository with the factory gate (`.github/factory/`), the repair table, and a worktree per layer cut from the top of the stack with its handoff symlinked in. |
 
 `issue`, `pr` and `stacked-prs` invoke themselves when the request matches. `triage` and `commit-push-pr` run only on an explicit call: each one closes or pushes, and "check issue 12" must not close issue 12.
 
