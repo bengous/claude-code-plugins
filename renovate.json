@@ -22,11 +22,20 @@
       "addLabels": ["replacement"]
     },
     {
-      "description": "Each update of a workflow's action touches a path of CODEOWNERS and waits for the owner: they come in one pull request a week. A major stays apart, under the rule above.",
-      "matchManagers": ["github-actions"],
+      "description": "Every update under .github/ (the workflows' actions, the tools .github/factory/mise.lock pins) touches a path of CODEOWNERS and waits for the owner's label and his Approve: they come in one pull request a week, and Renovate leaves it alone between two windows, since each push takes his approval off. A major stays apart, under the rule above.",
+      "matchFileNames": [".github/**"],
       "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
-      "groupName": "GitHub Actions",
-      "schedule": ["before 6am on monday"]
+      "groupName": "factory tooling",
+      "schedule": ["* 0-5 * * 1"],
+      "updateNotScheduled": false
+    },
+    {
+      "description": "Every update of the root package.json waits for the owner, on the tier floor: they come in one pull request a week, so that no two of them rewrite bun.lock against each other, and Renovate leaves it alone between two windows, since each push takes his approval off. A major stays apart, under the rule above.",
+      "matchFileNames": ["package.json"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "groupName": "root dependencies",
+      "schedule": ["* 0-5 * * 1"],
+      "updateNotScheduled": false
     },
     {
       "description": "factory/templates/ holds the trial repository's files as they ran there: an update is played in the trial first, then copied by hand.",
