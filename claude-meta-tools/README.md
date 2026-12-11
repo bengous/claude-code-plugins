@@ -11,6 +11,8 @@ moved to [understanding](../understanding/), `/prompt-health` is covered by the 
 package ships a native binary since Claude Code 2.1.113, so there is no `cli.js` to parse).
 The release after 7.1.0 replaced `/ambition`'s three directions (altitude, depth, range) with
 the 2x–100x ladder: the checks to build first, and the prompt that runs the scaled task.
+The release after 8.0.0 runs the scaled task in the current session by default; `--prompt` writes
+the prompt.
 
 ## Skills
 
@@ -34,14 +36,16 @@ the whole response; for a subagent, it is the input of the Agent call.
 Scale a task, plan, roadmap or backlog to 10x–100x, only as fast as its checks can follow.
 It places the request on a 2x / 5x / 10x / 100x ladder, divides the estimate by about thirty
 to sort the blockers into real, inherited and missing checks, picks a play (end-to-end by
-default), names the checks to build first, and writes the prompt that runs it, for an agent
-that has not seen the session. It runs nothing until the user confirms. `log` records a run
+default), names the checks to build first, then offers to run it in the current session.
+`--prompt` writes instead the prompt that runs it, for an agent that has not seen the
+session. It runs nothing until the user confirms. `log` records a run
 that failed its checks in `IMPOSSIBLE.md` with its cause; `rerun` re-tests an open entry.
 User-invoked only, since it widens scope on purpose.
 
 ```bash
 /ambition add an index to the orders query
 /ambition               # no arguments: the task discussed in this session
+/ambition --prompt add an index to the orders query   # write the prompt for another agent
 /ambition log           # record a failed run in IMPOSSIBLE.md
 /ambition rerun         # list the open IMPOSSIBLE.md entries and re-test one
 ```
