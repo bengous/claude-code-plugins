@@ -83,7 +83,7 @@ type Answer =
   | { readonly number: number }
   | readonly Commit[]
   | readonly Issue[]
-  | readonly { readonly filename: string }[];
+  | readonly { readonly filename: string; readonly patch?: string }[];
 
 interface Fixtures {
   readonly pr?: string;
@@ -99,6 +99,8 @@ interface Fixtures {
   /** The conclusion of the newest completed CI run of dev. */
   readonly dev?: string;
   readonly files?: readonly string[];
+  /** The patch of every file the pull request changes. */
+  readonly patch?: string;
   readonly attempt?: string;
 }
 
@@ -126,6 +128,8 @@ async function runStep(
 ): Promise<{ code: number; calls: string[]; out: string }> {
   const script = (await workflow()).jobs["renovate-red"]?.steps?.[0]?.run ?? "";
   const calls = join(bin, "calls");
+  // A test that runs the step twice reads the calls of its second run alone.
+  rmSync(calls, { force: true });
 
   const data = (name: string, value: Answer): string => {
     const path = join(bin, `${name}.json`);
@@ -156,7 +160,9 @@ async function runStep(
 
   const files = data(
     "files",
-    (fixtures.files ?? ["package.json", "bun.lock"]).map((filename) => ({ filename })),
+    (fixtures.files ?? ["package.json", "bun.lock"]).map((filename) =>
+      fixtures.patch === undefined ? { filename } : { filename, patch: fixtures.patch },
+    ),
   );
 
   const created = data("created", { number: 9 });
@@ -306,6 +312,49 @@ test("a new version under the same pull request is a new update, which gets its 
 
   expect(opened(calls)).toContain("labels[]=ready");
   expect(fired(calls)).toBe(true);
+});
+
+const GROUP = "chore(deps): update root dependencies";
+
+const bump = (version: string): string =>
+  `@@ -1,3 +1,3 @@\n {\n-  "yaml": "2.8.0",\n+  "yaml": "${version}",\n }`;
+
+/** The body of the issue a first failure of `patch` opens under the group's title. */
+async function repairOf(patch: string): Promise<string> {
+  const { calls } = await runStep({ title: GROUP, patch });
+  const post = opened(calls) ?? "";
+
+  // The repair was opened on an earlier head of the pull request.
+  return post
+    .slice(post.indexOf("-f body=") + "-f body=".length, post.indexOf(" -f labels[]="))
+    .replace(HEAD, "cccc3333");
+}
+
+test("a group's pull request that moved to newer versions under the same title gets a new attempt", async () => {
+  const body = await repairOf(bump("2.9.0"));
+  const closed = { ...issue(4, "closed", "cccc3333", [], `Renovate #7 is red: ${GROUP}`), body };
+
+  const { calls } = await runStep({ title: GROUP, patch: bump("2.10.0"), issues: [closed] });
+
+  expect(body).toContain("Update: ");
+  expect(opened(calls)).toContain("labels[]=ready");
+  expect(fired(calls)).toBe(true);
+  expect(stopped(calls)).toBe(false);
+});
+
+test("a group's pull request that fails again at the same versions, rebuilt on a newer dev, is labelled needs-human", async () => {
+  const body = await repairOf(bump("2.9.0"));
+  const closed = { ...issue(4, "closed", "cccc3333", [], `Renovate #7 is red: ${GROUP}`), body };
+
+  const { calls } = await runStep({
+    title: GROUP,
+    patch: bump("2.9.0").replace("@@ -1,3 +1,3 @@", "@@ -4,3 +4,3 @@"),
+    issues: [closed],
+  });
+
+  expect(opened(calls)).toContain("one attempt per update");
+  expect(stopped(calls)).toBe(true);
+  expect(fired(calls)).toBe(false);
 });
 
 test("no repair issue opens while the newest CI run of dev is red", async () => {

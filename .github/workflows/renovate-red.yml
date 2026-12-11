@@ -78,15 +78,22 @@ jobs:
             echo "#$PR carries a commit of someone else than Renovate: no repair."
             exit 0
           fi
-          # An update is its pull request and its title, which names the version: Renovate keeps both when it
-          # rewrites its branch, and a new version is a new update. Each issue records the head it was opened on.
+          # An update is its pull request and the lines its head adds, which name the versions: a group's title
+          # names none, and Renovate keeps one pull request for the group while it moves to newer releases. The
+          # lines stay the same when Renovate rebuilds the branch on a newer dev. Each issue records its update,
+          # under the title of its pull request, and the head it was opened on.
           export KEY="Renovate #$PR is red: $title"
+          export UPDATE
+          UPDATE=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+            --jq '.[] | .patch // "" | split("\n")[] | select(startswith("+") and (startswith("+++") | not))' \
+            | LC_ALL=C sort | sha256sum | cut -c1-12)
+          # An issue opened before it recorded its update counts as the same update, as its title did.
           tried=$(gh api --paginate "repos/$REPO/issues?state=all&labels=renovate-red&per_page=100" \
-            --jq '.[] | select(.pull_request == null and .user.login == "github-actions[bot]" and .title == env.KEY) | "\(.number) \(.state) \(.body // "" | contains(env.HEAD)) \([.labels[].name] | index("ready") != null)"')
+            --jq '.[] | select(.pull_request == null and .user.login == "github-actions[bot]" and .title == env.KEY) | "\(.number) \(.state) \(.body // "" | contains(env.HEAD)) \([.labels[].name] | index("ready") != null) \(.body // "" | contains("Update: " + env.UPDATE) or (contains("Update: ") | not))"')
           # A failure counts once per head: a re-run of a head already counted opens nothing and stops nothing.
           same=$(awk '$3 == "true"' <<<"$tried" | head -n1)
           if [ -n "$same" ]; then
-            read -r issue status _ unclaimed <<<"$same"
+            read -r issue status _ unclaimed _ <<<"$same"
             # A fire that failed leaves the issue labelled ready with no Worker: re-running this job fires again.
             if [ "$status" = open ] && [ "$unclaimed" = true ] && [ "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ]; then
               fire "$issue"
@@ -110,7 +117,7 @@ jobs:
           fi
           label=ready
           stop=""
-          if [ -n "$tried" ]; then
+          if awk '$5 == "true"' <<<"$tried" | grep -q .; then
             stop="The update failed again once its repair was closed: one attempt per update."
           elif [[ "$labels" == *",major,"* ]]; then
             # renovate.json leaves a major to the owner: a session's pull request would carry it past him.
@@ -128,6 +135,8 @@ jobs:
           error=$(gh run view "$RUN" --repo "$REPO" --log-failed 2>/dev/null | cut -f3- | sed -E 's/^[0-9TZ:.-]+ //' \
             | grep -m1 -iE 'error|fail' | cut -c1-300 || true)
           body="The $CI workflow failed on the Renovate update #$PR at $HEAD: $RUN_URL
+
+          Update: $UPDATE, the digest of the lines its head adds.
 
           First error line:
 
