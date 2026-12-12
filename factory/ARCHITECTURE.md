@@ -84,12 +84,13 @@ What an install sets on GitHub and in the owner's accounts, which no file of the
 | Setting | Where | Set by | Read by |
 |---|---|---|---|
 | The Claude GitHub App on the repository | the repository's *GitHub Apps* | the owner, `github.ts guide` | the Worker's and the review's writes |
-| The factory's App: installed, *Checks* and *Pull requests* on *Read and write*, its id and key in the environment `factory` | the App's page; the environment's secrets | the owner, `github.ts guide` | `check.ts` |
+| The factory's App: installed, *Contents*, *Pull requests*, *Issues* and *Checks* on *Read and write*, its id and key in the environment `factory` | the App's page; the environment's secrets | the owner, `github.ts guide` | `check.ts` |
 | The environment `factory`, deployment branch the default one alone | *Environments* | `github.ts apply` | `check.ts` |
 | The default branch's ruleset: `test`, `review` and `owner-gate` from GitHub Actions, `owner-gate (signed)` from the factory's App, resolved threads, a code owner's review, squash alone | *Rules* | `github.ts apply` adds the checks and pins the signed one; the owner sets each other check's source on the ruleset's page | `check.ts` |
 | The agents' App, where agents on the owner's machines write under their own identity: installed on the repositories they work in alone, its login in the workflows above | the App's page; the four files above | the owner | the workflows, by its login |
 | The agents' App as the one bypass actor of a ruleset that requires signed commits, when its commits are unsigned; no other rule bypassed | *Rules* | the owner | `check.ts` reports any bypass actor as missing: on a repository with that App, expected |
-| `CLAUDE_CODE_OAUTH_TOKEN`, `ROUTINE_FIRE_TOKEN`; the Actions policy for `pull_request_target` on a public repository | the repository's secrets; *Actions* | the owner, `github.ts guide` | `check.ts` |
+| `CLAUDE_CODE_OAUTH_TOKEN`, `ROUTINE_FIRE_TOKEN` | the repository's secrets | the owner, `github.ts guide` | `check.ts` |
+| The Actions policy that allows `pull_request_target`, on a public repository | *Actions*, *General* | the owner, `github.ts guide` | no script: without it, `review` and `owner-gate` never report |
 
 **Rotating an App's key.** A key lives in one place, the secret that reads it, and never on disk past the gesture that stores it:
 
