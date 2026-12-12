@@ -177,6 +177,21 @@ describe("plan", () => {
     expect(pullRequest?.parameters?.["required_review_thread_resolution"]).toBe(true);
   });
 
+  test("a ruleset that requires the checks by name alone gets them pinned to GitHub Actions", () => {
+    const steps = plan({
+      ...SET_UP,
+      rules: parseRuleLines(
+        "check test\ncheck review\ncheck owner-gate\nthreads\nruleset 7\napplies 7\n",
+      ),
+      ruleset: { id: "7", body: parseRuleset(TRIAL_RULESET) },
+    });
+
+    expect(steps.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "PUT repos/o/r/rulesets/7",
+    ]);
+    expect(sent(steps[0])).toEqual(withChecks(parseRuleset(TRIAL_RULESET), FROM_ACTIONS));
+  });
+
   test("a ruleset that holds every rule but has a bypass actor gets it emptied", () => {
     const body = PINNED_TRIAL;
 
