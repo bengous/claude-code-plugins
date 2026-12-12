@@ -41,6 +41,10 @@
   fails closed; `next.error.kind` says `throw` or `timeout`, and
   `claude plugin validate` names each gating hook `with .catch` or
   `without .catch` (`Registration` in `tools/claude-code-types/claude-code.d.ts`).
+  The handler has a budget of its own, one second, fifteen in a build with no
+  JIT, its `$` calls not counted; past it the hook is skipped as if it had no
+  `.catch`, so a lock's handler answers without heavy work
+  (`HookBudget.catchMs` in the types, not measured).
 
 - A `tool.call` hook that throws or overruns falls to the engine: in `default`
   mode it asks the person's permission for the tool, then answers the model
@@ -407,7 +411,14 @@ cover mods too, and say to trust the `.d.ts` where the two disagree.
 - `tool.check` (`ToolCheckInput`, `ToolCheckDecision`) fires when the engine
   decides whether a call may run, after `tool.call` and `PreToolUse`.
   `next(e)` is the engine's own verdict `{ decision, reason?, rule? }`; a hook
-  may return any `allow | ask | deny`, and the last word up the chain wins.
+  may return any `allow | ask | deny`, and the last word up the chain wins,
+  but where a hook can only tighten: a tool that requires the person, a call
+  plan mode does not take for a read, a call decided on another machine or
+  made to the person's devices from off their machine. An `allow` there
+  settles nothing, and neither does a mod's `allow` from
+  `classic.PreToolUse` or `classic.PermissionRequest`
+  (`ToolCheckResult.decision`, `PreToolUseDecision`,
+  `PermissionRequestDecision`).
   `deny`'s `reason` is what the model reads. Its input has no agent id: it
   fires for subagents too.
 - `$.tool.register` (`ToolSpec`) declares `mcp__<plugin>__<name>`; a
