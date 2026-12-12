@@ -722,7 +722,19 @@ async function pipeline(run: Run): Promise<Outcome> {
   );
 
   const agent = await logged(
-    ["claude", "-p", "--model", "opus", "--permission-mode", "auto", prompt],
+    [
+      "claude",
+      "--disallowedTools",
+      "Bash(git push:*)",
+      "Bash(gh pr create:*)",
+      "Bash(gh pr edit:*)",
+      "-p",
+      "--model",
+      "opus",
+      "--permission-mode",
+      "auto",
+      prompt,
+    ],
     worktree,
     run,
     { [RUN_GUARD]: "1" },
