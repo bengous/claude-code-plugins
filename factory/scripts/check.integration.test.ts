@@ -11,7 +11,7 @@ import {
   REPOSITORY_JQ,
 } from "./check.ts";
 import { parseRuleLines, RULES_JQ } from "./gh.ts";
-import { appEnvironmentOf, ENVIRONMENT_JQ, POLICIES_JQ } from "./github.ts";
+import { appEnvironmentOf, ENVIRONMENT_JQ, parseRuleset, POLICIES_JQ } from "./github.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures");
 
@@ -77,6 +77,37 @@ describe("the gh queries on the trial's answers", () => {
         },
       ]),
     ).toEqual({ kind: "read", rulesets: [] });
+  });
+
+  test("BYPASS_JQ lets one App bypass a ruleset that requires signed commits alone, on this repository's own", async () => {
+    const answer = await jq(BYPASS_JQ, "signatures-ruleset.json");
+
+    expect(answer).toBe("signatures\n");
+    expect(bypassOf([{ id: "17702702", answer: { kind: "ok", stdout: answer } }])).toEqual({
+      kind: "read",
+      rulesets: [],
+    });
+  });
+
+  test("BYPASS_JQ counts an App that bypasses a ruleset holding more than signed commits", async () => {
+    const ruleset = parseRuleset(await Bun.file(join(FIXTURES, "signatures-ruleset.json")).text());
+    const wider = { ...ruleset, rules: [...ruleset.rules, { type: "non_fast_forward" }] };
+    const two = { ...ruleset, bypass_actors: [...ruleset.bypass_actors, ...ruleset.bypass_actors] };
+
+    const role = {
+      ...ruleset,
+      bypass_actors: [{ actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" }],
+    };
+
+    for (const [body, count] of [
+      [wider, "1"],
+      [two, "2"],
+      [role, "1"],
+    ] as const) {
+      const result = await run(["jq", "-r", BYPASS_JQ], { stdin: JSON.stringify(body) });
+
+      expect(result.kind === "exited" ? result.stdout : "").toBe(`${count}\n`);
+    }
   });
 
   test("ACTIONS_JQ reads whether Actions runs and which actions it allows", async () => {

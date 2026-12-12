@@ -22,9 +22,31 @@ import {
 
 const TRIAL_RULESET = readFileSync(join(import.meta.dir, "fixtures", "trial-ruleset.json"), "utf8");
 
+/** The checks the workflows report, each pinned to GitHub Actions, as `RULES_JQ` prints them. */
+const PINS = "pinned 15368 test\npinned 15368 review\npinned 15368 owner-gate\n";
+
 const RULES_HELD = parseRuleLines(
-  "check test\ncheck review\ncheck owner-gate\nthreads\nruleset 7\napplies 7\n",
+  `check test\ncheck review\ncheck owner-gate\n${PINS}threads\nruleset 7\napplies 7\n`,
 );
+
+/** `body` with its required checks replaced by `checks`. */
+const withChecks = (body: Ruleset, checks: readonly unknown[]): Ruleset => ({
+  ...body,
+  rules: body.rules.map((rule) =>
+    rule.type === "required_status_checks"
+      ? { ...rule, parameters: { ...rule.parameters, required_status_checks: checks } }
+      : rule,
+  ),
+});
+
+const FROM_ACTIONS = [
+  { context: "test", integration_id: 15368 },
+  { context: "review", integration_id: 15368 },
+  { context: "owner-gate", integration_id: 15368 },
+];
+
+/** The trial's ruleset with its three checks pinned to GitHub Actions, as `apply` leaves it. */
+const PINNED_TRIAL = withChecks(parseRuleset(TRIAL_RULESET), FROM_ACTIONS);
 
 const NO_RULES = parseRuleLines("");
 
@@ -45,7 +67,7 @@ const SET_UP: State = {
   allowAutoMerge: true,
   allowSquashMerge: true,
   rules: RULES_HELD,
-  ruleset: { id: "7", body: parseRuleset(TRIAL_RULESET) },
+  ruleset: { id: "7", body: PINNED_TRIAL },
   environment: {
     kind: "read",
     policies: ["branch main"],
@@ -124,7 +146,7 @@ describe("plan", () => {
   });
 
   test("a ruleset that requires the checks but not resolved threads is completed in place", () => {
-    const body = parseRuleset(TRIAL_RULESET);
+    const body = PINNED_TRIAL;
 
     const withoutThreads: Ruleset = {
       ...body,
@@ -140,7 +162,9 @@ describe("plan", () => {
 
     const steps = plan({
       ...SET_UP,
-      rules: parseRuleLines("check test\ncheck review\ncheck owner-gate\nruleset 7\napplies 7\n"),
+      rules: parseRuleLines(
+        `check test\ncheck review\ncheck owner-gate\n${PINS}ruleset 7\napplies 7\n`,
+      ),
       ruleset: { id: "7", body: withoutThreads },
     });
 
@@ -153,8 +177,23 @@ describe("plan", () => {
     expect(pullRequest?.parameters?.["required_review_thread_resolution"]).toBe(true);
   });
 
+  test("a ruleset that requires the checks by name alone gets them pinned to GitHub Actions", () => {
+    const steps = plan({
+      ...SET_UP,
+      rules: parseRuleLines(
+        "check test\ncheck review\ncheck owner-gate\nthreads\nruleset 7\napplies 7\n",
+      ),
+      ruleset: { id: "7", body: parseRuleset(TRIAL_RULESET) },
+    });
+
+    expect(steps.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "PUT repos/o/r/rulesets/7",
+    ]);
+    expect(sent(steps[0])).toEqual(withChecks(parseRuleset(TRIAL_RULESET), FROM_ACTIONS));
+  });
+
   test("a ruleset that holds every rule but has a bypass actor gets it emptied", () => {
-    const body = parseRuleset(TRIAL_RULESET);
+    const body = PINNED_TRIAL;
 
     const steps = plan({
       ...SET_UP,
@@ -194,9 +233,7 @@ describe("plan", () => {
       ?.parameters?.["required_status_checks"];
 
     expect(checks).toEqual([
-      { context: "test" },
-      { context: "review" },
-      { context: "owner-gate" },
+      ...FROM_ACTIONS,
       { context: "owner-gate (signed)", integration_id: 5595908 },
     ]);
 
@@ -204,7 +241,7 @@ describe("plan", () => {
       plan({
         ...state,
         rules: parseRuleLines(
-          "check test\ncheck review\ncheck owner-gate\npinned 5595908 owner-gate (signed)\nthreads\nruleset 7\napplies 7\n",
+          `check test\ncheck review\ncheck owner-gate\n${PINS}pinned 5595908 owner-gate (signed)\nthreads\nruleset 7\napplies 7\n`,
         ),
       }),
     ).toEqual([]);
@@ -222,9 +259,7 @@ describe("plan", () => {
               parameters: {
                 ...rule.parameters,
                 required_status_checks: [
-                  { context: "test" },
-                  { context: "review" },
-                  { context: "owner-gate" },
+                  ...FROM_ACTIONS,
                   { context: "owner-gate (signed)", integration_id: 15368 },
                 ],
               },
@@ -238,7 +273,7 @@ describe("plan", () => {
       appId: "5595908",
       environment: SIGNABLE,
       rules: parseRuleLines(
-        "check test\ncheck review\ncheck owner-gate\npinned 15368 owner-gate (signed)\nthreads\nruleset 7\napplies 7\n",
+        `check test\ncheck review\ncheck owner-gate\n${PINS}pinned 15368 owner-gate (signed)\nthreads\nruleset 7\napplies 7\n`,
       ),
       ruleset: { id: "7", body: actionsSigned },
     });
@@ -250,12 +285,7 @@ describe("plan", () => {
       sent(steps[0]).rules.find(({ type }) => type === "required_status_checks")?.parameters?.[
         "required_status_checks"
       ],
-    ).toEqual([
-      { context: "test" },
-      { context: "review" },
-      { context: "owner-gate" },
-      { context: "owner-gate (signed)", integration_id: 5595908 },
-    ]);
+    ).toEqual([...FROM_ACTIONS, { context: "owner-gate (signed)", integration_id: 5595908 }]);
   });
 
   test("--app-id on a repository with no ruleset creates one that pins owner-gate (signed) to the App", () => {
@@ -274,12 +304,7 @@ describe("plan", () => {
       sent(steps[0]).rules.find(({ type }) => type === "required_status_checks")?.parameters?.[
         "required_status_checks"
       ],
-    ).toEqual([
-      { context: "test" },
-      { context: "review" },
-      { context: "owner-gate" },
-      { context: "owner-gate (signed)", integration_id: 5595908 },
-    ]);
+    ).toEqual([...FROM_ACTIONS, { context: "owner-gate (signed)", integration_id: 5595908 }]);
   });
 
   test("--app-id adds no signed check while the environment lacks the App's secrets, and the plan says so", () => {
@@ -334,8 +359,29 @@ describe("plan", () => {
 });
 
 describe("mergedRuleset", () => {
-  test("the trial's ruleset, read as GitHub answers it, already holds everything", () => {
-    expect(mergedRuleset(parseRuleset(TRIAL_RULESET))).toBeNull();
+  test("the trial's ruleset, read as GitHub answers it, gets its checks pinned to GitHub Actions alone", () => {
+    const trial = parseRuleset(TRIAL_RULESET);
+
+    expect(mergedRuleset(trial)).toEqual(withChecks(trial, FROM_ACTIONS));
+    expect(mergedRuleset(PINNED_TRIAL)).toBeNull();
+  });
+
+  test("a check pinned to another App is pinned to GitHub Actions, the owner's other checks kept", () => {
+    const current = withChecks(PINNED_TRIAL, [
+      { context: "lint", integration_id: 99 },
+      { context: "test", integration_id: 15368 },
+      { context: "review", integration_id: 99 },
+      { context: "owner-gate", integration_id: 15368 },
+    ]);
+
+    expect(mergedRuleset(current)).toEqual(
+      withChecks(PINNED_TRIAL, [
+        { context: "lint", integration_id: 99 },
+        { context: "test", integration_id: 15368 },
+        { context: "owner-gate", integration_id: 15368 },
+        { context: "review", integration_id: 15368 },
+      ]),
+    );
   });
 
   test("keeps every rule the owner has and adds the missing checks to his own", () => {
@@ -366,9 +412,7 @@ describe("mergedRuleset", () => {
     ]);
     expect(merged?.rules[1]?.parameters?.["required_status_checks"]).toEqual([
       { context: "lint" },
-      { context: "test" },
-      { context: "review" },
-      { context: "owner-gate" },
+      ...FROM_ACTIONS,
     ]);
     expect(merged?.rules[2]?.parameters).toEqual({
       allowed_merge_methods: ["merge", "squash"],

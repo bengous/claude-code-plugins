@@ -1,0 +1,28 @@
+{
+  "id": 17702702,
+  "name": "Require signed commits",
+  "target": "branch",
+  "source_type": "Repository",
+  "source": "bengous/claude-code-plugins",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "exclude": [],
+      "include": [
+        "~ALL"
+      ]
+    }
+  },
+  "rules": [
+    {
+      "type": "required_signatures"
+    }
+  ],
+  "bypass_actors": [
+    {
+      "actor_id": 1234567,
+      "actor_type": "Integration",
+      "bypass_mode": "always"
+    }
+  ]
+}

@@ -81,6 +81,9 @@ const COMPLETE: Facts = {
       "check test",
       "check review",
       "check owner-gate",
+      "pinned 15368 test",
+      "pinned 15368 review",
+      "pinned 15368 owner-gate",
       "check owner-gate (signed)",
       "pinned 5595908 owner-gate (signed)",
       "ruleset 7",
@@ -98,7 +101,7 @@ const COMPLETE: Facts = {
 };
 
 const QUEUE = parseRuleLines(
-  "ruleset 7\nthreads\ncheck test\ncheck review\ncheck owner-gate\npinned 5595908 owner-gate (signed)\nqueue\n",
+  "ruleset 7\nthreads\ncheck test\ncheck review\ncheck owner-gate\npinned 15368 test\npinned 15368 review\npinned 15368 owner-gate\npinned 5595908 owner-gate (signed)\nqueue\n",
 );
 
 const withFile = (path: string, text: string): Facts => ({
@@ -231,9 +234,9 @@ describe("evaluate", () => {
     const text = format(evaluate(bare));
 
     for (const line of [
-      "missing  main requires the check test: github.ts apply --repo o/r",
-      "missing  main requires the check review: github.ts apply --repo o/r",
-      "missing  main requires the check owner-gate: github.ts apply --repo o/r",
+      "missing  main requires the check test from GitHub Actions: github.ts apply --repo o/r",
+      "missing  main requires the check review from GitHub Actions: github.ts apply --repo o/r",
+      "missing  main requires the check owner-gate from GitHub Actions: github.ts apply --repo o/r",
       "missing  main requires resolved review threads: github.ts apply --repo o/r",
       "missing  auto-merge allowed: github.ts apply --repo o/r",
       'missing  secret CLAUDE_CODE_OAUTH_TOKEN: the owner\'s gesture "the secret CLAUDE_CODE_OAUTH_TOKEN", which github.ts guide --repo o/r gives with its link',
@@ -250,9 +253,9 @@ describe("evaluate", () => {
     );
 
     expect(items.map(({ name }) => name)).toEqual([
-      "main requires the check test",
-      "main requires the check review",
-      "main requires the check owner-gate",
+      "main requires the check test from GitHub Actions",
+      "main requires the check review from GitHub Actions",
+      "main requires the check owner-gate from GitHub Actions",
       "main requires resolved review threads",
       "main requires the check owner-gate (signed) from the factory's App",
     ]);
@@ -420,7 +423,7 @@ describe("the repository's settings", () => {
     expect(
       format(evaluate({ ...COMPLETE, bypass: { kind: "read", rulesets: ["7", "9"] } })),
     ).toContain(
-      "missing  main's rulesets have no bypass actor: github.ts apply --repo o/r, which empties those of the ruleset that targets main alone; another ruleset's, at https://github.com/o/r/settings/rules or in its organization's settings",
+      "missing  main's rulesets have no bypass actor but an App on a signed-commits rule alone: github.ts apply --repo o/r, which empties those of the ruleset that targets main alone; another ruleset's, at https://github.com/o/r/settings/rules or in its organization's settings. The agents' App, whose commits are unsigned, may bypass a ruleset whose one rule requires signed commits",
     );
   });
 
@@ -431,7 +434,7 @@ describe("the repository's settings", () => {
         bypass: { kind: "hidden", reason: "HTTP 403: Must have admin rights" },
       }),
     ).toEqual([
-      "main's rulesets have no bypass actor (not visible: HTTP 403: Must have admin rights)",
+      "main's rulesets have no bypass actor but an App on a signed-commits rule alone (not visible: HTTP 403: Must have admin rights)",
     ]);
   });
 
@@ -459,11 +462,12 @@ describe("the repository's settings", () => {
 });
 
 describe("bypassOf", () => {
-  test("names the rulesets that have a bypass actor", () => {
+  test("names the rulesets that have a bypass actor, one App on signed commits alone aside", () => {
     expect(
       bypassOf([
         { id: "7", answer: { kind: "ok", stdout: "0\n" } },
         { id: "9", answer: { kind: "ok", stdout: "2\n" } },
+        { id: "11", answer: { kind: "ok", stdout: "signatures\n" } },
       ]),
     ).toEqual({ kind: "read", rulesets: ["9"] });
     expect(bypassOf([])).toEqual({ kind: "read", rulesets: [] });
@@ -774,11 +778,23 @@ describe("the owner gate a pull request cannot forge", () => {
   test("a ruleset whose signed check any App may write, or that lacks it, names the missing rule", () => {
     for (const pin of ["check owner-gate (signed)\n", "pinned 15368 owner-gate (signed)\n", ""]) {
       const rules = parseRuleLines(
-        `ruleset 7\nthreads\ncheck test\ncheck review\ncheck owner-gate\n${pin}`,
+        `ruleset 7\nthreads\ncheck test\ncheck review\ncheck owner-gate\npinned 15368 test\npinned 15368 review\npinned 15368 owner-gate\n${pin}`,
       );
 
       expect(missing({ ...COMPLETE, rules })).toEqual([
         "main requires the check owner-gate (signed) from the factory's App",
+      ]);
+    }
+  });
+
+  test("a required check any source may write, or one another App writes, is missing its pin to GitHub Actions", () => {
+    for (const pin of ["", "pinned 5595908 review\n"]) {
+      const rules = parseRuleLines(
+        `ruleset 7\nthreads\ncheck test\ncheck review\ncheck owner-gate\npinned 15368 test\npinned 15368 owner-gate\n${pin}check owner-gate (signed)\npinned 5595908 owner-gate (signed)\n`,
+      );
+
+      expect(missing({ ...COMPLETE, rules })).toEqual([
+        "main requires the check review from GitHub Actions",
       ]);
     }
   });

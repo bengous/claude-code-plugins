@@ -147,7 +147,7 @@ The GitHub side has three kinds of step: the automatic ones, which a script take
 "${CLAUDE_PLUGIN_ROOT}/scripts/github.ts" plan --repo <REPO>
 ```
 
-It prints each step it would take, `would` per line, or `identical` when everything is in place: the factory's labels; auto-merge and squash merge allowed; one ruleset on the default branch that requires the checks `test`, `review` and `owner-gate` and resolved review threads, allows squash, and has no bypass actor, which it creates or, where the repository already has one, completes in place, every rule it holds kept; and the protected environment `factory`, whose deployment branch is `<BRANCH>` alone. Show the owner the plan, then, on his yes:
+It prints each step it would take, `would` per line, or `identical` when everything is in place: the factory's labels; auto-merge and squash merge allowed; one ruleset on the default branch that requires the checks `test`, `review` and `owner-gate` from GitHub Actions and resolved review threads, allows squash, and has no bypass actor, which it creates or, where the repository already has one, completes in place, every rule it holds kept; and the protected environment `factory`, whose deployment branch is `<BRANCH>` alone. Show the owner the plan, then, on his yes:
 
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/scripts/github.ts" apply --repo <REPO>

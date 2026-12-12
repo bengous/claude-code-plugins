@@ -10,6 +10,7 @@ import {
   gh,
   type GhAnswer,
   ghAnswer,
+  GITHUB_ACTIONS_APP,
   LABELS,
   parseRuleLines,
   REQUIRED_CHECKS,
@@ -72,7 +73,7 @@ export const RULESET: Ruleset = {
       parameters: {
         strict_required_status_checks_policy: false,
         do_not_enforce_on_create: false,
-        required_status_checks: REQUIRED_CHECKS.map((context) => ({ context })),
+        required_status_checks: REQUIRED_CHECKS.map((context) => fromActions(context)),
       },
     },
   ],
@@ -136,19 +137,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function contextsOf(rule: Rule | undefined): string[] {
-  const checks = rule?.parameters?.["required_status_checks"];
+/** A required check pinned to GitHub Actions, which runs the factory's workflows: no other writer's status counts. */
+function fromActions(context: string) {
+  return { context, integration_id: Number(GITHUB_ACTIONS_APP) };
+}
 
-  return Array.isArray(checks)
-    ? checks.flatMap((check) =>
-        isRecord(check) && typeof check["context"] === "string" ? [check["context"]] : [],
-      )
-    : [];
+/** Whether `check`, an entry of a ruleset's required checks, is `context` pinned to `app`. */
+function pinnedEntry(check: unknown, context: string, app: string): boolean {
+  return isRecord(check) && check["context"] === context && String(check["integration_id"]) === app;
 }
 
 /**
  * The repository's ruleset with what the factory needs added, every rule it holds kept: the
- * required checks, `owner-gate (signed)` pinned to `signer` when one is given, resolved review
+ * required checks pinned to GitHub Actions, `owner-gate (signed)` pinned to `signer` when one is given, resolved review
  * threads, squash among the merge methods, no bypass actor. `null` when it already holds all of it.
  */
 export function mergedRuleset(current: Ruleset, signer: string | null = null): Ruleset | null {
@@ -158,29 +159,27 @@ export function mergedRuleset(current: Ruleset, signer: string | null = null): R
     if (rule.type === "required_status_checks") {
       const checks = rule.parameters?.["required_status_checks"];
       const listed: unknown[] = Array.isArray(checks) ? checks : [];
-      const have = contextsOf(rule);
-      const missing = REQUIRED_CHECKS.filter((check) => !have.includes(check));
+
+      const unpinned = REQUIRED_CHECKS.filter(
+        (context) => !listed.some((check) => pinnedEntry(check, context, GITHUB_ACTIONS_APP)),
+      );
 
       const signed =
-        signer !== null &&
-        !listed.some(
-          (check) =>
-            isRecord(check) &&
-            check["context"] === SIGNED_CHECK &&
-            String(check["integration_id"]) === signer,
-        );
+        signer !== null && !listed.some((check) => pinnedEntry(check, SIGNED_CHECK, signer));
 
-      if (missing.length === 0 && !signed) return rule;
+      if (unpinned.length === 0 && !signed) return rule;
+
+      const replaced = new Set([...unpinned, ...(signed ? [SIGNED_CHECK] : [])]);
 
       return {
         ...rule,
         parameters: {
           ...rule.parameters,
           required_status_checks: [
-            ...(signed
-              ? listed.filter((check) => !isRecord(check) || check["context"] !== SIGNED_CHECK)
-              : listed),
-            ...missing.map((context) => ({ context })),
+            ...listed.filter(
+              (check) => !isRecord(check) || !replaced.has(String(check["context"])),
+            ),
+            ...unpinned.map((context) => fromActions(context)),
             ...(signed ? [{ context: SIGNED_CHECK, integration_id: Number(signer) }] : []),
           ],
         },
@@ -268,7 +267,7 @@ export function plan(state: State): Step[] {
   const signer = signerOf(state);
 
   const lacking =
-    REQUIRED_CHECKS.some((check) => !state.rules.checks.has(check)) ||
+    REQUIRED_CHECKS.some((check) => state.rules.pinned.get(check) !== GITHUB_ACTIONS_APP) ||
     !state.rules.threadsResolved ||
     (state.ruleset?.body.bypass_actors.length ?? 0) > 0 ||
     (signer !== null && state.rules.pinned.get(SIGNED_CHECK) !== signer);
@@ -287,7 +286,7 @@ export function plan(state: State): Step[] {
       : state.ruleset === null
         ? [
             {
-              name: `create the ruleset ${RULESET.name} on ${defaultBranch}: the checks ${REQUIRED_CHECKS.join(", ")}${signedName}, resolved threads, squash alone, no bypass actor`,
+              name: `create the ruleset ${RULESET.name} on ${defaultBranch}: the checks ${REQUIRED_CHECKS.join(", ")} from GitHub Actions${signedName}, resolved threads, squash alone, no bypass actor`,
               method: "POST",
               path: `repos/${repo}/rulesets`,
               body: merged,
@@ -295,7 +294,7 @@ export function plan(state: State): Step[] {
           ]
         : [
             {
-              name: `add to the ruleset ${state.ruleset.id} what it lacks of the checks ${REQUIRED_CHECKS.join(", ")}${signedName}, resolved threads and squash, and empty its bypass actors; its other rules stay`,
+              name: `add to the ruleset ${state.ruleset.id} what it lacks of the checks ${REQUIRED_CHECKS.join(", ")} from GitHub Actions${signedName}, resolved threads and squash, and empty its bypass actors; its other rules stay`,
               method: "PUT",
               path: `repos/${repo}/rulesets/${state.ruleset.id}`,
               body: merged,

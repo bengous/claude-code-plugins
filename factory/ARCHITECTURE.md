@@ -75,6 +75,32 @@ flowchart LR
 
 **Bounds.** Three failed rounds; a third asks the Worker to rethink once, a fourth stops it as a draft naming the owner. A third conflict or a force-push labels `needs-human`. Two repairs of a red trunk. One repair per Renovate update.
 
+## Outside the repository
+
+What an install sets on GitHub and in the owner's accounts, which no file of the repository holds: a clone carries none of it, and a lost setting comes back only from this list.
+
+**One App per role, each repository its own.** The factory's App and the agents' App are two Apps, and a repository under another owner runs its own of each, as the factory's trial repositories do. So nothing assumes one App. The workflows read the factory App's id and key from the environment `factory`, and the ruleset pins `owner-gate (signed)` to the id given to `github.ts apply --app-id`. The agents' App is the one name written in the files, per repository: its bot login in `AGENT` of `owner-gate.yml` and `review.yml`, and beside the owner in `dispatch.yml` and `worker.md`.
+
+| Setting | Where | Set by | Read by |
+|---|---|---|---|
+| The Claude GitHub App on the repository | the repository's *GitHub Apps* | the owner, `github.ts guide` | the Worker's and the review's writes |
+| The factory's App: installed, *Contents*, *Pull requests*, *Issues* and *Checks* on *Read and write*, its id and key in the environment `factory` | the App's page; the environment's secrets | the owner, `github.ts guide` | `check.ts` |
+| The environment `factory`, deployment branch the default one alone | *Environments* | `github.ts apply` | `check.ts` |
+| The default branch's ruleset: `test`, `review` and `owner-gate` from GitHub Actions, `owner-gate (signed)` from the factory's App, resolved threads, a code owner's review, squash alone | *Rules* | `github.ts apply`, the signed check with `--app-id` | `check.ts` |
+| The agents' App, where agents on the owner's machines write under their own identity: installed on the repositories they work in alone, its login in the workflows above | the App's page; the four files above | the owner | the workflows, by its login |
+| The agents' App as the one bypass actor of a ruleset that requires signed commits, when its commits are unsigned; no other rule bypassed | *Rules* | the owner | `check.ts`, which takes one App on a ruleset whose one rule requires signed commits, and any other bypass actor for missing |
+| `CLAUDE_CODE_OAUTH_TOKEN`, `ROUTINE_FIRE_TOKEN` | the repository's secrets | the owner, `github.ts guide` | `check.ts` |
+| The Actions policy that allows `pull_request_target`, on a public repository | *Actions*, *General* | the owner, `github.ts guide` | no script: without it, `review` and `owner-gate` never report |
+
+**Rotating an App's key.** A key lives in one place, the secret that reads it, and never on disk past the gesture that stores it:
+
+1. On the App's page, *Generate a private key*: GitHub downloads a `.pem` file and keeps the old key valid beside the new one.
+2. `gh secret set AGENTS_APP_KEY --env factory --repo <owner/name> < <file>.pem`, then delete the file at once.
+3. Re-run the owner gate's newest run on an open pull request and see a new `owner-gate (signed)` on its head: the gate opens it as the App on every run, whatever its verdict, while `review-relaunch.yml` uses the key only when it has a review to start again.
+4. Delete the old key on the App's page, so that the page lists one key.
+
+A key a machine reads, as the agents' App's, follows the same order: the new key where that machine reads it, a write seen through it, then the old key deleted.
+
 ## Why each piece
 
 The failure each piece answers. Where the reason is a measure, the measure is given.

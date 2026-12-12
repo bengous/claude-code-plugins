@@ -238,9 +238,17 @@ export const REPOSITORY_JQ = [
   '(if has("allow_squash_merge") then .allow_squash_merge else "unknown" end)',
 ].join(" ");
 
-/** GitHub returns a ruleset's `bypass_actors` only to a token that may edit the ruleset. */
-export const BYPASS_JQ =
-  'if has("bypass_actors") then (.bypass_actors | length) else "unknown" end';
+/**
+ * GitHub returns a ruleset's `bypass_actors` only to a token that may edit the ruleset. Prints their count, or
+ * `signatures` for one App that bypasses a ruleset requiring signed commits and nothing else: the agents' App, which
+ * signs none of its commits, and which every other rule still holds.
+ */
+export const BYPASS_JQ = [
+  'if has("bypass_actors") | not then "unknown"',
+  'elif (.bypass_actors | length) == 1 and .bypass_actors[0].actor_type == "Integration"',
+  'and ([.rules[].type] == ["required_signatures"]) then "signatures"',
+  "else (.bypass_actors | length) end",
+].join(" ");
 
 export const ACTIONS_JQ = '"\\(.enabled) \\(.allowed_actions // "none")"';
 
@@ -291,6 +299,8 @@ export function bypassOf(
         reason: `this token may not read the bypass actors of ruleset ${id}`,
       };
     }
+
+    if (count === "signatures") continue;
 
     if (!/^\d+$/u.test(count)) {
       throw new Error(`the ruleset ${id} query printed ${JSON.stringify(answer.stdout)}`);
@@ -493,8 +503,8 @@ function ciItems(facts: Facts): Judged[] {
 }
 
 function bypassItem({ repo, defaultBranch, bypass }: Facts): Judged {
-  const name = `${defaultBranch}'s rulesets have no bypass actor`;
-  const fix = `${apply(repo)}, which empties those of the ruleset that targets ${defaultBranch} alone; another ruleset's, at https://github.com/${repo}/settings/rules or in its organization's settings`;
+  const name = `${defaultBranch}'s rulesets have no bypass actor but an App on a signed-commits rule alone`;
+  const fix = `${apply(repo)}, which empties those of the ruleset that targets ${defaultBranch} alone; another ruleset's, at https://github.com/${repo}/settings/rules or in its organization's settings. The agents' App, whose commits are unsigned, may bypass a ruleset whose one rule requires signed commits`;
 
   return bypass.kind === "hidden"
     ? { name: `${name} (not visible: ${bypass.reason})`, ok: false, fix }
@@ -578,8 +588,8 @@ export function evaluate(facts: Facts): Item[] {
       fix: automatic,
     })),
     ...REQUIRED_CHECKS.map((check) => ({
-      name: `${branch} requires the check ${check}`,
-      ok: rules.checks.has(check),
+      name: `${branch} requires the check ${check} from GitHub Actions`,
+      ok: rules.pinned.get(check) === GITHUB_ACTIONS_APP,
       fix: automatic,
     })),
     {
