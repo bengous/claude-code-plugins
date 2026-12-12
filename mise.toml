@@ -1,6 +1,8 @@
 [tools]
-bun = "latest"
+# `latest` waits 3 days here, the release age renovate.json asks for; mise waits 24 hours by default. Claude Code
+# keeps that default: this repository tests its plugins on it.
+bun = { version = "latest", minimum_release_age = "3d" }
 claude = "latest"
-lefthook = "latest"
-shellcheck = "latest"
-shfmt = "latest"
+lefthook = { version = "latest", minimum_release_age = "3d" }
+shellcheck = { version = "latest", minimum_release_age = "3d" }
+shfmt = { version = "latest", minimum_release_age = "3d" }
