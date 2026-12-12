@@ -152,8 +152,12 @@ function namesIn(path: string, line: RegExp): string[] {
     .toSorted();
 }
 
-/** The tools a mise config of the repository names: its `name = "version"` lines. */
-const declaredTools = (path: string): string[] => namesIn(path, /^([\w-]+) = "/gmu);
+/** The tools a mise config of the repository names: the keys of its `[tools]` table. */
+function declaredTools(path: string): string[] {
+  const config: { tools?: object } = Bun.TOML.parse(readFileSync(join(REPOSITORY, path), "utf8"));
+
+  return Object.keys(config.tools ?? {}).toSorted();
+}
 
 /** The tools a mise lockfile of the repository holds: its `[[tools.name]]` tables. */
 const lockedTools = (path: string): string[] => namesIn(path, /^\[\[tools\.([\w-]+)\]\]$/gmu);
