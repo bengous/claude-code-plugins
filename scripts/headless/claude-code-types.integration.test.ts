@@ -307,7 +307,7 @@ describe("run", () => {
       "pr merge https://github.com/o/r/pull/7 --auto --squash",
     );
     expect(recorded("agent-runs")).toBe(
-      `${worktree()} 1 --disallowedTools Bash(git push:*) Bash(gh pr create:*) Bash(gh pr edit:*) Bash(gh pr merge:*) Bash(gh pr close:*) Bash(gh pr ready:*) Bash(gh pr comment:*) -p --model opus --permission-mode auto\n`,
+      `${worktree()} 1 --disallowedTools Bash(git push:*) Bash(gh pr create:*) Bash(gh pr edit:*) Bash(gh pr merge:*) Bash(gh pr close:*) Bash(gh pr ready:*) Bash(gh pr comment:*) Bash(gh pr update-branch:*) Bash(gh pr revert:*) Bash(gh pr review:*) Bash(gh pr reopen:*) Bash(gh pr lock:*) Bash(gh pr unlock:*) -p --model opus --permission-mode auto\n`,
     );
     expect(recorded("agent-prompt")).toContain("hooks modules (vellum, todos)");
     expect(recorded("agent-prompt")).toContain("The script committed them as");
