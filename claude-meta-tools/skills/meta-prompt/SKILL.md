@@ -1,6 +1,6 @@
 ---
 name: meta-prompt
-description: Write the prompt another Claude will act on, from a rough request or the conversation so far, carrying the user's intent at the user's level of certainty. Use when the user asks for a prompt, meta-prompt, brief or handoff for a separate session, or wants to delegate the task just discussed to a fresh instance.
+description: Write the prompt another Claude will act on, from a rough request or the conversation so far, carrying the user's intent at the user's level of certainty. Use mission for a brief built around verifiable outcomes. Use when the user wants a prompt or handoff that preserves intent, decisions and open questions for a fresh session.
 argument-hint: "<rough request>"
 allowed-tools: Read, Grep, Glob
 ---
