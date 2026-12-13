@@ -18,18 +18,19 @@ repeats or names an unsupported model, ask for opus, fable, sonnet or no profile
 
 ## Brief
 
-Lead with the result and why it matters. Preserve decisions and limits on
-side effects. Keep preferences optional and state when conditional work is
-actually due. Exploration stays read-only.
+Lead with the result and why it matters. Preserve the user's scope, decisions
+and limits on side effects. Keep preferences optional and conditional work
+tied to its trigger. Exploration stays read-only.
 
 Group by outcome, even when the source is a phased plan. Point to relevant
-files and acceptance cases without restating them. Check named references,
-flag those you can't verify and omit private data.
+files and the acceptance cases they cover. Include cases the recipient can't
+retrieve, especially those given only in chat. Check named references, flag
+those you can't verify and omit private data.
 
 For each outcome, say what evidence rules out a plausible shortcut. Zero
 duplicates could mean an empty import. Require the distinct records to survive.
 Leave implementation and verification methods open unless explicitly required
-or essential to correctness. Never invent thresholds or permissions.
+or essential to correctness. Never invent features, thresholds or permissions.
 
 The recipient finishes when the agreed outcomes are demonstrated or no
 authorized work can advance. Ask for observed results, blockers and what
@@ -41,7 +42,7 @@ Default to neutral. Profiles change emphasis only, never scope or criteria.
 
 - **Opus**: on long tasks, say what remains owed after the first visible result.
   For visual work, preserve the interactions and visual hierarchy. Leave
-  measurements in the mockup unless the brief makes them requirements.
+  measurements in the mockup unless the user or spec requires them.
 - **Fable**: distinguish the recipient's decisions from those the user reserves,
   and ordinary setbacks from deliberate access boundaries.
 - **Sonnet**: make the edge of the assignment concrete. Cover every requested
