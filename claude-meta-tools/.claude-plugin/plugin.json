@@ -1,7 +1,7 @@
 {
   "name": "claude-meta-tools",
   "version": "8.0.0",
-  "description": "Meta tooling for Claude Code: write prompts that prompt better (meta-prompt) and aim them higher (ambition)",
+  "description": "Hand off intent with meta-prompt, delegate verifiable outcomes with mission, or expand the scope with ambition",
   "author": {
     "name": "Augustin BENGOLEA",
     "email": "bengous@protonmail.com"
@@ -13,6 +13,7 @@
     "prompt",
     "meta-prompt",
     "handoff",
-    "ambition"
+    "ambition",
+    "mission"
   ]
 }

@@ -31,6 +31,27 @@ the whole response; for a subagent, it is the input of the Agent call.
 /meta-prompt            # no arguments: hand off the task discussed in this session
 ```
 
+### `/mission`
+
+Give a fresh agent the outcome, the evidence that would prove it, and room to
+choose the approach. Omit the task to use the conversation.
+
+```text
+/claude-meta-tools:mission
+/claude-meta-tools:mission --for opus Make interrupted imports resumable
+/claude-meta-tools:mission --review Check the draft above
+```
+
+`--for opus|fable|sonnet` tailors the wording without switching models. Omit
+it for a neutral prompt. `--review` alone or with a profile returns only gaps
+and suggested corrections. Neither mode performs the task.
+
+The profiles follow Anthropic's guidance on [finishing long tasks with Opus](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5),
+[ownership with Fable](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2)
+and [scope with Sonnet](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5).
+The checks follow [Unhobbling agent harnesses](https://claude.dev/blog/unhobbling-agent-harnesses/)
+and [How the Claude Code team thinks about verification](https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/).
+
 ### `/ambition`
 
 Scale a task, plan, roadmap or backlog to 10x–100x, only as fast as its checks can follow.
@@ -57,11 +78,12 @@ Choose by what crosses to the other agent, not by the model or harness that rece
 | What crosses | Skill |
 |---|---|
 | An intent, with the questions the user left open | `/meta-prompt` |
+| An assignment with verifiable outcomes and freedom of method | `/mission` |
 | An outcome with no open question, for a `/goal` evaluator to judge | `/goalify`, in the [goalify](../goalify/) plugin |
 | The state of a session, to continue it elsewhere | a handoff skill; this plugin ships none |
 
-The two compose: the message sent before `/goal` is meta-prompt's, the `/goal` line is
-goalify's.
+For a native `/goal` run, `/meta-prompt` writes the context and `/goalify`
+writes the condition. `/mission` is a standalone message for the agent.
 
 ## License
 
