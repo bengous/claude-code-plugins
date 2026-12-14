@@ -1,6 +1,6 @@
 {
   "name": "claude-meta-tools",
-  "version": "8.0.0",
+  "version": "9.0.0",
   "description": "Hand off intent with meta-prompt, delegate verifiable outcomes with mission, or expand the scope with ambition",
   "author": {
     "name": "Augustin BENGOLEA",
