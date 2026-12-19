@@ -5,11 +5,11 @@
     "": {
       "name": "pinpoint",
       "dependencies": {
-        "@zumer/snapdom": "3.10.1",
+        "@zumer/snapdom": "3.10.2",
       },
     },
   },
   "packages": {
-    "@zumer/snapdom": ["@zumer/snapdom@3.10.1", "", {}, "sha512-183cAGpHf411DmRPYRpXTNn2ZqyJtzUIfWI6GpZNfCRlze98xiFY3NHO9FcuQsXBZVAg6K4HrpZUJpOtb8r7tg=="],
+    "@zumer/snapdom": ["@zumer/snapdom@3.10.2", "", {}, "sha512-JenuzlasOVrzGPuhwJETZSA55AlcKTJOADKfH753mWAQpp5ObLcJcAut3RDB60XJdetQ2FRoTNiwjMWSEyUEFg=="],
   }
 }
