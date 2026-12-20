@@ -157,6 +157,6 @@ What this repository runs and `factory/templates` does not ship yet, so an insta
 | *Whose move* in `owner-gate.yml` | review and classifier on the owner's move; `--renovate` | `tier.ts` takes `--renovate`, no workflow passes it |
 | The `turn` job of `review.yml` | draft and ready carry the turn, `Tour n/3`, the fourth failure names the owner | a `live` job that reads the draft state |
 | `.claude/hooks/stop-publish.ts` | the end of turn opens the pull request | the Worker opens it, per `worker.md` |
-| `.claude/hooks/guard-owner-labels.ts` | refuses an owner move from a session on his machine, whatever its spelling | the deny rules of `settings.json` alone, which stop the usual spellings of `gh` and `gh api` |
+| `.claude/hooks/guard-owner-labels.ts` | refuses an owner move from a session on his machine, read as text past the usual spellings the deny rules stop | the deny rules of `settings.json` alone, which stop the usual spellings of `gh` and `gh api` |
 | `.claude/hooks/review-threads.ts` | wakes the session while a review thread of its pull request waits on its answer | no |
 | `CLAUDE.md` sections *Pull request body*, *Turn*, *Waiting* | the `Native checked:` line, the turn, the watch on a waiting pull request | no |
