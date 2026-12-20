@@ -192,7 +192,7 @@ describe("evaluate", () => {
 
   test("a settings file without the factory's hooks is missing them", () => {
     expect(missing({ ...COMPLETE, hooksInstalled: false })).toEqual([
-      ".claude/settings.json runs the factory's hooks",
+      ".claude/settings.json runs the factory's hooks and holds its deny rules",
     ]);
   });
 

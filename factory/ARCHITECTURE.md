@@ -44,7 +44,7 @@ flowchart TB
 Trust boundaries, in one line each:
 
 - **The default branch judges.** `review.yml`, `owner-gate.yml`, `conflict.yml` and `auto-merge.yml` run on `pull_request_target`, as the default branch holds them: a pull request cannot edit the review or the gate that judges it. Its head is checked out as text, with no credential, and nothing of it runs.
-- **An owner move is his login with no app.** A session on his machine writes under that login with no app, so `.claude/hooks/guard-owner-labels.ts` refuses its command that would make one of the three label moves.
+- **An owner move is his login with no app.** A session on his machine writes under that login with no app, so the deny rules of `.claude/settings.json` refuse the usual spellings of a label the owner alone puts on, and `.claude/hooks/guard-owner-labels.ts` reads the rest of the command line for the three label moves.
 - **Secrets that sign stay off pull requests.** The App's key is a secret of the environment `factory`, which a run on the default branch reads and a pull request's own workflow does not. No repository secret holds it.
 - **Nothing the Worker reads is an instruction** but the issue's title and body. The routine's prompt holds no rule; the Worker reads `.github/factory/worker.md` from the default branch, which `CODEOWNERS` gives the owner.
 
@@ -157,6 +157,6 @@ What this repository runs and `factory/templates` does not ship yet, so an insta
 | *Whose move* in `owner-gate.yml` | review and classifier on the owner's move; `--renovate` | `tier.ts` takes `--renovate`, no workflow passes it |
 | The `turn` job of `review.yml` | draft and ready carry the turn, `Tour n/3`, the fourth failure names the owner | a `live` job that reads the draft state |
 | `.claude/hooks/stop-publish.ts` | the end of turn opens the pull request | the Worker opens it, per `worker.md` |
-| `.claude/hooks/guard-owner-labels.ts` | refuses an owner move from a session on his machine | no |
+| `.claude/hooks/guard-owner-labels.ts` | refuses an owner move from a session on his machine, read as text past the usual spellings the deny rules stop | the deny rules of `settings.json` alone, which stop the usual spellings of `gh` and `gh api` |
 | `.claude/hooks/review-threads.ts` | wakes the session while a review thread of its pull request waits on its answer | no |
 | `CLAUDE.md` sections *Pull request body*, *Turn*, *Waiting* | the `Native checked:` line, the turn, the watch on a waiting pull request | no |

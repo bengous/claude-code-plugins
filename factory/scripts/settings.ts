@@ -34,13 +34,22 @@ function parseObject(text: string, name: string): Json | string {
   return isRecord(parsed) ? parsed : `${name} is not a JSON object`;
 }
 
+/** The deny rules of the factory's settings. */
+function denyOf(wanted: Json): string[] {
+  const permissions = wanted["permissions"];
+  const deny = isRecord(permissions) ? permissions["deny"] : undefined;
+
+  return Array.isArray(deny) ? deny.filter((rule) => typeof rule === "string") : [];
+}
+
 /** The settings the fragment adds entry by entry, each under its name, keeping the value a repository gave one. */
 const NAMED = ["extraKnownMarketplaces", "enabledPlugins"] as const;
 
 /**
  * `current` with each hook group of `fragment` added under its event, unless a group there already runs the same
- * command, and each marketplace and plugin of `fragment` added unless `current` names it. Everything else `current`
- * holds stays as it is; a file whose hooks or plugins do not read is refused, never rewritten.
+ * command, each marketplace and plugin of `fragment` added unless `current` names it, and each deny rule of
+ * `fragment` added after those `current` holds. Everything else `current` holds stays as it is; a file whose hooks,
+ * plugins or deny rules do not read is refused, never rewritten.
  */
 export function mergeSettings(current: string | null, fragment: string): SettingsMerge {
   const wanted = parseObject(fragment, "the factory's settings");
@@ -72,6 +81,26 @@ export function mergeSettings(current: string | null, fragment: string): Setting
       merged[key] = { ...present, ...Object.fromEntries(missing) };
       added = true;
     }
+  }
+
+  const permissions = settings["permissions"] ?? {};
+
+  if (!isRecord(permissions)) {
+    return { kind: "refused", why: ".claude/settings.json: permissions is not an object" };
+  }
+
+  const denied = permissions["deny"] ?? [];
+
+  if (!Array.isArray(denied)) {
+    return { kind: "refused", why: ".claude/settings.json: permissions.deny is not a list" };
+  }
+
+  const kept: unknown[] = denied;
+  const missingDeny = denyOf(wanted).filter((rule) => !kept.includes(rule));
+
+  if (missingDeny.length > 0) {
+    merged["permissions"] = { ...permissions, deny: [...kept, ...missingDeny] };
+    added = true;
   }
 
   const existing = settings["hooks"] ?? {};
@@ -108,11 +137,15 @@ export function mergeSettings(current: string | null, fragment: string): Setting
 
 /** What a settings file holds of the factory's settings. */
 export interface Installed {
+  /** The hooks, with the deny rules: the install merges both, and the factory's guards stand on both. */
   readonly hooks: boolean;
   readonly plugins: boolean;
 }
 
-/** What `current` holds of `fragment`: all of its hooks, and each of its plugins and marketplaces as it gives them. */
+/**
+ * What `current` holds of `fragment`: all of its hooks and deny rules, and each of its plugins and marketplaces as
+ * it gives them.
+ */
 export function installedIn(current: string, fragment: string): Installed {
   const wanted = parseObject(fragment, "the factory's settings");
 
@@ -133,7 +166,10 @@ export function installedIn(current: string, fragment: string): Installed {
     );
   });
 
-  const hooks = mergeSettings(current, JSON.stringify({ hooks: wanted["hooks"] }));
+  const hooks = mergeSettings(
+    current,
+    JSON.stringify({ hooks: wanted["hooks"], permissions: { deny: denyOf(wanted) } }),
+  );
 
   return { hooks: hooks.kind === "identical", plugins };
 }

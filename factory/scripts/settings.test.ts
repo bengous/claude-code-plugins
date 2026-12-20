@@ -24,7 +24,7 @@ const MARKETPLACE = {
 interface Settings {
   readonly enabledPlugins?: Readonly<Record<string, boolean>>;
   readonly extraKnownMarketplaces?: Readonly<Record<string, typeof MARKETPLACE>>;
-  readonly permissions?: { readonly allow: readonly string[] };
+  readonly permissions?: { readonly allow?: readonly string[]; readonly deny?: readonly string[] };
   readonly hooks: Readonly<
     Record<
       string,
@@ -74,7 +74,7 @@ describe("mergeSettings", () => {
 
     const settings = merged(current);
 
-    expect(settings.permissions).toEqual({ allow: ["Bash(bun test:*)"] });
+    expect(settings.permissions?.allow).toEqual(["Bash(bun test:*)"]);
     expect(settings.hooks["SessionStart"]?.[0]?.hooks[0]?.command).toBe("bun install");
     expect(settings.hooks["Stop"]?.map((group) => group.hooks[0]?.command)).toEqual([
       "bun run typecheck",
@@ -147,12 +147,37 @@ describe("mergeSettings", () => {
     expect(settings.hooks["PostToolUse"]).toHaveLength(1);
   });
 
+  test("a repository without settings gets the deny rules of the owner's labels", () => {
+    expect(merged(null).permissions?.deny).toEqual(
+      expect.arrayContaining([
+        "Bash(gh * --add-label human-approved*)",
+        "Bash(gh * --add-label ready)",
+        "Bash(gh api *labels[]=floor-lifted*)",
+      ]),
+    );
+  });
+
+  test("keeps the permissions the file holds and adds the deny rules after its own", () => {
+    const current = JSON.stringify({
+      permissions: { allow: ["Bash(ls *)"], deny: ["Bash(sudo *)"] },
+      hooks: {},
+    });
+
+    const { permissions } = merged(current);
+
+    expect(permissions?.allow).toEqual(["Bash(ls *)"]);
+    expect(permissions?.deny?.[0]).toBe("Bash(sudo *)");
+    expect(permissions?.deny).toContain("Bash(gh * --add-label ready)");
+  });
+
   test.each([
     ["{ not json", ".claude/settings.json is not JSON"],
     ["[]", ".claude/settings.json is not a JSON object"],
     ['{"hooks": []}', ".claude/settings.json: hooks is not an object"],
     ['{"hooks": {"Stop": {}}}', ".claude/settings.json: hooks.Stop is not a list"],
     ['{"enabledPlugins": []}', ".claude/settings.json: enabledPlugins is not an object"],
+    ['{"permissions": []}', ".claude/settings.json: permissions is not an object"],
+    ['{"permissions": {"deny": {}}}', ".claude/settings.json: permissions.deny is not a list"],
   ])("refuses a file it cannot read, and rewrites nothing: %p", (current, why) => {
     const result = mergeSettings(current, FRAGMENT);
 
@@ -187,6 +212,13 @@ describe("installedIn", () => {
     expect(installedIn(elsewhere, FRAGMENT)).toEqual({ hooks: true, plugins: false });
   });
 
+  test("a file without the deny rules does not hold the hooks", () => {
+    // SAFETY: the merge of no file writes the fragment's own keys, which the test reads.
+    const { permissions: _, ...withoutDeny } = JSON.parse(full()) as Settings;
+
+    expect(installedIn(JSON.stringify(withoutDeny), FRAGMENT).hooks).toBe(false);
+  });
+
   test("a file with the plugin and no hook has no hooks", () => {
     // SAFETY: the merge of no file writes every key of the fragment, the hooks included.
     const { hooks: _, ...plugins } = JSON.parse(full()) as Settings;
@@ -196,5 +228,20 @@ describe("installedIn", () => {
 
   test("a file that does not read holds nothing", () => {
     expect(installedIn("{ not json", FRAGMENT)).toEqual({ hooks: false, plugins: false });
+  });
+});
+
+describe("the deny rules", () => {
+  test("this repository's settings hold every deny rule the install gives", () => {
+    // SAFETY: the expectation below fails on any other shape.
+    const here = JSON.parse(
+      readFileSync(join(TEMPLATES_DIR, "../../.claude/settings.json"), "utf8"),
+    ) as Settings;
+
+    const factory = merged(null);
+
+    expect(here.permissions?.deny).toEqual(
+      expect.arrayContaining([...(factory.permissions?.deny ?? [])]),
+    );
   });
 });
