@@ -222,11 +222,10 @@
   // ─────────────────────────────────────────────────────────────────────────
   //
   // Sorted by reversibility: allow what stays on this machine or git undoes,
-  // ask before what git cannot undo, deny secrets and system damage. No rule
-  // here guards a push: a ruleset refuses every direct push to dev, and the
-  // owner's machine carries a global guard-git-push hook that refuses a push
-  // to main of a public repository. Nor does one guard the labels the owner
-  // alone writes: guard-owner-labels.ts does.
+  // ask before what git cannot undo, deny secrets, system damage and the
+  // labels the owner alone puts on. No rule here guards a push: a ruleset
+  // refuses every direct push to dev, and the owner's machine carries a global
+  // guard-git-push hook that refuses a push to main of a public repository.
   //
   "permissions": {
     // Reversible and local: run without confirmation
@@ -412,7 +411,38 @@
       "Bash(parted:*)",
       "Bash(shutdown:*)",
       "Bash(reboot:*)",
-      "Bash(chown -R:*)"
+      "Bash(chown -R:*)",
+
+      // ═══════════════════════════════════════════════════════════════════
+      // The owner's labels
+      // ═══════════════════════════════════════════════════════════════════
+      // human-approved clears the owner gate of a pull request, ready starts
+      // a cloud session on an issue, floor-lifted lets a reverted kind past
+      // the gate's floor: the owner puts them on, on GitHub. These rules stop
+      // the usual spellings of gh and gh api; guard-owner-labels.ts reads the
+      // rest of the command line. factory/templates/settings.json holds the
+      // same list.
+      "Bash(gh * --add-label human-approved*)",
+      "Bash(gh * --add-label \"human-approved*)",
+      "Bash(gh * create * --label human-approved*)",
+      "Bash(gh * create * --label \"human-approved*)",
+      "Bash(gh api *labels[]=human-approved*)",
+      "Bash(gh * --add-label floor-lifted*)",
+      "Bash(gh * --add-label \"floor-lifted*)",
+      "Bash(gh * create * --label floor-lifted*)",
+      "Bash(gh * create * --label \"floor-lifted*)",
+      "Bash(gh api *labels[]=floor-lifted*)",
+      // ready is a common word: each rule ends where the label does.
+      "Bash(gh * --add-label ready)",
+      "Bash(gh * --add-label ready *)",
+      "Bash(gh * --add-label \"ready\"*)",
+      "Bash(gh * create * --label ready)",
+      "Bash(gh * create * --label ready *)",
+      "Bash(gh * create * --label \"ready\"*)",
+      "Bash(gh api *labels[]=ready)",
+      "Bash(gh api *labels[]=ready *)",
+      "Bash(gh api *labels[]=ready\"*)",
+      "Bash(gh api *labels[]=ready'*)"
     ]
   }
 }

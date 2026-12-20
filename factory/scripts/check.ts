@@ -549,7 +549,7 @@ export function evaluate(facts: Facts): Item[] {
     if (ENVIRONMENT_FILES.includes(`${REPO_PREFIX}${path}`)) return "run install.ts environment";
 
     return path === SETTINGS
-      ? "run install.ts repo, which merges the hooks into it"
+      ? "run install.ts repo, which merges the hooks and the deny rules into it"
       : "run install.ts repo";
   };
 
@@ -567,9 +567,9 @@ export function evaluate(facts: Facts): Item[] {
         : [{ name: `${path} ${says}`, ok: holds(text), fix: `${fix}, then land it on ${branch}` }];
     }),
     {
-      name: `${SETTINGS} runs the factory's hooks`,
+      name: `${SETTINGS} runs the factory's hooks and holds its deny rules`,
       ok: facts.hooksInstalled,
-      fix: `run install.ts repo, which merges the hooks into it, then land it on ${branch}`,
+      fix: `run install.ts repo, which merges the hooks and the deny rules into it, then land it on ${branch}`,
     },
     {
       name: `${SETTINGS} turns on the github-flow plugin, from its marketplace's main branch`,
