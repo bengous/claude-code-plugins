@@ -31,7 +31,7 @@ bun ./factory/scripts/check.ts --repo bengous/claude-code-plugins              #
 bun .github/factory/tier.ts replay --repo bengous/claude-code-plugins          # the tier cases, judged three times each; `--record` after an edit of `tier-prompt.md`
 ```
 
-`pinpoint/` and `atlas/` carry `package.json` + `bun.lock`: `bun install --cwd <plugin> --frozen-lockfile` before their tests or their server.
+`pinpoint/` and `atlas/` carry `package.json` + `bun.lock`: `bun install --cwd <plugin> --frozen-lockfile` once in a new checkout, before their tests or their server. After a pull, a merge or a rebase, lefthook brings these installs and the root's back in step with their lockfiles.
 
 `pre-commit` and `pre-push` run the gates; CI runs them all ([Local checks and CI](docs/repo-ops/checks.md)).
 
