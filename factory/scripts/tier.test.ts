@@ -902,11 +902,17 @@ describe("decide", () => {
   });
 });
 
+/** A low pull request the next one reverted. */
+const undone = (pr: number, ...kinds: string[]): Reverted => ({ pr, by: pr + 1, kinds });
+
 describe("a change that ships with a release", () => {
   const units = ["vellum/", "atlas/"];
   const shipping: Rules = { ...RULES, units };
   const flagged = claudeOutput("human", "a new default for its users");
   const inside = [file("vellum/src/a.ts"), file("vellum/README.md")];
+
+  const after = (...reverted: Reverted[]) =>
+    decided(fake({ files: inside, answer: flagged, reverted }), shipping);
 
   test("the directories at the root that hold a manifest are the ones a release ships", () => {
     const config = read<Config>({
@@ -968,6 +974,17 @@ describe("a change that ships with a release", () => {
       by: "judge",
     });
     expect(await decided(github)).toMatchObject({ verdict: { tier: "human" }, by: "floor" });
+  });
+
+  test("two reverted changes inside such directories bring the old hold back, a change outside or a first one does not", async () => {
+    const one = undone(12, "atlas/src/", "atlas/");
+    const outside = undone(14, "atlas/src/", "scripts/");
+
+    expect(await after(one, outside)).toMatchObject({ verdict: { tier: "low" }, by: "release" });
+    expect(await after(one, undone(16, "atlas/docs/"))).toMatchObject({
+      verdict: { tier: "human", reason: "a new default for its users" },
+      by: "judge",
+    });
   });
 
   test("a listed path, a reverted kind, a failure and a change that leaves it hold as ever", async () => {

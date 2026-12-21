@@ -731,11 +731,16 @@ function resumed(found: ListedPull, digest: string): Opened {
   };
 }
 
-/** The subjects of the commits up to `head` under the plugins the plan bumps, oldest first. */
+/**
+ * The subjects of the commits up to `head` under any plugin `main` or dev holds, oldest first: a plugin the plan does
+ * not bump, new or bumped already, ships too.
+ */
 function subjectsUnder(repo: PluginDir, plan: ReleasePlan, head: CommitId): readonly string[] {
-  const sources = plan.bumps.map(({ source }) => `${source}/`);
+  const sources = [plan.shipped, head].flatMap((commit) =>
+    catalogAt(repo, commit).map(({ source }) => `${source}/`),
+  );
 
-  return logLines(repo, `${plan.shipped}..${head}`, sources);
+  return logLines(repo, `${plan.shipped}..${head}`, [...new Set(sources)]);
 }
 
 /** A new release pull request: the bumps' commit on dev's head, refused when dev moved by commits the plan does not cover. */

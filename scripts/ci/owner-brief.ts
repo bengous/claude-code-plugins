@@ -286,7 +286,7 @@ export function reportsOf(pulls: readonly ApiOpenPull[]): Report[] {
 const DAY_S = 24 * 60 * 60;
 
 /** The owner's hours and his time zone, at which his brief is due. */
-interface BriefHours {
+export interface BriefHours {
   readonly hours: readonly number[];
   readonly tz: string;
 }
@@ -757,7 +757,7 @@ function validZone(tz: string): boolean {
 }
 
 /** `--hours <h,h> --tz <zone>` as the brief reads them: hours of a day, in a zone `Intl` knows. */
-function parseHours(hours: string | undefined, tz: string | undefined): BriefHours | null {
+export function parseHours(hours: string | undefined, tz: string | undefined): BriefHours | null {
   if (hours === undefined || tz === undefined || !validZone(tz)) return null;
 
   if (!/^\d{1,2}(,\d{1,2})*$/u.test(hours)) return null;

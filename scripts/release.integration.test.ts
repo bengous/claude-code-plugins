@@ -2327,6 +2327,51 @@ describe("a release the factory's App writes", () => {
   );
 
   test(
+    "names on its page a pull request of a plugin it does not bump, new since the last release",
+    async () => {
+      catalog(
+        { name: "vellum", source: "./vellum" },
+        { name: "other", source: "./other" },
+        { name: "fresh", source: "./fresh" },
+      );
+      manifest("fresh", "0.1.0");
+      commit("feat(fresh): a plugin");
+      write("fresh/a.ts", "a\n");
+      commit("feat(fresh): a (#42)");
+      write("docs/a.md", "a\n");
+      commit("docs: a page no plugin holds (#43)");
+      write("vellum/a.ts", "a\n");
+      const target = commit("fix(vellum): a");
+
+      pushDev();
+      answerVellumMinor();
+
+      const hub = github(approve);
+      const sha = "d".repeat(40);
+
+      hub.shipped
+        .set("/pulls/42", {
+          number: 42,
+          title: "Fresh",
+          html_url: urlOf(42),
+          body: "- Owner's call: on by default",
+          head: { sha },
+          labels: [{ name: "tier:low" }],
+        })
+        .set(`/commits/${sha}/check-runs?per_page=100`, [{ check_runs: [] }]);
+
+      const plan = await sealedPlan(target);
+
+      expect(plan.bumps.map(({ name }) => String(name))).toEqual(["vellum"]);
+      expect(await ship(repo, plan, context(hub.gh))).toHaveProperty("kind", "released");
+      expect(hub.pulls[0]?.body).toContain(
+        `## Look at first (1)\n\n- [#42](${urlOf(42)}) Fresh\n  - Your call: on by default\n`,
+      );
+    },
+    SLOW,
+  );
+
+  test(
     "has GitHub sign the bumps' commit, shows the owner what merged without him, and makes each write with the App's token",
     async () => {
       installSyncVersions();

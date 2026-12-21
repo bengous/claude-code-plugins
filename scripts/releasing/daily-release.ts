@@ -6,11 +6,15 @@
  *
  *   bun ./scripts/releasing/daily-release.ts              # prints why, and writes `due` to GITHUB_OUTPUT
  *   bun ./scripts/releasing/daily-release.ts --dry-run    # the same, with every pull request left as it is
+ *   bun ./scripts/releasing/daily-release.ts --hours <h,h> --tz <zone>    # the schedule's: due before the owner's brief alone
  *
  * Due once a day, in the zone of `TZ`, when a plugin changed since `main` and the push run of CI on dev's head is
  * green. Not while a release run by hand has its pull request open, nor again on the day a release's own pull request
  * was left open, by a red check or a timeout: closing it has the next run try again the same day. One left open on an
  * earlier day is closed with its branch: its plan went with the run that made it, and this one plans again.
+ *
+ * A release no one started by hand is due in the `LEAD_MS` before the owner's brief alone: nothing tells him of its pull
+ * request before that brief, and the run that merges it waits a few hours for his approval, then ends.
  */
 
 import { appendFileSync } from "node:fs";
@@ -18,6 +22,7 @@ import { appendFileSync } from "node:fs";
 import { gitReadSync } from "../../tools/platform/git.ts";
 import { messageOf } from "../../tools/platform/pure.ts";
 import { RELEASE_BRANCH } from "../ci/arm-auto-merge.ts";
+import { type BriefHours, parseHours, untilNextHour } from "../ci/owner-brief.ts";
 import { FACTORY_APP } from "../ci/release-tier.ts";
 import { type PluginDir, pluginDirAt } from "../lib/plugin-sources.ts";
 import { catalogAt, type CommitId, commitAt, unbumped, versionAt } from "./check-plugin-bumps.ts";
@@ -25,6 +30,41 @@ import { type Clock, type Gh, ghCli, SYSTEM_CLOCK, type WaitLimits, waitFor } fr
 import { localDate } from "./release-plan.ts";
 
 const CI_LIMITS: WaitLimits = { timeoutMs: 30 * 60_000, pollMs: 15_000 };
+
+/**
+ * How long before the owner's brief a scheduled release may open: the four and a half hours `release.ts --app` waits for
+ * him then leave him an hour and a half after it to answer.
+ */
+export const LEAD_MS = 3 * 60 * 60_000;
+
+/** What `daily-release.yml` asks: nothing closed on a dry run, the owner's brief hours for a scheduled run. */
+export interface Args {
+  readonly dry: boolean;
+  readonly brief: BriefHours | null;
+}
+
+export function parseArgs(args: readonly string[]): Args | null {
+  if (args.length === 0) return { dry: false, brief: null };
+
+  if (args.length === 1 && args[0] === "--dry-run") return { dry: true, brief: null };
+
+  const [f1, hours, f2, tz, ...extra] = args;
+
+  if (f1 !== "--hours" || f2 !== "--tz" || extra.length > 0) return null;
+
+  const brief = parseHours(hours, tz);
+
+  return brief === null ? null : { dry: false, brief };
+}
+
+/** Why a scheduled release waits at `now`, null when his brief comes soon enough to list it. */
+export function tooEarly(now: Date, brief: BriefHours): string | null {
+  const wait = untilNextHour(now, brief);
+
+  return wait <= LEAD_MS
+    ? null
+    : `the owner's next brief, which lists the release, comes in ${Math.round(wait / 60_000)} min, more than ${LEAD_MS / 60_000}`;
+}
 
 export interface Due {
   readonly due: boolean;
@@ -150,18 +190,23 @@ export async function isDue(
 
 if (import.meta.main) {
   try {
-    const args = process.argv.slice(2);
-    const dry = args[0] === "--dry-run";
+    const args = parseArgs(process.argv.slice(2));
 
-    if (args.length > (dry ? 1 : 0)) {
-      throw new Error("usage: bun ./scripts/releasing/daily-release.ts [--dry-run]");
+    if (args === null) {
+      throw new Error(
+        "usage: bun ./scripts/releasing/daily-release.ts [--dry-run | --hours <h,h> --tz <zone>]",
+      );
     }
+
+    const { dry, brief } = args;
+    const now = new Date();
+    const early = brief === null ? null : tooEarly(now, brief);
 
     const repo = pluginDirAt(process.cwd());
 
     if (repo === null) throw new Error(`not a directory: ${process.cwd()}`);
 
-    const { due, why, stale } = await isDue(repo, ghCli, new Date());
+    const { due, why, stale } = early === null ? await isDue(repo, ghCli, now) : notDue(early);
 
     console.log(`daily-release: ${due ? "due" : "not due"}: ${why}`);
 

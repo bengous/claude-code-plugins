@@ -9,7 +9,7 @@ import { gitReadSync } from "../../tools/platform/git.ts";
 import { FACTORY_APP } from "../ci/release-tier.ts";
 import { type PluginDir, pluginDirAt } from "../lib/plugin-sources.ts";
 import type { Gh } from "./ci-wait.ts";
-import { closeStale, isDue } from "./daily-release.ts";
+import { closeStale, isDue, parseArgs, tooEarly } from "./daily-release.ts";
 
 const NOW = new Date(2026, 11, 22, 9);
 
@@ -222,6 +222,27 @@ describe("a release pull request left open", () => {
   });
 });
 
+describe("a scheduled release", () => {
+  const brief = { hours: [19], tz: "Europe/Paris" };
+
+  test("opens in the three hours before the owner's brief alone, which then lists it while its run waits", () => {
+    // 02:23, 15:59, 16:00, 18:59 and 19:00 in Paris.
+    const early = ["01:23", "14:59", "15:00", "17:59", "18:00"].map(
+      (time) => tooEarly(new Date(`2026-12-22T${time}:00Z`), brief) !== null,
+    );
+
+    expect(early).toEqual([true, true, false, false, true]);
+  });
+
+  test("is told the brief's hours; one started by hand is not", () => {
+    expect(parseArgs(["--hours", "19", "--tz", "Europe/Paris"])).toEqual({ dry: false, brief });
+    expect(parseArgs([])).toEqual({ dry: false, brief: null });
+    expect(parseArgs(["--dry-run"])).toEqual({ dry: true, brief: null });
+    expect(parseArgs(["--hours", "25", "--tz", "Europe/Paris"])).toBeNull();
+    expect(parseArgs(["--dry-run", "extra"])).toBeNull();
+  });
+});
+
 test("the workflow runs on no schedule until it is switched on, publishes by hand only when asked, and hands each secret to the one step that needs it", async () => {
   // SAFETY: the repository's own workflow, whose job `release` carries `if` and `steps`.
   const workflow = parse(
@@ -232,7 +253,7 @@ test("the workflow runs on no schedule until it is switched on, publishes by han
       release: {
         if: string;
         env: Record<string, string>;
-        steps: { name?: string; if?: string; env?: object }[];
+        steps: { name?: string; if?: string; run?: string; env?: object }[];
       };
     };
   };
@@ -245,6 +266,10 @@ test("the workflow runs on no schedule until it is switched on, publishes by han
   expect(condition).toBe("github.event_name == 'workflow_dispatch' || vars.DAILY_RELEASE == 'on'");
   expect(workflow.on.workflow_dispatch.inputs.publish.default).toBe(false);
   expect(env["PUBLISH"]).toBe("${{ github.event_name == 'schedule' || inputs.publish }}");
+  expect(env["HOURS"]).toBe("${{ vars.OWNER_BRIEF_HOURS || '19' }}");
+  expect(steps.find(({ name }) => name === "Is the day's release due")?.run).toContain(
+    'if [ "$GITHUB_EVENT_NAME" = schedule ]; then args=(--hours "$HOURS" --tz "$ZONE")',
+  );
   expect(steps.find(({ name }) => name === "Release it")?.if).toBe(
     "steps.due.outputs.due == 'true' && env.PUBLISH == 'true'",
   );

@@ -20,7 +20,8 @@
  *
  * A change that stays inside directories `released` names reaches the program's users with a release alone, which the
  * owner approves: neither the line cap nor a `human` verdict of the classifier holds its merge. The verdict stays
- * recorded, for the release to show him. A path of the floor holds it as any other change.
+ * recorded, for the release to show him. A path of the floor holds it as any other change. Once `MAX_UNDONE` such
+ * changes were reverted, those the owner lifted aside, `released` counts for nothing and the old hold is back.
  *
  * `replay` judges each case of `tier-cases.json` three times and reports agreement and every false `low`. With
  * `--record`, a run with no false `low`, no failure, and a case expected `human` the classifier judged `human` on
@@ -389,6 +390,18 @@ export function shipsWithARelease(files: readonly FileChange[], units: readonly 
   return files
     .flatMap(({ path, previous }) => (previous === null ? [path] : [previous, path]))
     .every((path) => units.some((unit) => path.startsWith(unit)) && !INSTRUCTIONS.test(path));
+}
+
+/** How many reverted changes that shipped with a release end that rule: merging them unseen did not hold. */
+export const MAX_UNDONE = 2;
+
+/** Whether `reverted` holds fewer than `MAX_UNDONE` changes that stayed inside `units`. */
+export function trustsReleases(reverted: readonly Reverted[], units: readonly string[]): boolean {
+  const undone = reverted.filter(({ kinds }) =>
+    kinds.every((kind) => units.some((unit) => kind.startsWith(unit))),
+  );
+
+  return undone.length < MAX_UNDONE;
 }
 
 /** Whether `path` lies under a path of `CODEOWNERS` or of `humanPaths`, a test file aside. */
@@ -1222,13 +1235,14 @@ export async function decide(
   if (current !== head) return { decision: { kind: "superseded", head: current }, lines: null };
 
   const files = await github.files(pr);
-  const released = shipsWithARelease(files, rules.units);
+  const reverted = await github.reverted();
+  const released = shipsWithARelease(files, rules.units) && trustsReleases(reverted, rules.units);
 
   const outcome = await verdictOn(
     github,
     released ? { ...rules, config: uncapped(rules.config) } : rules,
     ask,
-    { pr, head, files, renovate },
+    { pr, head, files, renovate, reverted },
   );
 
   return released ? { ...outcome, decision: atTheRelease(outcome.decision) } : outcome;
@@ -1262,6 +1276,7 @@ interface Head {
   readonly head: string;
   readonly files: readonly FileChange[];
   readonly renovate: boolean;
+  readonly reverted: readonly Reverted[];
 }
 
 /** `decide` once the files of the head are read: the floor, the update rule, then the classifier. */
@@ -1269,10 +1284,10 @@ async function verdictOn(
   github: GitHub,
   rules: Rules,
   ask: Ask | null,
-  { pr, head, files, renovate }: Head,
+  { pr, head, files, renovate, reverted }: Head,
 ): Promise<Outcome> {
   const lines = linesOf(files);
-  const floor = floorOf(files, { ...rules, reverted: await github.reverted() });
+  const floor = floorOf(files, { ...rules, reverted });
 
   if (floor !== null) return { decision: { kind: "decided", verdict: floor, by: "floor" }, lines };
 
