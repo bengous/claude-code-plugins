@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -15,6 +15,7 @@ import {
   bumped,
   changesOf,
   claudeArgs,
+  diffOf,
   judgementOf,
   loadPlan,
   localDate,
@@ -190,7 +191,7 @@ describe("the call to claude", () => {
     expect(args[args.indexOf("--settings") + 1]).toBe('{"disableAllHooks":true}');
   });
 
-  test("the prompt carries the commits, the diffstat, the proposed level and the last three sections", () => {
+  test("the prompt carries the commits, the diffstat, the diff, the proposed level and the last three sections", () => {
     const change: PluginChange = {
       // SAFETY: the brand states a catalog name; this one is a literal of the test.
       name: "vellum" as MarketplaceName,
@@ -202,6 +203,7 @@ describe("the call to claude", () => {
         { subject: "test(vellum): b", body: "" },
       ],
       diffstat: " vellum/a.ts | 2 +-",
+      diff: { shown: "diff --git a/vellum/a.ts b/vellum/a.ts\n-a\n+b", hidden: [] },
       changelog: [
         "# Changelog",
         "",
@@ -233,6 +235,9 @@ describe("the call to claude", () => {
       "<commits>\nfix(vellum): a pin\n\nThe engine holds it.\n\n---\n\ntest(vellum): b\n</commits>",
     );
     expect(prompt).toContain("<diffstat>\n vellum/a.ts | 2 +-\n</diffstat>");
+    expect(prompt).toContain(
+      "<diff>\ndiff --git a/vellum/a.ts b/vellum/a.ts\n-a\n+b\n</diff>\n\n<changelog_style_examples>",
+    );
     expect(prompt).toContain("## 0.17.7 - 2026-10-13\n\nSeven.\n</changelog_style_examples>");
     expect(prompt).not.toContain("Six.");
     expect(promptOf({ ...change, changelog: newChangelog(change.name) }, "patch")).toContain(
@@ -341,6 +346,121 @@ describe("a plan on disk", () => {
     expect(change?.version).toBe(semver("0.1.0"));
     expect(change?.diffstat).toContain("vellum/a.ts");
     expect(change?.changelog).toBe("# Changelog\n\n## 0.1.0 - 2026-09-26\n\nFirst.\n");
+  });
+
+  test("a commit that spans the repository shows a plugin its own lines alone", () => {
+    write("vellum/skills/s/SKILL.md", "description: old\n");
+    write("scripts/gate.ts", "none\n");
+
+    const shipped = commit("first");
+
+    write("vellum/skills/s/SKILL.md", "description: new\n");
+    write("scripts/gate.ts", "seven rules\n");
+    commit("feat(gates): seven written rules become checks");
+
+    const [change] = changesOf(repo, shipped, commitAt(repo, "HEAD"));
+
+    if (change === undefined) throw new Error("no change");
+
+    const prompt = promptOf(change, "patch");
+
+    expect(prompt).toContain("\n-description: old\n+description: new\n</diff>");
+    expect(prompt).not.toContain("scripts/gate.ts");
+    expect(prompt).not.toContain("<diff_not_shown>");
+  });
+
+  test("a diff past the limit leaves whole files out, tests and documentation first, and names them", () => {
+    const shipped = commit("first");
+
+    write("vellum/big.ts", "b\n".repeat(400));
+    write("vellum/small.ts", "s\n");
+    write("vellum/a.test.ts", "t\n");
+    write("vellum/bun.lock", "l\n");
+    write("vellum/README.md", "r\n");
+
+    const target = commit("feat(vellum): five files");
+    // SAFETY: the brand states a directory below the root; this one is a literal of the test.
+    const source = "vellum" as SourceDir;
+    const whole = diffOf(repo, shipped, target, source);
+
+    expect(whole.hidden).toEqual([]);
+    expect(whole.shown.match(/^diff --git .*$/gmu)?.map((line) => line.split(" b/")[1])).toEqual([
+      "vellum/small.ts",
+      "vellum/big.ts",
+      "vellum/bun.lock",
+      "vellum/README.md",
+      "vellum/a.test.ts",
+    ]);
+
+    const tight = diffOf(repo, shipped, target, source, whole.shown.length - 200);
+
+    expect(tight.shown).toContain("b/vellum/big.ts");
+    expect(tight.hidden).toEqual(["vellum/README.md", "vellum/a.test.ts"]);
+
+    const cut = diffOf(repo, shipped, target, source, 700);
+
+    expect(cut.shown).toContain("b/vellum/small.ts");
+    expect(cut.shown).not.toContain("vellum/big.ts");
+    expect(cut.hidden[0]).toBe("vellum/big.ts");
+  });
+
+  test("a file left out of the diff is named in the prompt", () => {
+    const shipped = commit("first");
+
+    write("vellum/big.ts", "b\n".repeat(70_000));
+    commit("feat(vellum): big");
+
+    const [change] = changesOf(repo, shipped, commitAt(repo, "HEAD"));
+
+    if (change === undefined) throw new Error("no change");
+
+    expect(promptOf(change, "patch")).toContain(
+      "<diff>\n\n</diff>\n\n<diff_not_shown>\nvellum/big.ts\n</diff_not_shown>\n",
+    );
+  });
+
+  test("a deleted file shows its name, a renamed one what changed in it", () => {
+    write("vellum/gone.ts", "gone\n");
+    write("vellum/old.ts", "line\n".repeat(20));
+
+    const shipped = commit("first");
+
+    rmSync(join(repo, "vellum/gone.ts"));
+    rmSync(join(repo, "vellum/old.ts"));
+    write("vellum/new.ts", `${"line\n".repeat(20)}more\n`);
+
+    const target = commit("refactor(vellum): new");
+    // SAFETY: the brand states a directory below the root; this one is a literal of the test.
+    const { shown } = diffOf(repo, shipped, target, "vellum" as SourceDir);
+
+    expect(shown).toContain("deleted file mode");
+    expect(shown).not.toContain("-gone");
+    expect(shown).toContain("rename from vellum/old.ts\nrename to vellum/new.ts");
+    expect(shown).toContain("+more");
+  });
+
+  test("a file that becomes a symbolic link counts as one file", () => {
+    write("vellum/a.ts", "a\n");
+    write("vellum/z.ts", "z\n");
+
+    const shipped = commit("first");
+
+    rmSync(join(repo, "vellum/a.ts"));
+    symlinkSync("z.ts", join(repo, "vellum/a.ts"));
+    write("vellum/z.ts", "zz\n");
+
+    const target = commit("refactor(vellum): one file");
+    // SAFETY: the brand states a directory below the root; this one is a literal of the test.
+    const source = "vellum" as SourceDir;
+    const { shown } = diffOf(repo, shipped, target, source);
+
+    expect(shown).toContain("deleted file mode 100644");
+    expect(shown).toContain("new file mode 120000");
+    expect(shown).toContain("+zz");
+    expect(diffOf(repo, shipped, target, source, 0).hidden.toSorted()).toEqual([
+      "vellum/a.ts",
+      "vellum/z.ts",
+    ]);
   });
 
   test("a plugin with no changelog yet starts from one with no section", () => {
