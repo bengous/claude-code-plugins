@@ -9,6 +9,8 @@
  * concluded on #361.
  */
 
+import type { EnvOverlay } from "../../tools/platform/process.ts";
+
 const WORKFLOW = "ci.yml";
 
 const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
@@ -39,7 +41,8 @@ const RUN_CONCLUSIONS = [
 /** A push registers its run within seconds. */
 export const REGISTRATION_MS = 60_000;
 
-export type Gh = (args: readonly string[]) => Promise<string>;
+/** `gh` run to its end for its stdout, `env` laid over this process's environment. */
+export type Gh = (args: readonly string[], env?: EnvOverlay) => Promise<string>;
 
 export type CiEvent = "push" | "pull_request";
 
@@ -189,12 +192,11 @@ export async function waitFor(
   return decision;
 }
 
-/** `gh` run from `cwd`, whose checkout gives the `{owner}/{repo}` of `gh api`. */
-export async function ghCli(args: readonly string[], cwd = process.cwd()): Promise<string> {
+/** `gh` run from this process's directory, whose checkout gives the `{owner}/{repo}` of `gh api`. */
+export async function ghCli(args: readonly string[], env: EnvOverlay = {}): Promise<string> {
   const child = Bun.spawn(["gh", ...args], {
-    cwd,
     // Either variable makes gh indent and color the JSON its jq prints, which a caller cannot parse.
-    env: { ...process.env, CLICOLOR_FORCE: "0", GH_FORCE_TTY: "" },
+    env: { ...process.env, ...env, CLICOLOR_FORCE: "0", GH_FORCE_TTY: "" },
     stdout: "pipe",
     stderr: "pipe",
   });

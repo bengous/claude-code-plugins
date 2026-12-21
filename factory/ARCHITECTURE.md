@@ -153,10 +153,11 @@ What this repository runs and `factory/templates` does not ship yet, so an insta
 | `owner-mention.yml` | mentions the owner on a pull request that waits on him alone, or whose review threads stay open half an hour after its checks turned green; the end of `Owner brief`, which waits that long, starts it too | no |
 | `owner-brief.yml` | the brief, once a batch waits on the owner and at his hours | no |
 | `renovate-red.yml` | a repair issue per red Renovate update | no |
+| `daily-release.yml`, `release-tier.ts` in `owner-gate.yml` | once switched on, releases the plugins changed since `main` once a day; the gate passes the App's own pull request while it raises versions and adds changelog sections alone | no, and none planned: how a repository releases is its own |
 | The brief's decision in `dispatch.yml` and `owner-gate.yml` | the owner's `ok` on his brief approves the pull requests it lists, and his `go` starts at most two of its proposed issues | the label `ready` and `human-approved` alone |
 | The report hold: `report-hold.ts` in `owner-gate.yml` and `unclaim.yml`, `worker.md`, `CLAUDE.md` *Owner gate* | holds the pull request of an `exploratory` issue until the owner's `merge-report`; his unmerged close, with a comment of his on it, closes the issue | none: such a pull request merges from its tier |
 | `owner-gate (signed)` | opened and closed by the App, required by the ruleset | no signed check; the install's ruleset requires three checks |
-| The environment `factory` | holds the App's key, read by `auto-merge.yml`, `dispatch.yml`, `merge-net.yml` and `owner-gate.yml` | `github.ts apply` creates it and the install guides the key into it, but no templated workflow reads it yet |
+| The environment `factory` | holds the App's key, read by `auto-merge.yml`, `daily-release.yml`, `dispatch.yml`, `merge-net.yml` and `owner-gate.yml` | `github.ts apply` creates it and the install guides the key into it, but no templated workflow reads it yet |
 | *Whose move* in `owner-gate.yml` | review and classifier on the owner's move; `--renovate` | `tier.ts` takes `--renovate`, no workflow passes it |
 | The `turn` job of `review.yml` | draft and ready carry the turn, `Tour n/3`, the fourth failure names the owner | a `live` job that reads the draft state |
 | `.claude/hooks/stop-publish.ts` | the end of turn opens the pull request | the Worker opens it, per `worker.md` |

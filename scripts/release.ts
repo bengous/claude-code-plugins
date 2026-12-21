@@ -1,12 +1,14 @@
 #!/usr/bin/env bun
 
 /**
- * The release step, run by the human: bump each plugin changed since `main`, wait for CI on dev,
- * push `main`, then tag each plugin that keeps a `CHANGELOG.md` and shipped a new version, on the
- * commit that set it, and publish its GitHub Release. A plugin's first bump writes its `CHANGELOG.md`.
+ * The release step, run by the human, or once a day by `daily-release.yml`: bump each plugin changed
+ * since `main`, wait for CI on dev, push `main`, then tag each plugin that keeps a `CHANGELOG.md` and
+ * shipped a new version, on the commit that set it, and publish its GitHub Release. A plugin's first
+ * bump writes its `CHANGELOG.md`.
  *
  *   bun ./scripts/release.ts --dry-run [--json] [<ref>]   # judge the bumps, print and seal the plan
  *   bun ./scripts/release.ts --plan <digest>              # apply the sealed plan whose digest was read, or resume it
+ *   bun ./scripts/release.ts --plan <digest> --app        # the same, written as the factory's App: daily-release.yml's
  *
  * The dry-run judges each bump with Claude (`release-plan.ts`) and writes nothing but the plan,
  * sealed under the git directory; `--json` prints it as one JSON document, for an agent, in place
@@ -23,6 +25,9 @@
  * script did not push, or dev moving by commits the plan does not cover leaves it unmerged, to be
  * closed and planned again. Past the merge, it waits for the squash commit's push run of CI to end
  * green, prints each commit dev moved by past the plan's target, and moves `main` there.
+ * With `--app`, the factory's App makes every write (`release-writer.ts`) and no label is waited on: the
+ * owner gate passes a pull request of the App that raises versions and adds changelog sections alone
+ * (`scripts/ci/release-tier.ts`), and holds any other for the owner.
  * A changelog that does not parse, or a tag that already exists, stops the release with `main`
  * unmoved. The notes are the changelog's sections newer than the version `main` held, written into
  * the annotated tag, and the Release reads them back from it. Never: a tag before `main` moved, a
@@ -35,7 +40,9 @@ import { join, relative } from "node:path";
 import { styleText } from "node:util";
 
 import { writeAtomicSync } from "../tools/platform/fs.ts";
+import type { EnvOverlay } from "../tools/platform/process.ts";
 import { messageOf } from "../tools/platform/pure.ts";
+import { appEnv } from "./ci/arm-auto-merge.ts";
 import { type PluginDir, pluginDirAt } from "./lib/plugin-sources.ts";
 import { run as command } from "./lib/run.ts";
 import {
@@ -83,6 +90,7 @@ import {
   viewOf,
   waitForMergeable,
 } from "./releasing/release-pull.ts";
+import { appWriter, commitOnGitHub, OWNER, type Writer } from "./releasing/release-writer.ts";
 
 const REMOTE = "origin";
 
@@ -111,6 +119,7 @@ const MERGE_LIMITS: WaitLimits = { timeoutMs: 60 * 60_000, pollMs: 15_000 };
 const USAGE = [
   "Usage: bun ./scripts/release.ts --dry-run [--json] [<ref>]   # judge the bumps, print and seal the plan",
   "       bun ./scripts/release.ts --plan <digest>              # apply the sealed plan through a pull request it merges once approved, or resume it",
+  "       bun ./scripts/release.ts --plan <digest> --app        # the same as the factory's App, in daily-release.yml",
 ].join("\n");
 
 const MAX_WIDTH = 100;
@@ -179,7 +188,7 @@ export type ShipOutcome =
 /** What the command line asks: `--dry-run` anywhere among the arguments. */
 export type Cli =
   | { readonly kind: "dry-run"; readonly ref: string | null; readonly json: boolean }
-  | { readonly kind: "apply"; readonly digest: string }
+  | { readonly kind: "apply"; readonly digest: string; readonly app: boolean }
   | { readonly kind: "usage" };
 
 export interface Context {
@@ -189,6 +198,7 @@ export interface Context {
   /** The wait for the release pull request to become mergeable. */
   readonly mergeLimits: WaitLimits;
   readonly say: (line: string) => void;
+  readonly writer: Writer;
 }
 
 /** The commit `main` moves to once its push run is green, with the tags planned on it; or why there is none. */
@@ -209,11 +219,12 @@ interface Run {
   readonly err: string;
 }
 
-function run(cmd: readonly string[], cwd: string, stdin?: string): Run {
+function run(cmd: readonly string[], cwd: string, stdin?: string, env?: EnvOverlay): Run {
   const result = command(
     cmd,
     cwd,
     stdin === undefined ? undefined : new TextEncoder().encode(stdin),
+    env,
   );
 
   return { ok: result.ok, out: Buffer.from(result.raw).toString(), err: result.err };
@@ -294,13 +305,15 @@ export function plannedTags(
   });
 }
 
-/** Push `target` to main, then tag and publish each planned tag, stopping at the first failure. */
+/** Push `target` to main, then tag and publish each planned tag, stopping at the first failure; `env` is the writer's. */
 export function release(
   repo: PluginDir,
   target: CommitId,
   tags: readonly PlannedTag[],
+  env?: EnvOverlay,
 ): ReleaseOutcome {
-  const pushed = run(["git", "push", REMOTE, `${target}:refs/heads/main`], repo);
+  const main = ["git", "push", REMOTE, `${target}:refs/heads/main`];
+  const pushed = run(main, repo, undefined, env);
 
   if (!pushed.ok) return { kind: "push-refused", why: pushed.err };
 
@@ -329,7 +342,7 @@ export function release(
     ];
 
     for (const { step, cmd, stdin } of steps) {
-      const result = run(cmd, repo, stdin);
+      const result = run(cmd, repo, stdin, env);
 
       if (!result.ok) return { kind: "tag-failed", tag: planned.tag, step, why: result.err };
     }
@@ -347,10 +360,13 @@ export function parseCli(args: readonly string[]): Cli {
       : { kind: "dry-run", ref: ref ?? null, json: args.includes("--json") };
   }
 
-  const [option, digest, ...extra] = args;
+  const [option, digest, app, ...extra] = args;
 
-  return option === "--plan" && digest !== undefined && extra.length === 0
-    ? { kind: "apply", digest }
+  return option === "--plan" &&
+    digest !== undefined &&
+    (app === undefined || app === "--app") &&
+    extra.length === 0
+    ? { kind: "apply", digest, app: app === "--app" }
     : { kind: "usage" };
 }
 
@@ -386,13 +402,26 @@ function markerOf(body: string): Marker | null {
   return digest === undefined || commit === undefined ? null : { digest, commit };
 }
 
-function bodyOf(plan: ReleasePlan, { digest, commit }: Marker): string {
+/** What has to happen before the release merges its pull request, by who writes it. */
+const APPROVAL: Readonly<Record<Writer["kind"], { readonly body: string; readonly wait: string }>> =
+  {
+    owner: {
+      body: `The \`${APPROVAL_LABEL}\` label is the owner's to add. Once it is on and the required checks are green`,
+      wait: `add the label ${APPROVAL_LABEL} yourself, your approval, which this script never adds; once it is on and the required checks are green`,
+    },
+    app: {
+      body: "The owner gate passes it while it raises versions and adds changelog sections alone. Once the required checks are green",
+      wait: "once the required checks are green",
+    },
+  };
+
+function bodyOf(plan: ReleasePlan, { digest, commit }: Marker, writer: Writer): string {
   return [
     `The bumps of the release from \`main\` ${short(plan.shipped)} to \`dev\` ${short(plan.target)}, made by \`scripts/release.ts\`:`,
     "",
     ...plan.bumps.map((bump) => `- ${subjectOf(bump)}`),
     "",
-    `The \`${APPROVAL_LABEL}\` label is the owner's to add. Once it is on and the required checks are green, the release squash-merges ${short(commit)}, waits for the push run of CI on the squash commit, moves \`main\` there and tags it. It merges no other head: a push to this branch changes what was planned.`,
+    `${APPROVAL[writer.kind].body}, the release squash-merges ${short(commit)}, waits for the push run of CI on the squash commit, moves \`main\` there and tags it. It merges no other head: a push to this branch changes what was planned.`,
     "",
     `<!-- release.ts: plan ${digest}, commit ${commit} -->`,
   ].join("\n");
@@ -400,6 +429,11 @@ function bodyOf(plan: ReleasePlan, { digest, commit }: Marker): string {
 
 function closeCommand(pr: PullRequest, why: string): string {
   return `gh pr close ${pr.number} --delete-branch --comment "${why}"`;
+}
+
+/** The body of the bumps' commit: each bump's line. */
+function subjectsOf(plan: ReleasePlan): string {
+  return plan.bumps.map((bump) => subjectOf(bump)).join("\n");
 }
 
 /** Why the bumps' commit failed, its hooks' output included; null once it is made. */
@@ -423,8 +457,7 @@ function commitBumps(tree: PluginDir, plan: ReleasePlan, title: string): string 
 
   git(tree, ["add", "--", ...files]);
 
-  const lines = plan.bumps.map((bump) => subjectOf(bump)).join("\n");
-  const committed = run(["git", "commit", "--quiet", "-m", title, "-m", lines], tree);
+  const committed = run(["git", "commit", "--quiet", "-m", title, "-m", subjectsOf(plan)], tree);
 
   return committed.ok ? null : `the commit ${title} failed:\n${committed.out}${committed.err}`;
 }
@@ -479,6 +512,11 @@ function movedRefusal(
   return null;
 }
 
+/** Runs `use` with a `gh` that writes as the release's writer. */
+function writing<T>({ gh, writer }: Context, use: (gh: Gh) => Promise<T>): Promise<T> {
+  return writer.as((env) => use((args) => gh(args, env)));
+}
+
 const SAME_PLAN = "the same bun ./scripts/release.ts --plan <digest> applies again";
 
 /** dev's head on the remote, fetched now, `main` with it. */
@@ -524,7 +562,7 @@ function driftRefusal(
 }
 
 type Pushed =
-  | { readonly kind: "pushed"; readonly commit: CommitId }
+  | { readonly kind: "pushed"; readonly commit: string }
   | { readonly kind: "refused"; readonly why: string };
 
 /**
@@ -588,6 +626,20 @@ async function pushBumps(
       return {
         kind: "refused",
         why: `${branch} holds ${short(held)}, the head of no closed pull request from it: another run of this plan may have pushed it and be opening its pull request; nothing pushed: ${SAME_PLAN} and resumes that pull request once it is open, or delete the branch (git push ${REMOTE} --delete ${branch}) if nothing uses it`,
+      };
+    }
+
+    const { writer } = context;
+
+    if (writer.kind === "app") {
+      context.say(`having GitHub write and sign ${short(commit)} on ${branch}`);
+
+      const target = { repo: writer.repo, branch, base, held: held !== "" };
+      const message = { headline: title, body: subjectsOf(plan) };
+
+      return {
+        kind: "pushed",
+        commit: await writing(context, (gh) => commitOnGitHub(gh, tree, target, message)),
       };
     }
 
@@ -682,12 +734,14 @@ async function openRelease(
 
   if (pushed.kind === "refused") return pushed;
 
-  const pr = await openPull(context.gh, {
-    base: DEV,
-    branch,
-    title: titleOf(plan.bumps),
-    body: bodyOf(plan, { digest, commit: pushed.commit }),
-  });
+  const pr = await writing(context, (gh) =>
+    openPull(gh, {
+      base: DEV,
+      branch,
+      title: titleOf(plan.bumps),
+      body: bodyOf(plan, { digest, commit: pushed.commit }, context.writer),
+    }),
+  );
 
   context.say(`opened ${pr.url}`);
 
@@ -696,7 +750,7 @@ async function openRelease(
 
 async function mergeableOf(pr: PullRequest, pushed: string, context: Context): Promise<MergeWait> {
   context.say(
-    `${pr.url}: add the label ${APPROVAL_LABEL} yourself, your approval, which this script never adds; once it is on and the required checks are green, the script merges ${short(pushed)}. It waits ${context.mergeLimits.timeoutMs / 60_000} min at most`,
+    `${pr.url}: ${APPROVAL[context.writer.kind].wait}, the script merges ${short(pushed)}. It waits ${context.mergeLimits.timeoutMs / 60_000} min at most`,
   );
 
   try {
@@ -787,7 +841,7 @@ async function mergeRelease(
   let view: PullView;
 
   try {
-    await squashMerge(context.gh, pr, pushed);
+    await writing(context, (gh) => squashMerge(gh, pr, pushed));
     view = await viewOf(context.gh, pr);
   } catch (error) {
     return { kind: "not-merged", pr, wait: { kind: "merge-unsure", why: messageOf(error) } };
@@ -897,7 +951,9 @@ export async function ship(
     for (const line of logLines(repo, `${plan.target}..${belowBumps}`)) context.say(`  ${line}`);
   }
 
-  const released = release(repo, head, tags);
+  const released = await context.writer.as((env) =>
+    Promise.resolve(release(repo, head, tags, env)),
+  );
 
   return released.kind === "push-refused" && onDev
     ? {
@@ -906,6 +962,15 @@ export async function ship(
         why: `the push to main was refused, nothing tagged:\n${released.why}`,
       }
     : released;
+}
+
+/** The repository a workflow's run works in, which the App's token is scoped to. */
+function repositoryName(): string {
+  const name = process.env["GITHUB_REPOSITORY"] ?? "";
+
+  if (name === "") throw new Error("--app is daily-release.yml's: GITHUB_REPOSITORY is not set");
+
+  return name;
 }
 
 function repositoryAt(cwd: string): PluginDir {
@@ -1305,6 +1370,7 @@ if (import.meta.main) {
         limits: CI_LIMITS,
         mergeLimits: MERGE_LIMITS,
         say: progress,
+        writer: cli.app ? appWriter(fetch, appEnv, repositoryName()) : OWNER,
       });
 
       const { text, exit } = reportOf(outcome);

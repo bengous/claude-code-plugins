@@ -13,6 +13,10 @@ workflows:
         - 'jdx/mise-action@v5.6.2'
     '.github/workflows/conflict.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/daily-release.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'jdx/mise-action@v5.6.2'
+        - 'oven-sh/setup-bun@v2.2.0'
     '.github/workflows/dispatch.yml':
         - 'actions/checkout@v7.0.1'
         - 'oven-sh/setup-bun@v2.2.0'
