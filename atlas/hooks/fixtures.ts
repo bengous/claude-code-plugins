@@ -172,13 +172,21 @@ function reply(status: number, text = ""): HttpResponse {
   return { status, ok: status < 300, headers: {}, text };
 }
 
+/** `path` with no drive and with `/`: the engine gives a hook `D:\work\x` for `/work/x` on Windows. */
+function asWritten(path: string): string {
+  return path.replace(/^\/?[A-Za-z]:/u, "").replaceAll("\\", "/");
+}
+
+/** Where `claude plugin test` runs, the plugin's folder: the engine puts a relative path under it. */
+const KIT = asWritten(decodeURIComponent(new URL("..", import.meta.url).pathname));
+
 /**
  * `path` as the session's file system lands it: under its directory when relative, `..` folded, a link
- * followed. The engine resolves a path for its platform before a hook sees it, so on Windows `/work/x`
- * arrives as `D:\work\x`.
+ * followed.
  */
 export function landed(path: string, cwd = CWD): string {
-  const written = path.replace(/^[A-Za-z]:/u, "").replaceAll("\\", "/");
+  const seen = asWritten(path);
+  const written = seen.startsWith(KIT) ? seen.slice(KIT.length) : seen;
   const absolute = written.startsWith("/") ? written : `${cwd}/${written}`;
   const parts: string[] = [];
 
