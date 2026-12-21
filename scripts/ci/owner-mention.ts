@@ -4,8 +4,8 @@
  * The one mention of the owner on a pull request that waits on him alone: his `human-approved` label, his Approve
  * review that GitHub requires of the code owner on someone else's change to a path of `CODEOWNERS`, or a merge
  * nothing armed; or on the answers of its author to the review threads still open. No check of the gate runs when
- * `test` or `review` turns green, so `owner-mention.yml` runs this each time CI, the review or the owner gate ends,
- * from `dev`:
+ * `test` or `review` turns green, so `owner-mention.yml` runs this each time CI, the review, the owner gate or his
+ * brief's run ends, from `dev`:
  *
  *   bun ./scripts/ci/owner-mention.ts --repo <owner/name> --owner <login> --base <branch> [--brief on|off]
  *
@@ -130,15 +130,20 @@ export function itemsOf(body: string): Item[] {
   );
 }
 
+/** The owner's brief as this reads it: `off`, it is turned off; else the newest one posted, `null` when none ever was. */
+export type BriefState = "off" | { readonly newest: ApiBriefIssue | null };
+
 /**
- * The owner's brief as this reads it: `off`, it is turned off; else the newest one posted, `null` when none ever was,
- * and the time of the read.
+ * How long a pull request green on its head is left to others before the owner hears of it: `owner-brief.ts` gives
+ * its batch that long to settle, and its author that long to answer its open review threads. Of the last 20 pull
+ * requests that turned green with a thread open, 18 had their answers within 4 minutes, and the other 2 waited 17
+ * hours or for ever.
  */
-export type BriefState = "off" | { readonly newest: ApiBriefIssue | null; readonly now: Date };
+export const SETTLE_MS = 30 * 60 * 1000;
 
 /**
  * How long a pull request green on its head waits for a brief that lists it before its own mention stands in: past
- * the half hour `owner-brief.ts` lets a batch settle (`SETTLE_MS`), and the one a run ahead of it may take.
+ * the half hour `owner-brief.ts` lets a batch settle, and the one a run ahead of it may take.
  */
 const LATE_MS = 2 * 60 * 60 * 1000;
 
@@ -350,6 +355,7 @@ export function decide(
   brief: BriefState = "off",
   threads = 0,
   approval = false,
+  now: Date = new Date(),
 ): Decision {
   if (pull.draft) return { kind: "skip", why: "a draft" };
 
@@ -383,6 +389,10 @@ export function decide(
         kind: "skip",
         why: `${threads} thread(s) open on a report held for ${RELEASE_LABEL}`,
       };
+    }
+
+    if (now.getTime() - greenSince(runs).getTime() < SETTLE_MS) {
+      return { kind: "skip", why: `${threads} thread(s) open, left to its author for now` };
     }
 
     const label =
@@ -427,7 +437,7 @@ export function decide(
       // Held by its threads, it waits on the label only since the last was resolved, which nothing dates: that hold's
       // mention told the owner on this head that his label can come.
       if (
-        brief.now.getTime() - since.getTime() < LATE_MS ||
+        now.getTime() - since.getTime() < LATE_MS ||
         mentioned(comments, pull.head.sha, "threads")
       ) {
         return { kind: "skip", why: "waits on the label alone: the owner's next brief lists it" };
@@ -515,7 +525,7 @@ export async function mention(
   brief = false,
   now: Date = new Date(),
 ): Promise<string[]> {
-  const state: BriefState = brief ? { newest: await previousBriefOf(gh, repo), now } : "off";
+  const state: BriefState = brief ? { newest: await previousBriefOf(gh, repo) } : "off";
 
   const pulls = (
     await pagesOf<ApiPull[]>(gh, `repos/${repo}/pulls?state=open&base=${base}&per_page=100`)
@@ -541,7 +551,7 @@ export async function mention(
 
     const review = !pull.draft && waitsOnReview(pull, reviews.decision, owner);
 
-    const decision = decide(pull, runs, comments, owner, state, reviews.threads, review);
+    const decision = decide(pull, runs, comments, owner, state, reviews.threads, review, now);
 
     if (decision.kind === "mention") {
       await gh([
