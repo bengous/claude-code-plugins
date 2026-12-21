@@ -70,6 +70,39 @@ folder, which lies outside the session's working directory.
 /didnt-read
 ```
 
+## Skills
+
+### `/understanding:show`
+
+Show the point at hand as the smallest view that makes it clear: a text sketch in a code block
+(call tree, file tree, `diff` of a shape), a widget drawn in the conversation, or a published
+artifact. Two widget shapes are described for long sessions: a **status board** (where the work
+stands, what waits on you) and a **request card** (what an approval changes, what it can reach,
+whether it can be undone).
+
+```bash
+/understanding:show where the migration stands
+/understanding:show what approving this change can reach
+/understanding:show                     # the point at hand
+```
+
+Claude also invokes it on its own, when you ask to see something or when an approval would take
+paragraphs to explain. `/explain` keeps its own rule: no diagram by default.
+
+The widget needs the two tools of the Claude desktop app's `visualize` server, `read_me` and
+`show_widget`. Claude Code does not carry them itself, the app that hosts the session adds them:
+
+| Session | `visualize` tools | Checked |
+|---|---|---|
+| Desktop app, Code tab, local session | yes | seen in a session, when the skill was asked for |
+| Terminal | no | Claude Code 2.1.354, interactive: `/mcp` answers `No MCP servers loaded` in an empty configuration |
+| Cloud session | no | Claude Code 2.1.346, a session opened from the desktop app: absent from its list of tools |
+
+Without them the same content comes as text, or as an artifact when text cannot carry it.
+
+The idea of the smallest view, and of sketching code as trees and diffs, comes from Dex Horthy's
+[`show-me`](https://github.com/humanlayer/skills/blob/main/plugins/show-me/skills/show-me/SKILL.md).
+
 ## License
 
 MIT
