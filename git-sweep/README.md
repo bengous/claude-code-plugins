@@ -62,6 +62,26 @@ Exit 0 when every operation went through, 1 when the audit or an operation faile
 - `sweep.unprotect` (multi-valued): names lifted from the default protected set; the base stays protected
 - `sweep.agentPrefix` / `sweep.backupPrefix`: classification prefixes (defaults `worktree-agent-`, `backup/`; they must not overlap)
 - `sweep.maxAgeDays`: age bound for the containment test (default 180)
+- `sweep.autoAccept` (boolean, default false): shorter `/git-sweep`, below
+
+### Fewer questions
+
+`/git-sweep` asks one question per category it found, then a confirmation before it runs anything. In a repository where you always take the recommended option, turn the category questions off, and name the branches that stay:
+
+```bash
+git config sweep.autoAccept true
+git config --add sweep.protect gh-pages
+```
+
+| What the audit found | Without the key | With `sweep.autoAccept` |
+|---|---|---|
+| Merged, content-merged and leftover agent branches, worktrees whose directory is gone | asked | recommended option taken |
+| Finished worktrees | asked | those with no ignored file removed, the others kept; asked when all of them hold ignored files |
+| Backup branches | asked | asked |
+| Remote branches | asked | asked |
+| Confirmation before the run | asked | asked |
+
+The key changes no verdict: a branch with no proof is kept, listed in `sweep.protect` or not. A backup branch named in `sweep.protect` is no longer asked about.
 
 ## Requirements
 
