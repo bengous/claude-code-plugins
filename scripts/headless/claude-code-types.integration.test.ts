@@ -11,6 +11,7 @@ import {
   installedVersion,
   needsRun,
   type Outcome,
+  releaseNotes,
   ROLLING_BRANCH,
   statePaths,
 } from "./claude-code-types.ts";
@@ -69,6 +70,23 @@ describe("needsRun", () => {
   test("never regenerates from an older build", () => {
     expect(needsRun({ installed: "2.1.290", devHeader: "2.1.292", rollingHeader: null })).toBe(
       false,
+    );
+  });
+});
+
+describe("releaseNotes", () => {
+  const changelog =
+    "# Changelog\n\n## 2.1.295\n\n- later\n\n## 2.1.294\n\n- new\n\n## 2.1.293\n\n- between\n\n## 2.1.290\n\n- old\n";
+
+  test("keeps the sections from the trunk's version to the installed one, both included", () => {
+    expect(releaseNotes(changelog, "2.1.293", "2.1.294")).toBe(
+      "## 2.1.294\n\n- new\n\n## 2.1.293\n\n- between",
+    );
+  });
+
+  test("stops at the range when neither of its ends has a section", () => {
+    expect(releaseNotes(changelog, "2.1.292", "2.1.296")).toBe(
+      "## 2.1.295\n\n- later\n\n## 2.1.294\n\n- new\n\n## 2.1.293\n\n- between",
     );
   });
 });
@@ -433,6 +451,43 @@ describe("run", () => {
     expect(failureReason()).toBe(
       "https://github.com/o/r/pull/7 is open with its auto-merge off (auto-merge is not allowed for this repository): turn it on with gh pr merge https://github.com/o/r/pull/7 --auto --squash",
     );
+  });
+
+  test("hands the agent the release notes of the range, in a file it can read", () => {
+    write(
+      stub("changelog"),
+      "# Changelog\n\n## 2.1.294\n\n- Added /steward\n\n## 2.1.291\n\n- older\n",
+    );
+
+    runScript();
+
+    expect(outcome().kind).toBe("pr");
+    expect(recorded("agent-prompt")).toContain(
+      `\`${state("release-notes.md")}\` holds the release notes from 2.1.292 to 2.1.294: read it whole. The built-in`,
+    );
+    expect(readFileSync(state("release-notes.md"), "utf8")).toBe(
+      "## 2.1.294\n\n- Added /steward\n",
+    );
+  });
+
+  test("tells the agent when the installed version has no section yet", () => {
+    write(stub("changelog"), "# Changelog\n\n## 2.1.293\n\n- between\n");
+
+    runScript();
+
+    expect(recorded("agent-prompt")).toContain("It has no section for 2.1.294 yet");
+  });
+
+  test("goes on without the release notes when they cannot be fetched, and leaves no older ones", () => {
+    write(state("release-notes.md"), "## 2.1.292\n");
+
+    runScript();
+
+    expect(outcome().kind).toBe("pr");
+    expect(recorded("agent-prompt")).toContain(
+      "The release notes could not be fetched (curl: (6) Could not resolve host)",
+    );
+    expect(existsSync(state("release-notes.md"))).toBe(false);
   });
 
   test("starts again from origin/dev when the rolling branch has no open pull request, as after a squash or a closed one", () => {

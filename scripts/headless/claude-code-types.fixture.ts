@@ -86,6 +86,15 @@ case "$1 $2" in
 esac
 `;
 
+// The changelog the run reads over the network, or curl's own failure while no changelog is given.
+const CURL_STUB = `#!/usr/bin/env bash
+stub="$(dirname "$0")/../stub"
+echo "$*" >>"$stub/curl-calls"
+if [[ -f $stub/changelog ]]; then exec cat "$stub/changelog"; fi
+echo "curl: (6) Could not resolve host" >&2
+exit 6
+`;
+
 const NOTIFY_STUB = `#!/usr/bin/env bash
 echo "$*" >>"$(dirname "$0")/../stub/notify-calls"
 `;
@@ -102,7 +111,7 @@ export function write(path: string, content: string) {
 }
 
 /**
- * The environment a test runs the pipeline or its hook in: claude, gh,
+ * The environment a test runs the pipeline or its hook in: claude, gh, curl,
  * notify-send and bun stubbed under `<root>/bin`, ahead of the system's on
  * PATH, a gitconfig of its own, and none of the session's git or run
  * variables. Every tool the pipeline starts by name has its stub here, so no
@@ -117,6 +126,7 @@ export function stubbedEnv(root: string): NodeJS.ProcessEnv {
   for (const [name, content] of [
     ["claude", CLAUDE_STUB],
     ["gh", GH_STUB],
+    ["curl", CURL_STUB],
     ["notify-send", NOTIFY_STUB],
     ["bun", BUN_STUB],
   ] as const) {
