@@ -52,7 +52,7 @@ Each workflow runs on the events of its `on:` block alone: `test` (`ci.yml`) on 
 
 ## Release
 
-Once switched on, `daily-release.yml` releases what changed once a day, on one approval of the owner. GitHub serves its schedule a few times a day at hours it chooses; each time, `scripts/releasing/daily-release.ts` says whether the day's release is due:
+Once switched on, `daily-release.yml` releases what changed at most once a day, on one approval of the owner. GitHub serves its schedule a few times a day at hours it chooses, so a day may pass without a release; each time, `scripts/releasing/daily-release.ts` says whether the day's release is due:
 
 | What it finds | What it does |
 |---|---|
