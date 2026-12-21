@@ -9,7 +9,10 @@ allowed-tools:
   - Read
   - Glob
   - Grep
-  - Bash(ls:*, test:*, git:*, cat:*, wc:*, head:*, readlink:*, realpath:*, find:*, md5sum:*, grep:*)
+  - Bash(test *)
+  - Bash(readlink *)
+  - Bash(realpath *)
+  - Bash(md5sum *)
   - AskUserQuestion
   - Edit
   - Write

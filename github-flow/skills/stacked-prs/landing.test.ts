@@ -39,7 +39,7 @@ const REWRITES = [
 
 describe("stacked-prs under the factory gate", () => {
   test("names the directory that marks the gate", () => {
-    expect(gatedSection()).toContain('test -d "$(git rev-parse --show-toplevel)/.github/factory"');
+    expect(gatedSection()).toContain("git ls-files :/.github/factory");
   });
 
   test("no step rewrites a pushed layer or lands the stack at once", () => {

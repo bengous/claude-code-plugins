@@ -142,7 +142,7 @@ Parse `$ARGUMENTS`:
 - `--diff` → judge only comments visible in `git diff -U20`, without reading whole
   files. Cheap, good for a pre-commit review.
 - Neither → the branch diff:
-  `git diff --name-only $(git merge-base HEAD <target>)..HEAD`, where `<target>` is
+  `git diff --name-only <target>...HEAD`, where `<target>` is
   `git symbolic-ref --short refs/remotes/origin/HEAD` when that branch resolves
   (`git rev-parse --verify` — a stale local origin/HEAD points to a branch that no
   longer exists), else `main`. On the target branch itself (empty diff), fall back to

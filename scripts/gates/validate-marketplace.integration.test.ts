@@ -1,5 +1,5 @@
 import { describe, expect, test, afterAll } from "bun:test";
-import { mkdtemp, rm, cp } from "node:fs/promises";
+import { mkdtemp, rm, cp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -111,6 +111,50 @@ describe("validate-marketplace CLI", () => {
     expect(result.stdout).toContain("An older blurb");
     expect(result.stdout).toContain("The blurb plugin.json carries");
     expect(result.stdout).toContain("README description mismatch");
+  });
+
+  test("exits 1 for a plugin directory with no catalog entry", async () => {
+    const tempDir = await setupTestRepo("valid");
+    tempDirs.push(tempDir);
+    await cp(join(tempDir, "plugin-a"), join(tempDir, "plugin-b"), { recursive: true });
+    await $`git add .`.cwd(tempDir).quiet();
+
+    const result = await runValidation(tempDir);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("No entry in marketplace.json for the plugin plugin-b/");
+    expect(result.stdout).not.toContain("the plugin plugin-a/");
+  });
+
+  test("exits 1 for a plugin with no README row, prose that names it aside", async () => {
+    const tempDir = await setupTestRepo("valid");
+    tempDirs.push(tempDir);
+    await writeFile(join(tempDir, "README.md"), "# Test\n\nStart with [plugin-a](plugin-a/).\n");
+
+    const result = await runValidation(tempDir);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("No row in README.md's table for plugin-a");
+  });
+
+  test("exits 1 for a compiled binary a plugin ships, an image or a font aside", async () => {
+    const tempDir = await setupTestRepo("valid");
+    tempDirs.push(tempDir);
+    const bytes = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0, 0, 1, 2]);
+    await writeFile(join(tempDir, "plugin-a/icon.png"), bytes);
+    await writeFile(join(tempDir, "plugin-a/Inter.ttf"), bytes);
+    await $`git add .`.cwd(tempDir).quiet();
+
+    expect((await runValidation(tempDir)).exitCode).toBe(0);
+
+    await writeFile(join(tempDir, "plugin-a/tool"), bytes);
+    await $`git add .`.cwd(tempDir).quiet();
+    const result = await runValidation(tempDir);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("Binary file, ship its source: plugin-a/tool");
+    expect(result.stdout).not.toContain("icon.png");
+    expect(result.stdout).not.toContain("Inter.ttf");
   });
 
   test("exits 2 when not in a git repo", async () => {

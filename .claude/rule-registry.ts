@@ -19,7 +19,7 @@ export const REGISTRY: Registry = {
       prose: "which tool fits a task is a judgement",
       covers: "list",
     },
-    af9d742f: {
+    "13ae3f92": {
       quote: "New plugin: add its `marketplace.json` entry and its",
       held: ["hook scripts/gates/sync-versions.ts", "gate validate-marketplace"],
     },
@@ -57,11 +57,11 @@ export const REGISTRY: Registry = {
     },
     "53dc6d7e": {
       quote: "| Glue | bash | Wiring only. Stop at ~150 lines, or at the",
-      prose: "no check counts a script's lines or reads what its `jq` builds",
+      held: ["gate lint-sh"],
     },
     e0256d65: {
       quote: "Extensions are mandatory: `.ts`, `.tsx`, `.sh`. The gates",
-      prose: "no check refuses a script with no extension; the gates skip it",
+      held: ["gate typecheck-coverage"],
     },
     cf4262d2: {
       quote: "Plugins are self-contained. No import crosses a plugin",
@@ -78,7 +78,7 @@ export const REGISTRY: Registry = {
     },
     c7b55ea9: {
       quote: "Ship sources, never compiled binaries. `bun` is the runtime.",
-      prose: "no check reads what a plugin ships",
+      held: ["gate validate-marketplace"],
     },
     "4fd7f1a6": {
       quote: "A change of behaviour or of a data model, once a first",
@@ -225,19 +225,20 @@ export const REGISTRY: Registry = {
     },
     "6871d369": {
       quote: "No environment assignment in front of the executable: an",
-      prose: "no check reads a skill's example commands",
+      held: ["gate validate-frontmatter"],
     },
     "7e66185e": {
       quote: "No `$(...)` or backtick substitution: it prompts in",
-      prose: "no check reads a skill's example commands",
+      held: ["gate validate-frontmatter"],
     },
     "2fa0b5a8": {
       quote: "No editor: the session exports `GIT_EDITOR=true`, which",
-      prose: "no check reads a skill's example commands",
+      prose:
+        "which command opens an editor hangs on its flags, for git, gh and any tool a skill names; `validate-frontmatter` would carry that list for a case no skill holds",
     },
     "1f590ba9": {
       quote: "`allowed-tools` file rules are `Read(path)` and `Edit(path)`",
-      prose: "`validate-frontmatter` checks the keys, not the rules `allowed-tools` holds",
+      held: ["gate validate-frontmatter"],
     },
     "36592a19": {
       quote: "A `Bash` rule does not cover a path argument outside the",
@@ -249,7 +250,7 @@ export const REGISTRY: Registry = {
     },
     "6133375a": {
       quote: '`description` ends with a "Use when ..." clause naming the',
-      prose: "`validate-frontmatter` does not read a description's wording",
+      held: ["gate validate-frontmatter"],
     },
     "1f0dedd2": {
       quote: "A skill whose effect leaves the machine or rewrites history",

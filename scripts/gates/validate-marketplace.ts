@@ -14,7 +14,9 @@ import {
   validateDescriptionSync,
   validateRequiredFields,
   validatePluginDirContents,
+  findBinaries,
   findHardcodedPaths,
+  findUnlistedPlugins,
   extractVersionFromReadme,
   validateReadmeVersion,
   extractDescriptionFromReadme,
@@ -99,6 +101,8 @@ try {
 // Shipped plugin code, listed once and filtered per plugin below. Only what git
 // tracks ships, so an untracked scratch file is not the marketplace's problem.
 const trackedFiles = (await gitRead(["ls-files", "-z"], { raw: true })).split("\0").filter(Boolean);
+
+const binaries = findBinaries(await gitRead(["ls-files", "--eol", "-z"], { raw: true }));
 
 const SHIPPED_TEXT_EXTENSIONS = [
   ".ts",
@@ -202,7 +206,14 @@ for (const mp of marketplace.plugins) {
     pass("No hardcoded paths");
   }
 
-  // Check 9: a plugin that keeps a changelog has a section for its version
+  // Check 9: sources only, no compiled binary
+  const shippedBinaries = binaries.filter((file) => file.startsWith(prefix));
+
+  for (const file of shippedBinaries) fail(`Binary file, ship its source: ${file}`);
+
+  if (shippedBinaries.length === 0) pass("No binary");
+
+  // Check 10: a plugin that keeps a changelog has a section for its version
   const changelogPath = join(pluginDir, CHANGELOG);
 
   if (existsSync(changelogPath) && pluginJson.version) {
@@ -225,7 +236,14 @@ for (const mp of marketplace.plugins) {
   console.log();
 }
 
-// Check README.md versions and descriptions match marketplace.json
+const unlisted = findUnlistedPlugins(
+  trackedFiles,
+  marketplace.plugins.map((plugin) => plugin.source),
+);
+
+for (const directory of unlisted) fail(`No entry in marketplace.json for the plugin ${directory}/`);
+
+// Check README.md rows, versions and descriptions match marketplace.json
 if (existsSync(readmeFile)) {
   console.log(`${BOLD}README.md${RESET}`);
 
@@ -247,11 +265,14 @@ if (existsSync(readmeFile)) {
       }
     }
 
-    if (!mp.description) continue;
-
     const readmeDescription = extractDescriptionFromReadme(readmeContent, mp.name);
 
-    if (readmeDescription === null) continue;
+    if (readmeDescription === null) {
+      fail(`No row in README.md's table for ${mp.name}`);
+      continue;
+    }
+
+    if (!mp.description) continue;
 
     const result = validateReadmeDescription(readmeDescription, mp.description, mp.name);
 
