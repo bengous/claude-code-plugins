@@ -137,11 +137,12 @@ describe("validate-marketplace CLI", () => {
     expect(result.stdout).toContain("No row in README.md's table for plugin-a");
   });
 
-  test("exits 1 for a compiled binary a plugin ships, an image aside", async () => {
+  test("exits 1 for a compiled binary a plugin ships, an image or a font aside", async () => {
     const tempDir = await setupTestRepo("valid");
     tempDirs.push(tempDir);
     const bytes = new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0, 0, 1, 2]);
     await writeFile(join(tempDir, "plugin-a/icon.png"), bytes);
+    await writeFile(join(tempDir, "plugin-a/Inter.ttf"), bytes);
     await $`git add .`.cwd(tempDir).quiet();
 
     expect((await runValidation(tempDir)).exitCode).toBe(0);
@@ -153,6 +154,7 @@ describe("validate-marketplace CLI", () => {
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain("Binary file, ship its source: plugin-a/tool");
     expect(result.stdout).not.toContain("icon.png");
+    expect(result.stdout).not.toContain("Inter.ttf");
   });
 
   test("exits 2 when not in a git repo", async () => {

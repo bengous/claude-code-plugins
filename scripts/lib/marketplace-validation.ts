@@ -154,7 +154,7 @@ export function findUnlistedPlugins(
 }
 
 /** What a plugin ships that is no text and no program. */
-const ASSET_RE = /\.(?:png|jpe?g|gif|webp|ico|woff2?)$/iu;
+const ASSET_RE = /\.(?:png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf)$/iu;
 
 /** The files git reads as binary that are no image or font, from `git ls-files --eol -z`. */
 export function findBinaries(eolListing: string): string[] {
