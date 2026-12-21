@@ -152,7 +152,8 @@ jobs:
       # he asks, or unless the owner gate holds it for him: a review that runs no code adds little to a
       # manifest and a lockfile, which test and the tier judge, but he approves a held one by hand. The gate
       # marks that head with the check `held for the owner`, which GitHub Actions writes, and runs this
-      # review again.
+      # review again. GitHub files the mark under any one of the head's runs. Under this one, a re-run
+      # hides it from the default list, the latest attempts alone: `filter=all` still lists it.
       - name: Whose move started this pull request
         id: start
         run: |
@@ -176,7 +177,7 @@ jobs:
           started=false
           if [ "$who" = owner ] || [ "$who" = agent ] || [ "$ready" = true ]; then started=true; fi
           if [ "$who" = renovate ]; then
-            held=$(gh api "repos/$REPO/commits/$HEAD/check-runs?check_name=held%20for%20the%20owner&per_page=100" \
+            held=$(gh api "repos/$REPO/commits/$HEAD/check-runs?check_name=held%20for%20the%20owner&filter=all&per_page=100" \
               --jq '[.check_runs[] | select(.app.slug == "github-actions")] | length')
             if [ "$held" -gt 0 ]; then started=true; fi
           fi

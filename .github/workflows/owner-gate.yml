@@ -201,7 +201,7 @@ jobs:
             echo "Not held: tier low, and no major."
             exit 0
           fi
-          marks=$(gh api "repos/$REPO/commits/$HEAD/check-runs?check_name=held%20for%20the%20owner&per_page=100" \
+          marks=$(gh api "repos/$REPO/commits/$HEAD/check-runs?check_name=held%20for%20the%20owner&filter=all&per_page=100" \
             --jq '[.check_runs[] | select(.app.slug == "github-actions")] | length')
           if [ "$marks" -eq 0 ]; then
             gh api -X POST "repos/$REPO/check-runs" --silent \

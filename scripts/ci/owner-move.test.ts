@@ -180,9 +180,12 @@ test("the owner's ready label on a pull request he did not open runs its review 
 /** The check the gate writes on a Renovate update it holds for the owner, which the review reads. */
 const HELD = "held for the owner";
 
-/** How both workflows look for that mark on the head: GitHub Actions' own, so no other app can forge it. */
+/**
+ * How both workflows look for that mark on the head: GitHub Actions' own, so no other app can forge it, and of
+ * every attempt, since a re-run hides the marks GitHub filed under the run from the default list.
+ */
 const HELD_QUERY = [
-  `gh api "repos/$REPO/commits/$HEAD/check-runs?check_name=${encodeURIComponent(HELD)}&per_page=100" \\`,
+  `gh api "repos/$REPO/commits/$HEAD/check-runs?check_name=${encodeURIComponent(HELD)}&filter=all&per_page=100" \\`,
   `--jq '[.check_runs[] | select(.app.slug == "github-actions")] | length')`,
 ].join("\n");
 
