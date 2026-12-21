@@ -193,7 +193,7 @@ export const REGISTRY: Registry = {
       quote: "`--fix` applies the fixes oxlint rates safe, never",
       prose: "oxlint rates its own fixes, and no repo check reads the rating",
     },
-    d870ae67: {
+    "301c8827": {
       quote: "The post-edit oxlint reads no types: the hook sets",
       held: [
         "gate lint-ts",

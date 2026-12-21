@@ -36,6 +36,8 @@ agent meets any finding left once, at the end of its turn, not on each edit.
   oxlint loads the whole program to lint one file. A safe fix that needs
   them (`no-confusing-void-expression`, `return-await`) waits for the
   `lint-ts` gate, which reads them; `bun x oxlint --fix <file>` applies it.
+  One edit of a clean 124-line file, on the 4 cores of a cloud container
+  (`hyperfine`, 12 runs): 451 ms, against 1,267 ms with types.
 - The tools run from the checkout of the project's repository that holds the
   edited file: the project or one of its worktrees, told apart from another
   repository by their shared git common dir (`placeOf` in `checkout.ts`).
