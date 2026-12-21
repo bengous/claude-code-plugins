@@ -115,7 +115,7 @@ export const REGISTRY: Registry = {
       quote: "`tools/claude-code-types/` - the Claude Code plugin API, the",
       prose: "a fact about the directory, no rule to hold",
     },
-    "52eb8ab2": {
+    e6015e58: {
       quote: "`scripts/` - the repo's own tooling, one directory per",
       prose: "a fact about the layout",
     },
@@ -252,10 +252,9 @@ export const REGISTRY: Registry = {
       quote: '`description` ends with a "Use when ..." clause naming the',
       held: ["gate validate-frontmatter"],
     },
-    "1f0dedd2": {
+    f46e61f7: {
       quote: "A skill whose effect leaves the machine or rewrites history",
-      prose:
-        "whether an effect can be undone is a judgement; the leads skills' writes are scripts/leads/'s, to which scripts/leads/guard.test.ts holds their hook",
+      prose: "whether an effect can be undone is a judgement",
     },
   },
   ".claude/rules/test-tiers.md": {
