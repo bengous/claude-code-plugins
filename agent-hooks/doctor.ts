@@ -28,7 +28,8 @@ const GIT_TIMEOUT_MS = 30_000;
  * The hook a command of the kit runs, called as `agent-hooks <hook>` or `bun ".../agent-hooks.ts" <hook>`: the hook
  * name is a whole word, so `agent-hooks stop-gates` is none.
  */
-const KIT_COMMAND = /agent-hooks(?:\.ts)?["']?\s+(stop|pre-edit|session-start)(?=\s|["']|$)/u;
+const KIT_COMMAND =
+  /agent-hooks(?:\.ts)?["']?\s+(stop|pre-edit|post-bash|session-start)(?=\s|["']|$)/u;
 
 export type DoctorOptions = {
   readonly cwd: string;

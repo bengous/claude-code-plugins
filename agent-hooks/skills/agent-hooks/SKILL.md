@@ -7,7 +7,7 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/agent-hooks.ts *)
 
 # agent-hooks
 
-The plugin's `hooks/hooks.json` wires SessionStart, PreToolUse `Edit|Write`, Stop and SubagentStop to
+The plugin's `hooks/hooks.json` wires SessionStart, PreToolUse `Edit|Write`, PostToolUse `Bash`, Stop and SubagentStop to
 `${CLAUDE_PLUGIN_ROOT}/agent-hooks.ts`. A git checkout opts in with one file at its top,
 `.claude/agent-hooks.jsonc`; anywhere else every hook exits at once, silently. One config per checkout:
 a config in a subdirectory or outside git is never read. Never declare the kit's hooks in a settings
@@ -37,16 +37,32 @@ file as well: they would run twice.
 
 ```jsonc
 {
-  "exclude": ["**/node_modules/**"],   // generated or vendored: no fixer touches them, no `files` lane is handed them
-  "cap": 3,                             // blocks in a row, within one turn, before the Stop lets it end
+  "exclude": ["**/node_modules/**"], // generated or vendored: no fixer touches them, no `files` lane is handed them
+  "cap": 3, // blocks in a row, within one turn, before the Stop lets it end
   "fixers": {
     "oxlint": { "on": "**/*.{ts,tsx}", "file": "oxlint --fix --quiet {file}", "loop": true },
-    "prettier": { "on": "**/*.{ts,md}", "exclude": ["plans/**"], "stdin": "prettier --stdin-filepath {path}", "at": "both" }
+    "prettier": {
+      "on": "**/*.{ts,md}",
+      "exclude": ["plans/**"],
+      "stdin": "prettier --stdin-filepath {path}",
+      "at": "both",
+    },
   },
   "lanes": {
-    "lint": { "on": "**/*.ts", "takes": "files", "run": "oxlint --format=unix {files}", "timeout": 60 },
-    "clippy": { "on": "**/*.rs", "takes": "project", "cwd": "pkg", "run": "cargo clippy", "verdict": "note" }
-  }
+    "lint": {
+      "on": "**/*.ts",
+      "takes": "files",
+      "run": "oxlint --format=unix {files}",
+      "timeout": 60,
+    },
+    "clippy": {
+      "on": "**/*.rs",
+      "takes": "project",
+      "cwd": "pkg",
+      "run": "cargo clippy",
+      "verdict": "note",
+    },
+  },
 }
 ```
 
@@ -90,10 +106,15 @@ file as well: they would run twice.
   (`agent-hooks: fixed and formatted <path> before writing`). A fixer that fails or is missing says
   nothing, and the others still run: a `stdin` fixer's output counts only on exit 0, a `file` fixer's
   rewrite counts whatever its exit, since a linter that fixed what it could exits non-zero on the rest.
-  An Edit the fix would undo is left alone.
+  An Edit the fix would undo is left alone. The write is recorded as the session's, with the content it leaves.
+- PostToolUse `Bash`: records as the session's the files Claude Code says the command changed. It runs in
+  the background, so no command waits on it, and where no directory above the cwd holds the config, a shell
+  test ends it before Bun starts.
 - Stop and SubagentStop: in each checkout the agent photographed, and for the main session the one
   around its cwd, the changed files are those that differ from the photo, or the whole dirty tree
-  without one. The `stop` fixers run on them, then the lanes. It blocks while the agent makes progress
+  without one. A file that still holds exactly what another session left there is left out, unless this
+  session wrote it too: Edit and Write prove a write, a Bash command's list only suggests one, and a proof
+  outweighs a suggestion. In doubt the file stays in. The `stop` fixers run on them, then the lanes. It blocks while the agent makes progress
   on its failing set (a changed set, or fewer diagnostic lines), at most `cap` times in a row within a
   turn; then it lets the turn end with a note. A set left red is remembered across turns: the next
   turn's Stop only notes it until the set changes, which is the first thing to check when a Stop
@@ -103,7 +124,8 @@ file as well: they would run twice.
   photographed. A git call or lane that runs out of the hook's time is reported as a failure. A Stop
   whose state cannot be saved never blocks: it tells the user, report included.
 - State: `$XDG_STATE_HOME/agent-hooks/`, `~/.local/state/agent-hooks/` without that variable, or the
-  directory `AGENT_HOOKS_STATE_DIR` names; one file per agent and checkout, pruned after 7 days.
+  directory `AGENT_HOOKS_STATE_DIR` names; one file per agent and checkout, and one log of writes per
+  session and checkout, pruned after 7 days.
 
 ## Commands
 
@@ -125,8 +147,17 @@ file as well: they would run twice.
 
 ## Ceilings
 
-- The photo bounds what is measured, not who wrote it: concurrent agents in one checkout see each
-  other's changes since their own photo.
+- Two sessions in one checkout: a `project` lane (a type check, `cargo clippy`) reads the whole tree, so it
+  still blocks a session on an error in the other's file; nothing tells whether that error comes from this
+  session's own change. A worktree per session avoids it.
+- Claude Code lists the files a Bash command changed in auto and bypass permissions modes, when it has
+  Claude edit through Bash, or in every mode with `"bashEditDiffEnabled": true` in the user's settings;
+  never for a command that failed or ran in the background, nor for PowerShell. A file written without a
+  list blocks every session of the checkout. Two exceptions: written while another session's listed command
+  runs, it can pass for that session's and block that one alone; and when the other session then edits it,
+  only that session answers for it.
+- A session that ended leaves its errors behind: no other session is blocked by the files it wrote.
+- Agents of one session, its subagents included, see each other's changes since their own photo.
 - A subagent that writes through Bash alone has no photo, so its SubagentStop checks nothing.
 - A session without a photo of its cwd's checkout is measured over the whole dirty tree there, and
   blocks at most once per failing set: it cannot tell its work from what it found.

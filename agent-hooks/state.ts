@@ -15,6 +15,8 @@ const STATE_VERSION = 3;
 
 const TEMPORARY_SUFFIX = ".tmp";
 
+const WRITES_SUFFIX = ".writes.jsonl";
+
 /** Joins a session id and an agent id into a subagent's own state key, `<session>.<agent>`. */
 const AGENT_SEPARATOR = ".";
 
@@ -76,6 +78,15 @@ function checkoutKey(checkout: string): string {
 
 function statePath(key: string, checkout: string): string {
   return path.join(stateDir(), `${sanitize(key)}__${checkoutKey(checkout)}.json`);
+}
+
+/** What ends the name of every session's log of writes in this checkout. */
+export function writesSuffix(checkout: string): string {
+  return `__${checkoutKey(checkout)}${WRITES_SUFFIX}`;
+}
+
+export function writesPath(session: string, checkout: string): string {
+  return path.join(stateDir(), `${sanitize(session)}${writesSuffix(checkout)}`);
 }
 
 export function freshState(key: string, checkout: string, now = Date.now()): SessionState {
@@ -247,8 +258,9 @@ function stateFiles(): string[] {
 }
 
 /**
- * Removes every state file whose `updatedAt` is older than the TTL, an unreadable file counting as old, and every
- * temporary file older than `staleTemporaryMs` by its mtime: a younger one may be a save under way.
+ * Removes every state file whose `updatedAt` is older than the TTL, an unreadable file counting as old, every log of
+ * writes older than the TTL by its mtime, and every temporary file older than `staleTemporaryMs` by its mtime: a
+ * younger one may be a save under way.
  */
 export function pruneStates(staleTemporaryMs: number, now = Date.now()): void {
   let files: string[];
@@ -274,11 +286,11 @@ export function pruneStates(staleTemporaryMs: number, now = Date.now()): void {
 
 function isStale(file: string, filePath: string, staleTemporaryMs: number, now: number): boolean {
   if (file.endsWith(TEMPORARY_SUFFIX)) {
-    try {
-      return now - statSync(filePath).mtimeMs > staleTemporaryMs;
-    } catch {
-      return false;
-    }
+    return isOlder(filePath, staleTemporaryMs, now);
+  }
+
+  if (file.endsWith(WRITES_SUFFIX)) {
+    return isOlder(filePath, STATE_TTL_MS, now);
   }
 
   if (!file.endsWith(".json")) {
@@ -292,6 +304,14 @@ function isStale(file: string, filePath: string, staleTemporaryMs: number, now: 
     return typeof updatedAt !== "number" || now - updatedAt > STATE_TTL_MS;
   } catch {
     return true;
+  }
+}
+
+function isOlder(filePath: string, ageMs: number, now: number): boolean {
+  try {
+    return now - statSync(filePath).mtimeMs > ageMs;
+  } catch {
+    return false;
   }
 }
 

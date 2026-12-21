@@ -31,6 +31,7 @@ import { GitError } from "./lib/platform/git.ts";
 import { messageOf } from "./lib/platform/pure.ts";
 import type { SessionState } from "./state.ts";
 import { freshState, persist, stateKey, statesOf } from "./state.ts";
+import { recordFixed, withoutOthersFiles } from "./writes.ts";
 
 const BUSY_TASK_TYPES = new Set(["subagent", "workflow", "teammate"]);
 
@@ -48,9 +49,10 @@ type Outcome = {
 
 /**
  * The Stop and the SubagentStop. Each checkout the agent is measured in yields the files it changed there: those that
- * differ from its photo, or the whole dirty tree without one. Its Stop fixers and lanes run on them under the
- * checkout's config, and one brake per checkout blocks while the agent makes progress on its failing set; the Stop
- * blocks if any brake does. Plan mode and a main session still waiting on a task end the turn in silence.
+ * differ from its photo, or the whole dirty tree without one, minus those another session answers for. Its Stop fixers
+ * and lanes run on them under the checkout's config, and one brake per checkout blocks while the agent makes progress
+ * on its failing set; the Stop blocks if any brake does. Plan mode and a main session still waiting on a task end the
+ * turn in silence.
  */
 export async function runStop(input: Input, options: HookOptions): Promise<Verdict | null> {
   if (input.permissionMode === "plan") {
@@ -188,7 +190,7 @@ async function measure(
     state.checkout === cwdCheckout ? text : `${state.checkout}:\n${text}`;
 
   try {
-    return await measureLanes(state, deadline, options, label);
+    return await measureLanes(state, input.sessionId, deadline, options, label);
   } catch (error) {
     const message =
       error instanceof ConfigError ? error.message : `agent-hooks: ${messageOf(error)}`;
@@ -206,6 +208,7 @@ async function measure(
 
 async function measureLanes(
   state: SessionState,
+  session: string,
   deadline: Deadline,
   options: HookOptions,
   label: (text: string) => string,
@@ -213,16 +216,19 @@ async function measureLanes(
   const root = state.checkout;
   const config = loadConfig(path.join(root, CONFIG_RELATIVE_PATH));
   const tree = dirtyTree(root, deadline);
-  const changed = state.photo === null ? wholeDirtyTree(tree) : sessionFiles(tree, state.photo);
+  const measured = state.photo === null ? wholeDirtyTree(tree) : sessionFiles(tree, state.photo);
+  const changed = withoutOthersFiles(measured, tree, session, root);
   const fixOptions = { root, runner: options.runner, deadline };
   const fixed = await fixScope(config, changed, fixOptions);
+  const left = rehashed(tree, root, fixed);
+  recordFixed(session, root, fixed, tree, left);
   const started = Date.now();
 
   const results = await runLanes(config.lanes, changed, {
     ...fixOptions,
     green: state.green,
     head: headSha(root, deadline),
-    digest: dirtyDigest(rehashed(tree, root, fixed)),
+    digest: dirtyDigest(left),
     exclude: config.exclude,
   });
 
