@@ -14,13 +14,13 @@ Read what the view will state before you draw it: the code, the plan, the comman
 
 ## Pick the view
 
-Take the first one that makes the point clear. When a sentence does it, write the sentence and draw nothing.
+Take the first one that makes the point clear. A user who typed the command or asked to see something always gets a view, a text sketch at least. When you opened this skill on your own and a sentence does it, write the sentence and draw nothing.
 
 | View | Fits | Needs |
 |---|---|---|
 | **Text sketch**, in a code block | The shape of code or files. The reader can copy it and search the names in it | Nothing |
 | **Inline widget**, drawn in the conversation | What position, colour or size says better than lines of text: where a plan stands, what an approval reaches, a flow with branches, options side by side, numbers | A widget tool |
-| **Artifact**, a page at its own URL | What the reader will reopen, share or watch change, or what is too big for the conversation | An artifact tool, and a reader who wants a page |
+| **Artifact**, a page at its own URL | What the reader will reopen, share or watch change, or what is too big for the conversation | An artifact tool, and a user who asked for a page |
 
 One view per point. The explanation goes in the reply, beside the view: the widget holds names, states and numbers, never paragraphs, and the reply does not list again what the view shows.
 
@@ -73,10 +73,10 @@ A terminal session has none. The same content goes in text, at once and without 
 - flow: an indented or ASCII sketch; a Mermaid block only where this conversation is known to draw it, since a terminal shows its source
 - options side by side: a table
 
-When text cannot carry the point, use an artifact if the session has the tool.
+When text cannot carry the point, give the closest sketch and offer a page in one line.
 
 ## Artifact
 
-Publishing puts the page on claude.ai, private to the user until they share it. Publish when the user asks for a page or a link, or when text and widget both fall short; otherwise offer it in one line. Keep credentials and personal data off the page. A page already published for the same subject is updated, not published twice.
+Publishing puts the page on claude.ai, private to the user until they share it. Publish, or update a published page, only when the user asked for it. Otherwise offer it in one line and go on without it. Keep credentials and personal data off the page.
 
 With no artifact tool, and only when the user wants a page: write one self-contained HTML file outside the repository and give its path.

@@ -98,7 +98,8 @@ The widget needs the two tools of the Claude desktop app's `visualize` server, `
 | Terminal | no | Claude Code 2.1.354, interactive: `/mcp` answers `No MCP servers loaded` in an empty configuration |
 | Cloud session | no | Claude Code 2.1.346, a session opened from the desktop app: absent from its list of tools |
 
-Without them the same content comes as text, or as an artifact when text cannot carry it.
+Without them the same content comes as text. A page is published only when you ask for one;
+when text cannot carry the point, Claude offers it.
 
 The idea of the smallest view, and of sketching code as trees and diffs, comes from Dex Horthy's
 [`show-me`](https://github.com/humanlayer/skills/blob/main/plugins/show-me/skills/show-me/SKILL.md).
