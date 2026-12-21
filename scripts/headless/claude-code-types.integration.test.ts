@@ -478,6 +478,18 @@ describe("run", () => {
     expect(recorded("agent-prompt")).toContain("It has no section for 2.1.294 yet");
   });
 
+  test("tells the agent when the whole range has no section, and hands it no empty file", () => {
+    write(stub("changelog"), "# Changelog\n\n## 2.1.290\n\n- old\n");
+
+    runScript();
+
+    expect(outcome().kind).toBe("pr");
+    expect(recorded("agent-prompt")).toContain(
+      "The changelog has no section from 2.1.292 to 2.1.294",
+    );
+    expect(existsSync(state("release-notes.md"))).toBe(false);
+  });
+
   test("goes on without the release notes when they cannot be fetched, and leaves no older ones", () => {
     write(state("release-notes.md"), "## 2.1.292\n");
 
