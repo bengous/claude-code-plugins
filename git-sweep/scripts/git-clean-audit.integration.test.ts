@@ -451,6 +451,40 @@ const provenEntry = (
 // Tests
 // ---------------------------------------------------------------------------
 
+const asked = (result: Record<string, unknown>): string[] =>
+  Object.entries(result.ask as Record<string, boolean>)
+    .filter(([, ask]) => ask)
+    .map(([name]) => name);
+
+// Every category the skill can ask about, one entry each, plus the two
+// branches a sweep must leave: one protected, one unproven.
+async function makeFullRepo(prefix: string): Promise<{ repo: string; worktree: string }> {
+  const { repo } = await makeRepoWithOrigin(prefix);
+  const worktree = join(makeTmpDir(`${prefix}-worktree`), "done");
+  const gone = join(makeTmpDir(`${prefix}-gone`), "gone");
+
+  await addCommit(repo, ".gitignore", ".env");
+  await git(repo, "branch", "merged");
+  await git(repo, "branch", "worktree-agent-done");
+  await git(repo, "branch", "gh-pages");
+  await git(repo, "worktree", "add", "-b", "in-worktree", worktree);
+  await git(repo, "worktree", "add", "-b", "in-gone", gone);
+  rmSync(gone, { recursive: true });
+
+  for (const branch of ["squashed", "backup/old", "only-copy"]) {
+    await git(repo, "checkout", "-b", branch, "main");
+    await addCommit(repo, `${branch.replace("/", "-")}.txt`, branch);
+  }
+
+  await git(repo, "checkout", "main");
+  await git(repo, "merge", "--squash", "squashed");
+  await git(repo, "commit", "-m", "squash merge");
+  await git(repo, "push", "origin", "main", "merged", "only-copy", "gh-pages");
+  await git(repo, "config", "sweep.protect", "gh-pages");
+
+  return { repo, worktree };
+}
+
 describe("git-clean-audit", () => {
   test("returns empty categories on clean repo", async () => {
     const repo = await makeRepo("clean");
@@ -1372,6 +1406,71 @@ describe("git-clean-audit", () => {
 
     expect(categories.merged_local).toHaveLength(0);
     expect(keptEntry(result, "release")?.reason).toBe("protected");
+  });
+
+  describe("which categories to ask about", () => {
+    test("every non-empty one without sweep.autoAccept", async () => {
+      const { repo } = await makeFullRepo("ask-default");
+
+      const { result } = await runAudit(repo, "--include-remote");
+
+      expect(asked(result)).toEqual([
+        "removable_worktrees",
+        "stale_worktrees",
+        "merged_local",
+        "orphaned_worktree",
+        "content_merged",
+        "backup",
+        "stale_remote",
+      ]);
+    });
+
+    test("none on a clean repository", async () => {
+      const { result } = await runAudit(await makeRepo("ask-clean"));
+
+      expect(asked(result)).toEqual([]);
+    });
+
+    test("backups and remote branches alone with sweep.autoAccept, same verdicts", async () => {
+      const { repo } = await makeFullRepo("ask-auto");
+      const { result: before } = await runAudit(repo, "--include-remote");
+      await git(repo, "config", "sweep.autoAccept", "yes");
+
+      const { result } = await runAudit(repo, "--include-remote");
+
+      expect(asked(result)).toEqual(["backup", "stale_remote"]);
+      expect({ ...result, ask: null }).toEqual({ ...before, ask: null });
+      expect(keptEntry(result, "gh-pages")?.reason).toBe("protected");
+      expect(keptEntry(result, "only-copy")?.reason).toBe("unproven");
+    });
+
+    test("worktrees too with sweep.autoAccept, when all of them hold ignored files", async () => {
+      const { repo, worktree } = await makeFullRepo("ask-ignored");
+      await git(repo, "config", "sweep.autoAccept", "true");
+      writeFileSync(join(worktree, ".env"), "KEY=value");
+
+      const { result } = await runAudit(repo);
+
+      expect(asked(result)).toEqual(["removable_worktrees", "backup"]);
+
+      const clean = join(makeTmpDir("ask-ignored-clean"), "clean");
+      await git(repo, "worktree", "add", "-b", "in-clean", clean);
+
+      const { result: mixed } = await runAudit(repo);
+
+      expect(asked(mixed)).toEqual(["backup"]);
+    });
+
+    test("rejects a sweep.autoAccept that is no boolean", async () => {
+      const repo = await makeRepo("ask-invalid");
+      await git(repo, "config", "sweep.autoAccept", "sometimes");
+
+      const { exitCode, result } = await runAudit(repo);
+
+      expect(exitCode).toBe(1);
+      expect(result.step).toBe("validate");
+      expect(result.error).toContain("sweep.autoAccept");
+    });
   });
 
   test("resolves the base itself when none is given", async () => {
