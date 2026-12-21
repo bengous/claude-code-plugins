@@ -1,6 +1,7 @@
 import type { EngineInterface, Register, ToolCallInput, ToolCallResult } from "claude-code";
 
 import { shellQuote } from "../lib/platform/pure.ts";
+import { hideInRequests } from "./request.ts";
 import { type Found, type Host, needlesOf, scanChanges, scanTargets } from "./scan.ts";
 import { filled, FIXES, restoreCommand } from "./shell.ts";
 import {
@@ -652,4 +653,6 @@ export const register: Register = (on) => {
 
     return { drop: `${PLUGIN}: could not check this prompt for a kept value, so it was not sent.` };
   });
+
+  hideInRequests(on, vault);
 };
