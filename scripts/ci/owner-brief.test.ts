@@ -13,13 +13,14 @@ import {
   diagramsOf,
   due,
   gateRunOf,
-  itemsOf,
   MAX_BODY,
   mergedSince,
   parseArgs,
   proposedOf,
   reasonOf,
   render,
+  SETTLE_MS,
+  settle,
   titleOf,
   isEmpty,
   reportsOf,
@@ -30,6 +31,7 @@ import {
   type ApiCheckRun,
   type ApiThreadPage,
   type Gh,
+  itemsOf,
   waitsOnLabel,
 } from "./owner-mention.ts";
 
@@ -497,12 +499,13 @@ const ARGS: Args = {
   base: "dev",
   hours: [9, 19],
   tz: "Europe/Paris",
-  now: false,
+  settle: false,
 };
 
-const NOW: Args = { ...ARGS, now: true };
-
 const AT_NINE = new Date("2026-12-03T08:07:00Z");
+
+/** Outside the owner's hours. */
+const AT_ELEVEN = new Date("2026-12-03T10:07:00Z");
 
 const previousBrief = issue(500, ["brief"], {
   created_at: "2026-12-02T18:07:00Z",
@@ -536,18 +539,29 @@ const READY = {
   ],
 } satisfies Answers;
 
-/** The brief still open, from `github-actions[bot]`, that lists pull request 7 at `sha`. */
-const openBrief = (sha: string): ApiIssue & ApiBriefIssue => ({
+/** `READY`, with nothing that waits on the owner's label. */
+const QUIET = {
+  ...READY,
+  "repos/o/r/pulls?state=open&base=dev": [[open(8, ["tier:low"])]],
+} satisfies Answers;
+
+/** The newest brief, from `github-actions[bot]`, that lists pull request 7 at `sha`. */
+const newestBrief = (sha: string, state: string): ApiIssue & ApiBriefIssue => ({
   ...issue(501, ["brief"], {
+    state,
     created_at: "2026-12-03T07:00:00Z",
     user: { login: "github-actions[bot]" },
   }),
   body: `<!-- brief:pull 7 ${sha} -->`,
 });
 
-/** `READY`, with the brief still open that lists pull request 7 at `sha`. */
-const listing = (sha: string): FakeGh =>
-  fakeGh({ ...READY, "repos/o/r/issues?state=all&labels=brief": [openBrief(sha)] });
+/** `READY`, with the newest brief that lists pull request 7 at `sha`. */
+const listing = (sha: string, state = "open", answers: Answers = {}): FakeGh =>
+  fakeGh({
+    ...READY,
+    ...answers,
+    "repos/o/r/issues?state=all&labels=brief": [newestBrief(sha, state)],
+  });
 
 describe("brief", () => {
   test("posts one brief from GitHub's JSON, closes the previous one, and reads the gate's reason; a pull request with an open thread is not ready to merge", async () => {
@@ -591,62 +605,105 @@ describe("brief", () => {
     expect(calls.filter((call) => call.includes("POST") || call.includes("PATCH"))).toEqual([]);
   });
 
-  test("outside the owner's hours, nothing is read past the previous brief", async () => {
-    const { gh, calls } = fakeGh({});
-
-    expect(await brief(gh, ARGS, new Date("2026-12-03T10:07:00Z"))).toStartWith("not due:");
-    expect(calls).toHaveLength(1);
-  });
-
-  test("with now, posts outside the owner's hours once a pull request waits on his label", async () => {
+  test("outside the owner's hours, posts once a pull request waits on his label", async () => {
     const { gh, calls } = fakeGh(READY);
 
-    expect(await brief(gh, NOW, new Date("2026-12-03T10:07:00Z"))).toBe(
+    expect(await brief(gh, ARGS, AT_ELEVEN)).toBe(
       "posted #900: 1 waiting, 1 merged, 1 proposed, 1 other issues, 0 reports",
     );
     expect(calls.find((call) => call.includes("POST"))).toContain("title=Brief 2026-12-03 11:00");
   });
 
-  test("with now, posts nothing when no pull request waits on his label", async () => {
-    const { gh, calls } = fakeGh({
-      ...READY,
-      "repos/o/r/pulls?state=open&base=dev": [[open(8, ["tier:low"])]],
-    });
+  test("outside the owner's hours, posts nothing when no pull request waits on his label", async () => {
+    const { gh, calls } = fakeGh(QUIET);
 
-    expect(await brief(gh, NOW, new Date("2026-12-03T10:07:00Z"))).toBe(
-      "nothing waits on bengous: no brief",
-    );
+    expect(await brief(gh, ARGS, AT_ELEVEN)).toBe("nothing waits on bengous: no brief");
     expect(calls.filter((call) => call.includes("POST") || call.includes("PATCH"))).toEqual([]);
   });
 
-  test("with now at one of the owner's hours, posts the brief that is due even when nothing waits", async () => {
-    const { gh } = fakeGh({
-      ...READY,
-      "repos/o/r/pulls?state=open&base=dev": [[open(8, ["tier:low"])]],
-    });
-
-    expect(await brief(gh, NOW, AT_NINE)).toBe(
+  test("at one of the owner's hours, posts the brief that is due even when nothing waits", async () => {
+    expect(await brief(fakeGh(QUIET).gh, ARGS, AT_NINE)).toBe(
       "posted #900: 0 waiting, 1 merged, 1 proposed, 1 other issues, 0 reports",
     );
   });
 
-  test("with now at one of the owner's hours, posts the brief that is due even when the open brief lists each waiting pull request", async () => {
-    expect(await brief(listing(HEAD).gh, NOW, AT_NINE)).toStartWith("posted #900: 1 waiting");
+  test("at one of the owner's hours, posts the brief that is due even when the open brief lists each waiting pull request", async () => {
+    expect(await brief(listing(HEAD).gh, ARGS, AT_NINE)).toStartWith("posted #900: 1 waiting");
   });
 
-  test("with now, posts nothing when the open brief lists each waiting pull request at its head, and posts once one moved", async () => {
-    const listed = listing(HEAD);
+  test.each(["open", "closed"])(
+    "outside the owner's hours, posts nothing when the newest brief, %s, lists each waiting pull request at its head, and posts once one moved",
+    async (state) => {
+      const listed = listing(HEAD, state);
 
-    expect(await brief(listed.gh, NOW, new Date("2026-12-03T10:07:00Z"))).toBe(
-      "every pull request that waits is in #501 already: no brief",
-    );
-    expect(listed.calls.filter((call) => call.includes("POST") || call.includes("PATCH"))).toEqual(
-      [],
-    );
+      expect(await brief(listed.gh, ARGS, AT_ELEVEN)).toBe(
+        "every pull request that waits is in #501 already: no brief",
+      );
+      expect(
+        listed.calls.filter((call) => call.includes("POST") || call.includes("PATCH")),
+      ).toEqual([]);
 
-    expect(await brief(listing(MERGE).gh, NOW, new Date("2026-12-03T10:07:00Z"))).toStartWith(
-      "posted #900:",
-    );
+      expect(await brief(listing(MERGE, state).gh, ARGS, AT_ELEVEN)).toStartWith("posted #900:");
+    },
+  );
+});
+
+/** `settle` at `now`, with how long it slept. */
+async function settled(fake: FakeGh, now: Date): Promise<{ post: boolean; slept: number[] }> {
+  const slept: number[] = [];
+
+  const { post } = await settle(fake.gh, ARGS, now, (ms) => {
+    slept.push(ms);
+
+    return Promise.resolve();
+  });
+
+  return { post, slept };
+}
+
+describe("settle", () => {
+  test("a pull request that starts to wait on his label leaves the others half an hour to join its brief", async () => {
+    expect(await settled(fakeGh(READY), AT_ELEVEN)).toEqual({ post: true, slept: [SETTLE_MS] });
+  });
+
+  test("nothing waits on his label: no brief, and no wait", async () => {
+    expect(await settled(fakeGh(QUIET), AT_ELEVEN)).toEqual({ post: false, slept: [] });
+  });
+
+  test("the newest brief lists it at its head, open or closed: no brief; once it moved, one", async () => {
+    const one = { "repos/o/r/pulls?state=open&base=dev": [[open(7, ["tier:human"])]] };
+
+    for (const state of ["open", "closed"]) {
+      expect(await settled(listing(HEAD, state, one), AT_ELEVEN)).toEqual({
+        post: false,
+        slept: [],
+      });
+      expect((await settled(listing(MERGE, state, one), AT_ELEVEN)).post).toBe(true);
+    }
+  });
+
+  test("a review thread still open starts the wait too: no event tells when it is resolved", async () => {
+    const threaded = fakeGh({
+      ...READY,
+      "repos/o/r/pulls?state=open&base=dev": [[open(6, ["tier:human"])]],
+    });
+
+    expect(await settled(threaded, AT_ELEVEN)).toEqual({ post: true, slept: [SETTLE_MS] });
+    // The thread still open once the wait is over: the brief leaves it out, and nothing posts.
+    expect(await brief(threaded.gh, ARGS, AT_ELEVEN)).toBe("nothing waits on bengous: no brief");
+  });
+
+  test("at one of the owner's hours the brief that is due posts with no wait, once", async () => {
+    expect(await settled(fakeGh(QUIET), AT_NINE)).toEqual({ post: true, slept: [] });
+
+    const came = fakeGh({
+      ...QUIET,
+      "repos/o/r/issues?state=all&labels=brief": [
+        { ...previousBrief, created_at: "2026-12-03T08:01:00Z" },
+      ],
+    });
+
+    expect(await settled(came, AT_NINE)).toEqual({ post: false, slept: [] });
   });
 });
 
@@ -669,25 +726,34 @@ describe("parseArgs", () => {
     expect(parseArgs([...args.slice(0, 7), "9,24", "--tz", "UTC"])).toBeNull();
     expect(parseArgs([...args.slice(0, 7), "nine", "--tz", "UTC"])).toBeNull();
     expect(parseArgs([...args, "UTC", "extra"])).toBeNull();
-    expect(parseArgs([...args, "Europe/Paris", "--now"])).toEqual(NOW);
-    expect(parseArgs([...args, "Europe/Paris", "--now", "--now"])).toBeNull();
+    expect(parseArgs([...args, "Europe/Paris", "--settle"])).toEqual({ ...ARGS, settle: true });
+    expect(parseArgs([...args, "Europe/Paris", "--settle", "--settle"])).toBeNull();
   });
 });
 
 interface Workflow {
+  readonly name: string;
   readonly on: {
+    readonly workflow_run?: {
+      readonly workflows: readonly string[];
+      readonly types: readonly string[];
+    };
     readonly schedule?: readonly { readonly cron: string }[];
     readonly workflow_dispatch?: unknown;
   };
   readonly concurrency?: { readonly group: string };
+  readonly env?: Readonly<Record<string, string>>;
   readonly jobs: Readonly<
     Record<
       string,
       {
         readonly if?: string;
-        readonly env?: Readonly<Record<string, string>>;
+        readonly needs?: string;
+        readonly concurrency?: { readonly group: string };
+        readonly outputs?: Readonly<Record<string, string>>;
         readonly permissions?: Readonly<Record<string, string>>;
         readonly steps?: readonly {
+          readonly id?: string;
           readonly uses?: string;
           readonly run?: string;
           readonly with?: Readonly<Record<string, string>>;
@@ -697,39 +763,27 @@ interface Workflow {
   >;
 }
 
+async function workflowOf(file: string): Promise<Workflow> {
+  const workflow: Workflow = parse(
+    await Bun.file(join(import.meta.dir, "../../.github/workflows", file)).text(),
+  );
+
+  return workflow;
+}
+
+const RUN =
+  'bun ./scripts/ci/owner-brief.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --hours "$HOURS" --tz "$ZONE"';
+
 describe("owner-brief.yml", () => {
-  test("runs the script from dev twice an hour, unless OWNER_BRIEF is off", async () => {
-    const workflow: Workflow = parse(
-      await Bun.file(join(import.meta.dir, "../../.github/workflows/owner-brief.yml")).text(),
+  test("the end of CI, the review or the owner gate starts it, and no schedule alone", async () => {
+    const workflow = await workflowOf("owner-brief.yml");
+
+    const watched = await Promise.all(
+      ["ci.yml", "review.yml", "owner-gate.yml"].map(async (file) => (await workflowOf(file)).name),
     );
 
+    expect(workflow.on.workflow_run).toEqual({ workflows: watched, types: ["completed"] });
     expect(workflow.on.schedule).toEqual([{ cron: "7,37 * * * *" }]);
-    // Started by hand, it decides as a scheduled run: a schedule that never fires is told from a failing job.
-    expect(Object.keys(workflow.on)).toContain("workflow_dispatch");
-    expect(workflow.concurrency?.group).toBe("owner-brief");
-
-    const job = workflow.jobs["brief"];
-
-    expect(job?.if).toBe("vars.OWNER_BRIEF != 'off'");
-    expect(job?.permissions).toMatchObject({ issues: "write", checks: "read" });
-    expect(job?.env?.["HOURS"]).toBe("${{ vars.OWNER_BRIEF_HOURS || '9,19' }}");
-    expect(job?.env?.["ZONE"]).toBe("${{ vars.OWNER_BRIEF_TZ || 'Europe/Paris' }}");
-
-    const steps = job?.steps ?? [];
-
-    expect(steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with).toMatchObject({
-      ref: "dev",
-      "sparse-checkout": "scripts/ci/owner-brief.ts\nscripts/ci/owner-mention.ts\n",
-    });
-    expect(steps.at(-1)?.run).toBe(
-      [
-        "now=()",
-        'if [ "$NOW" = true ]; then now=(--now); fi',
-        'bun ./scripts/ci/owner-brief.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --hours "$HOURS" --tz "$ZONE" "${now[@]}"',
-        "",
-      ].join("\n"),
-    );
-    // Started by hand with now, the brief comes at any hour; a scheduled run has no input and passes no flag.
     expect(workflow.on.workflow_dispatch).toEqual({
       inputs: {
         now: {
@@ -739,6 +793,44 @@ describe("owner-brief.yml", () => {
         },
       },
     });
-    expect(job?.env?.["NOW"]).toBe("${{ inputs.now }}");
+    expect(workflow.env).toMatchObject({
+      HOURS: "${{ vars.OWNER_BRIEF_HOURS || '9,19' }}",
+      ZONE: "${{ vars.OWNER_BRIEF_TZ || 'Europe/Paris' }}",
+    });
+  });
+
+  test("a run settles, then posts, both from dev, unless OWNER_BRIEF is off", async () => {
+    const { settle: settles, brief: posts } = (await workflowOf("owner-brief.yml")).jobs;
+
+    for (const job of [settles, posts]) {
+      expect(
+        job?.steps?.find((step) => step.uses?.startsWith("actions/checkout@"))?.with,
+      ).toMatchObject({
+        ref: "dev",
+        "sparse-checkout": "scripts/ci/owner-brief.ts\nscripts/ci/owner-mention.ts\n",
+      });
+    }
+
+    expect(settles?.permissions).toMatchObject({ issues: "read", checks: "read" });
+    expect(settles?.outputs).toEqual({ post: "${{ steps.settle.outputs.post }}" });
+    expect(settles?.steps?.at(-1)).toMatchObject({
+      id: "settle",
+      run: `${RUN} --settle >> "$GITHUB_OUTPUT"`,
+    });
+    expect(posts?.needs).toBe("settle");
+    expect(posts?.permissions).toMatchObject({ issues: "write", checks: "read" });
+    expect(posts?.steps?.at(-1)?.run).toBe(RUN);
+  });
+
+  test("a run asked for now skips the wait, waits behind no batch that settles, and never posts beside another", async () => {
+    const workflow = await workflowOf("owner-brief.yml");
+
+    expect(workflow.jobs["settle"]?.if).toBe("vars.OWNER_BRIEF != 'off' && !inputs.now");
+    // The skipped settle job skips the one that needs it, unless its condition calls a status function.
+    expect(workflow.jobs["brief"]?.if).toBe(
+      "${{ !cancelled() && vars.OWNER_BRIEF != 'off' && (inputs.now || needs.settle.outputs.post == 'true') }}",
+    );
+    expect(workflow.concurrency?.group).toBe("owner-brief-${{ inputs.now && 'now' || 'settle' }}");
+    expect(workflow.jobs["brief"]?.concurrency?.group).toBe("owner-brief");
   });
 });

@@ -7,7 +7,7 @@
  * `test` or `review` turns green, so `owner-mention.yml` runs this each time CI, the review or the owner gate ends,
  * from `dev`:
  *
- *   bun ./scripts/ci/owner-mention.ts --repo <owner/name> --owner <login> --base <branch> [--brief on|off [--hours <h,h> --tz <zone>]]
+ *   bun ./scripts/ci/owner-mention.ts --repo <owner/name> --owner <login> --base <branch> [--brief on|off]
  *
  * It reads every open pull request against the base, a Worker's like a session's, as GitHub's REST API returns
  * them, and decides here, never in a `--jq` filter. A ready one labelled `tier:human`, without `human-approved` or
@@ -25,11 +25,10 @@
  * a check that runs again on the same head finds it and posts none. It comes from `github-actions[bot]`, which
  * notifies the owner; one under his own login, as the Worker and his sessions write, would not.
  *
- * With `--brief on --hours <h,h> --tz <zone>`, the owner's brief (`owner-brief.ts`) lists each pull request that
- * waits on his label, and this posts no mention for it; the mention of a merge nothing armed stays. Unless the brief
- * did not come: when no brief was posted since the start of the owner's last hour that has ended (`missedBrief`), the
- * label's mention comes back and says which brief is missing, so a pull request that waits on him never goes silent
- * while the brief does not run. `--brief off`, the default, mentions both.
+ * With `--brief on`, the owner's brief (`owner-brief.ts`) lists each pull request that waits on his label, and this
+ * posts no mention for it; the mention of a merge nothing armed stays. Unless the brief did not come: when the newest
+ * one does not list a pull request green for `LATE_MS`, the label's mention comes back and says so, so a pull request
+ * that waits on him never goes silent while the brief does not run. `--brief off`, the default, mentions both.
  */
 
 import { $ } from "bun";
@@ -111,82 +110,54 @@ export const REPORT_LABEL = "exploratory";
 /** The owner's label that lifts a report's hold: it lands as any pull request, from its tier. */
 export const RELEASE_LABEL = "merge-report";
 
-/** The owner's hours and his time zone, at which his brief is due. */
-export interface BriefHours {
-  readonly hours: readonly number[];
-  readonly tz: string;
+export interface Item {
+  readonly kind: "pull" | "merged" | "issue";
+  readonly number: number;
+  readonly sha: string | null;
+}
+
+/** The items a brief's body lists, read back from their markers: a diagram's text is no marker. */
+export function itemsOf(body: string): Item[] {
+  const outside = body.replaceAll(/^(`{3,})mermaid\n[\s\S]*?^\1$/gmu, "");
+
+  return [...outside.matchAll(/<!-- brief:(pull|merged|issue) (\d+)(?: ([0-9a-f]*))? -->/gu)].map(
+    (match) => ({
+      // SAFETY: the pattern's first group is one of the three kinds.
+      kind: match[1] as Item["kind"],
+      number: Number(match[2]),
+      sha: match[3] ?? null,
+    }),
+  );
 }
 
 /**
- * What the brief does for a pull request that waits on the owner's label: `off`, it is turned off; `listed`, it
- * came at its last hour and lists it; `missed`, no brief came since that hour began, which the mention names.
+ * The owner's brief as this reads it: `off`, it is turned off; else the newest one posted, `null` when none ever was,
+ * and the time of the read.
  */
-export type BriefState = "off" | "listed" | { readonly missed: Date };
+export type BriefState = "off" | { readonly newest: ApiBriefIssue | null; readonly now: Date };
 
-/** The date of a moment in a time zone, as `YYYY-MM-DD`, and its hour, minute and second there. */
-export interface Local {
-  readonly date: string;
-  readonly hour: number;
-  readonly minute: number;
-  readonly second: number;
-}
+/**
+ * How long a pull request green on its head waits for a brief that lists it before its own mention stands in: past
+ * the half hour `owner-brief.ts` lets a batch settle (`SETTLE_MS`), and the one a run ahead of it may take.
+ */
+const LATE_MS = 2 * 60 * 60 * 1000;
 
-/** `now` in the time zone. */
-export function localOf(now: Date, tz: string): Local {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone: tz,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-    })
-      .formatToParts(now)
-      .map((part) => [part.type, part.value]),
+/** Whether the brief lists the pull request at this head. */
+export function listsPull(brief: ApiBriefIssue | null, number: number, head: string): boolean {
+  return itemsOf(brief?.body ?? "").some(
+    (item) => item.kind === "pull" && item.number === number && item.sha === head,
   );
-
-  return {
-    date: `${parts["year"]}-${parts["month"]}-${parts["day"]}`,
-    hour: Number(parts["hour"]),
-    minute: Number(parts["minute"]),
-    second: Number(parts["second"]),
-  };
 }
 
-/** The moment the hour of `now` began, in the time zone: a zone off UTC by half an hour starts its hours at :30. */
-export function hourBeganOf(now: Date, tz: string): Date {
-  const local = localOf(now, tz);
-
+/** Since when `test` and `review` are both green on the head, as their newest runs ended. */
+function greenSince(runs: readonly ApiCheckRun[]): Date {
   return new Date(
-    now.getTime() - ((local.minute * 60 + local.second) * 1000 + now.getMilliseconds()),
+    Math.max(
+      ...["test", "review"].map((name) =>
+        new Date(newestOf(name, runs)?.completed_at ?? 0).getTime(),
+      ),
+    ),
   );
-}
-
-const HOUR_MS = 60 * 60 * 1000;
-
-/** How far back the owner's last hour is looked for: a day and its next, whatever hours he chose. */
-const LOOKBACK_HOURS = 48;
-
-/**
- * The start of the owner's last hour that has ended, when no brief was posted since it began; `null` when one was,
- * or when none of his hours ended in the last two days. The hour running now is not judged: the brief may still come
- * in it, since the workflow runs twice an hour and GitHub may delay a scheduled run.
- */
-export function missedBrief(now: Date, brief: BriefHours, previous: Date | null): Date | null {
-  for (let back = 1; back <= LOOKBACK_HOURS; back += 1) {
-    const then = new Date(now.getTime() - back * HOUR_MS);
-
-    if (brief.hours.includes(localOf(then, brief.tz).hour)) {
-      const began = hourBeganOf(then, brief.tz);
-
-      return previous !== null && previous >= began ? null : began;
-    }
-  }
-
-  return null;
 }
 
 export type Decision =
@@ -235,6 +206,13 @@ export function waitsOnReview(
 
 export function markerOf(head: string, wait: Wait = "label"): string {
   return `<!-- factory:${MARKERS[wait]} ${head} -->`;
+}
+
+/** Whether the owner was already mentioned for this wait on the head. */
+function mentioned(comments: readonly ApiComment[], head: string, wait: Wait): boolean {
+  return comments.some(
+    (comment) => comment.user?.login === BOT && (comment.body ?? "").includes(markerOf(head, wait)),
+  );
 }
 
 /**
@@ -436,19 +414,33 @@ export function decide(
       return { kind: "skip", why: `${checks}: not waiting on the label alone` };
     }
 
+    let missed = "";
+
     // The brief asks for the label alone: a pull request that also waits on his review keeps its mention.
-    if (brief === "listed" && !approval) {
-      return { kind: "skip", why: "waits on the label alone: the owner's brief lists it" };
+    if (brief !== "off" && !approval) {
+      if (listsPull(brief.newest, pull.number, pull.head.sha)) {
+        return { kind: "skip", why: "waits on the label alone: the owner's brief lists it" };
+      }
+
+      const since = greenSince(runs);
+
+      // Held by its threads, it waits on the label only since the last was resolved, which nothing dates: that hold's
+      // mention told the owner on this head that his label can come.
+      if (
+        brief.now.getTime() - since.getTime() < LATE_MS ||
+        mentioned(comments, pull.head.sha, "threads")
+      ) {
+        return { kind: "skip", why: "waits on the label alone: the owner's next brief lists it" };
+      }
+
+      missed = `, and no brief lists it though it is green since ${since.toISOString()}: this mention stands in for it`;
     }
 
     const gestures = approval
       ? `waits on your \`human-approved\` label and on your Approve review, which ${CODE_OWNER}`
       : "waits on your `human-approved` label alone";
 
-    waits =
-      brief === "off" || brief === "listed"
-        ? gestures
-        : `${gestures}, and no brief was posted since ${brief.missed.toISOString()}: this mention stands in for it`;
+    waits = `${gestures}${missed}`;
     wait = "label";
   } else if (approval) {
     // His label given, or none needed: GitHub still holds the merge until he approves.
@@ -483,17 +475,14 @@ export function decide(
   }
 
   const head = pull.head.sha;
-  const marker = markerOf(head, wait);
 
-  if (
-    comments.some((comment) => comment.user?.login === BOT && (comment.body ?? "").includes(marker))
-  ) {
+  if (mentioned(comments, head, wait)) {
     return { kind: "skip", why: `${owner} was already mentioned on ${head}` };
   }
 
   return {
     kind: "mention",
-    body: `@${owner} \`test\` and \`review\` are green on ${head}: this pull request ${waits}.\n\n${marker}`,
+    body: `@${owner} \`test\` and \`review\` are green on ${head}: this pull request ${waits}.\n\n${markerOf(head, wait)}`,
   };
 }
 
@@ -517,31 +506,16 @@ export async function previousBriefOf(gh: Gh, repo: string): Promise<ApiBriefIss
   return issues.find((issue) => issue.user?.login === BOT) ?? null;
 }
 
-/** What the brief does now for a pull request that waits on the label: off, listing it, or missed at its last hour. */
-async function briefStateOf(
-  gh: Gh,
-  repo: string,
-  brief: BriefHours | null,
-  now: Date,
-): Promise<BriefState> {
-  if (brief === null) return "off";
-
-  const previous = await previousBriefOf(gh, repo);
-  const missed = missedBrief(now, brief, previous === null ? null : new Date(previous.created_at));
-
-  return missed === null ? "listed" : { missed };
-}
-
 /** Mentions the owner on each pull request that waits on him alone, and says what it did with each. */
 export async function mention(
   gh: Gh,
   repo: string,
   owner: string,
   base: string,
-  brief: BriefHours | null = null,
+  brief = false,
   now: Date = new Date(),
 ): Promise<string[]> {
-  const state = await briefStateOf(gh, repo, brief, now);
+  const state: BriefState = brief ? { newest: await previousBriefOf(gh, repo), now } : "off";
 
   const pulls = (
     await pagesOf<ApiPull[]>(gh, `repos/${repo}/pulls?state=open&base=${base}&per_page=100`)
@@ -593,49 +567,22 @@ export interface Args {
   readonly repo: string;
   readonly owner: string;
   readonly base: string;
-  /** The owner's hours when his brief is on, `null` when it is off. */
-  readonly brief: BriefHours | null;
-}
-
-function validZone(tz: string): boolean {
-  try {
-    return new Intl.DateTimeFormat("en-CA", { timeZone: tz }).resolvedOptions().timeZone !== "";
-  } catch {
-    return false;
-  }
-}
-
-/** `--hours <h,h> --tz <zone>` as the brief reads them: hours of a day, in a zone `Intl` knows. */
-export function parseHours(hours: string | undefined, tz: string | undefined): BriefHours | null {
-  if (hours === undefined || tz === undefined || !validZone(tz)) return null;
-
-  if (!/^\d{1,2}(,\d{1,2})*$/u.test(hours)) return null;
-
-  const list = hours.split(",").map(Number);
-
-  return list.some((hour) => hour > 23) ? null : { hours: list, tz };
+  /** Whether the owner's brief is on. */
+  readonly brief: boolean;
 }
 
 export function parseArgs(args: readonly string[]): Args | null {
-  const [f1, repo, f2, owner, f3, base, f4, brief, f5, hours, f6, tz, ...extra] = args;
+  const [f1, repo, f2, owner, f3, base, f4, brief, ...extra] = args;
 
   if (f1 !== "--repo" || f2 !== "--owner" || f3 !== "--base" || extra.length > 0) return null;
 
   if (repo === undefined || owner === undefined || base === undefined) return null;
 
-  if (f4 === undefined) return { repo, owner, base, brief: null };
+  if (f4 === undefined) return { repo, owner, base, brief: false };
 
   if (f4 !== "--brief" || (brief !== "on" && brief !== "off")) return null;
 
-  if (f5 === undefined) return brief === "off" ? { repo, owner, base, brief: null } : null;
-
-  if (f5 !== "--hours" || f6 !== "--tz") return null;
-
-  const parsed = parseHours(hours, tz);
-
-  if (parsed === null) return null;
-
-  return { repo, owner, base, brief: brief === "on" ? parsed : null };
+  return { repo, owner, base, brief: brief === "on" };
 }
 
 function ghCli(args: readonly string[]): Promise<string> {
@@ -647,7 +594,7 @@ if (import.meta.main) {
 
   if (parsed === null) {
     console.error(
-      "usage: bun ./scripts/ci/owner-mention.ts --repo <owner/name> --owner <login> --base <branch> [--brief on|off [--hours <h,h> --tz <zone>]]",
+      "usage: bun ./scripts/ci/owner-mention.ts --repo <owner/name> --owner <login> --base <branch> [--brief on|off]",
     );
     process.exit(2);
   }
