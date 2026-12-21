@@ -48,6 +48,7 @@ import {
   RELEASE_LABEL,
   REPORT_LABEL,
   reviewStateOf,
+  SETTLE_MS,
   waitsOnLabel,
 } from "./owner-mention.ts";
 
@@ -558,9 +559,6 @@ export async function gather(
 
 /** A day back, when no brief was ever posted. */
 const FIRST_SINCE_MS = 24 * 60 * 60 * 1000;
-
-/** How long a pull request that starts to wait on the owner's label gives others to join its brief. */
-export const SETTLE_MS = 30 * 60 * 1000;
 
 /** Whether a brief is due now, at one of the owner's hours, `previous` being the newest one posted. */
 function dueAfter(previous: ApiBriefIssue | null, args: Args, now: Date): boolean {

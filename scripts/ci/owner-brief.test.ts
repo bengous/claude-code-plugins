@@ -19,7 +19,6 @@ import {
   proposedOf,
   reasonOf,
   render,
-  SETTLE_MS,
   settle,
   titleOf,
   isEmpty,
@@ -32,6 +31,7 @@ import {
   type ApiThreadPage,
   type Gh,
   itemsOf,
+  SETTLE_MS,
   waitsOnLabel,
 } from "./owner-mention.ts";
 

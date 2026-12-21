@@ -60,7 +60,7 @@ const greenAt = (at: string) => [
 ];
 
 /** The brief on, its newest one listing pull request 7 at its head. */
-const LISTED: BriefState = { newest: briefOn(HEAD), now: NOW };
+const LISTED: BriefState = { newest: briefOn(HEAD) };
 
 let nextId = 100;
 
@@ -312,10 +312,19 @@ describe("decide", () => {
 
   test("with the brief on, no brief lists it at its head: its mention comes back two hours after it turned green, and says so", () => {
     for (const newest of [null, briefOn(EARLIER)]) {
-      const brief = { newest, now: NOW };
+      const brief = { newest };
 
       expect(
-        decide(pull(7, ["tier:human"]), greenAt("2026-12-04T07:16:00Z"), [], "bengous", brief),
+        decide(
+          pull(7, ["tier:human"]),
+          greenAt("2026-12-04T07:16:00Z"),
+          [],
+          "bengous",
+          brief,
+          0,
+          false,
+          NOW,
+        ),
       ).toEqual({
         kind: "skip",
         why: "waits on the label alone: the owner's next brief lists it",
@@ -327,6 +336,9 @@ describe("decide", () => {
         [],
         "bengous",
         brief,
+        0,
+        false,
+        NOW,
       );
 
       expect(late.kind === "mention" && late.body).toContain(
@@ -338,13 +350,15 @@ describe("decide", () => {
 
   test("with the brief on, one its open threads held gets no late mention: it waits on the label only since the last was resolved", () => {
     const long = greenAt("2026-12-04T06:00:00Z");
-    const brief = { newest: null, now: NOW };
+    const brief = { newest: null };
     const pr = pull(7, ["tier:human"]);
 
-    expect(decide(pr, long, [bot(markerOf(HEAD, "threads"))], "bengous", brief).kind).toBe("skip");
-    expect(decide(pr, long, [bot(markerOf(EARLIER, "threads"))], "bengous", brief).kind).toBe(
-      "mention",
-    );
+    expect(
+      decide(pr, long, [bot(markerOf(HEAD, "threads"))], "bengous", brief, 0, false, NOW).kind,
+    ).toBe("skip");
+    expect(
+      decide(pr, long, [bot(markerOf(EARLIER, "threads"))], "bengous", brief, 0, false, NOW).kind,
+    ).toBe("mention");
   });
 
   test("the newest run of each check speaks, by id, whatever the order GitHub lists them in", () => {
@@ -478,6 +492,17 @@ describe("decide with review threads open", () => {
     const runs = [run("test", "success"), run("review", null), run("owner-gate", "failure")];
 
     expect(decide(pull(7, ["tier:human"]), runs, [], "bengous", "off", 1).kind).toBe("skip");
+  });
+
+  test("its author has half an hour after the checks turned green to answer them before the owner hears of it", () => {
+    const pr = pull(7, ["tier:human"]);
+    const at = (since: string) => decide(pr, greenAt(since), [], "bengous", "off", 1, false, NOW);
+
+    expect(at("2026-12-04T08:46:00Z")).toEqual({
+      kind: "skip",
+      why: "1 thread(s) open, left to its author for now",
+    });
+    expect(at("2026-12-04T08:45:00Z").kind).toBe("mention");
   });
 
   test("the threads' mention on this head: no second one, and the label's comes once they are resolved", () => {
@@ -731,11 +756,13 @@ async function workflowOf(file: string): Promise<Workflow> {
 }
 
 describe("owner-mention.yml", () => {
-  test("runs the script from dev when CI, the review or the owner gate ends, one run at a time", async () => {
+  test("runs the script from dev when CI, the review, the owner gate or his brief's run ends, one run at a time", async () => {
     const workflow = await workflowOf("owner-mention.yml");
 
     const watched = await Promise.all(
-      ["ci.yml", "review.yml", "owner-gate.yml"].map(async (file) => (await workflowOf(file)).name),
+      ["ci.yml", "review.yml", "owner-gate.yml", "owner-brief.yml"].map(
+        async (file) => (await workflowOf(file)).name,
+      ),
     );
 
     expect(workflow.on).toMatchObject({
