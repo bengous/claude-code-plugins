@@ -38,7 +38,7 @@ import {
   type MarketplaceName,
   type SourceDir,
 } from "./releasing/check-plugin-bumps.ts";
-import type { Gh, WaitLimits } from "./releasing/ci-wait.ts";
+import { type Gh, ghCli, type WaitLimits } from "./releasing/ci-wait.ts";
 import {
   loadPlan,
   localDate,
@@ -385,8 +385,23 @@ function writtenByGitHub(hub: FakeGitHub, wrote: string[]): Gh {
 
     if (args.includes("POST")) {
       const [ref, sha] = args.filter((arg) => /^(?:ref|sha)=/u.test(arg));
+      const name = ref?.slice("ref=".length) ?? "";
 
-      git(origin, "update-ref", ref?.slice("ref=".length) ?? "", sha?.slice("sha=".length) ?? "");
+      if (git(origin, "for-each-ref", name) !== "") {
+        return Promise.reject(new Error("HTTP 422: Reference already exists"));
+      }
+
+      git(origin, "update-ref", name, sha?.slice("sha=".length) ?? "");
+
+      return Promise.resolve("{}");
+    }
+
+    if (args.includes("PATCH")) {
+      const name = args.find((arg) => arg.startsWith("repos/"))?.split("/git/")[1] ?? "";
+
+      expect(args).toContain("force=true");
+
+      git(origin, "update-ref", name, flag(args, "-f").slice("sha=".length));
 
       return Promise.resolve("{}");
     }
@@ -569,7 +584,15 @@ beforeEach(() => {
   const bin = join(root, "bin");
   ghLog = join(root, "gh.log");
   mkdirSync(bin);
-  writeFileSync(join(bin, "gh"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${ghLog}'\n`);
+  writeFileSync(
+    join(bin, "gh"),
+    [
+      "#!/bin/sh",
+      `printf '%s\\n' "$*" >> '${ghLog}'`,
+      `printf '%s %s\\n' "$GH_TOKEN" "$*" >> '${root}/gh-tokens.log'`,
+      "",
+    ].join("\n"),
+  );
   writeFileSync(
     join(bin, "claude"),
     [
@@ -2245,7 +2268,56 @@ describe("the wait for the release pull request", () => {
   });
 });
 
+const APP: Writer = {
+  kind: "app",
+  repo: "o/r",
+  as: (use) => use({ GH_TOKEN: "app-token" }),
+};
+
 describe("a release the factory's App writes", () => {
+  test("hands gh the writer's token, and its own environment's when the writer brings none", async () => {
+    const ambient = process.env["GH_TOKEN"] ?? "";
+
+    await ghCli(["pr", "create"], { GH_TOKEN: "app-token" });
+    await ghCli(["pr", "view"]);
+
+    expect(readFileSync(join(root, "gh-tokens.log"), "utf8")).toBe(
+      `app-token pr create\n${ambient} pr view\n`,
+    );
+  });
+
+  test(
+    "replaces the branch a pull request closed by hand left behind",
+    async () => {
+      write("vellum/a.ts", "a\n");
+      const target = commit("fix(vellum): a");
+
+      pushDev();
+      answerVellumMinor();
+
+      const plan = await sealedPlan(target);
+      const branch = `release/${target.slice(0, 12)}`;
+      const hub = github(approve);
+
+      git(origin, "branch", branch, target);
+      const left = pushOnBranch(branch);
+
+      hub.pulls.push({ ...seededPull(target, "OPEN", "0"), state: "CLOSED", pinnedHead: left });
+
+      const outcome = await ship(
+        repo,
+        plan,
+        context(writtenByGitHub(hub, []), () => {}, MERGE_LIMITS, APP),
+      );
+
+      const pushed = hub.pulls[1]?.pinnedHead ?? "";
+
+      expect(outcome).toHaveProperty("kind", "released");
+      expect(git(origin, "rev-parse", `${pushed}~1`)).toBe(target);
+    },
+    SLOW,
+  );
+
   test(
     "has GitHub sign the bumps' commit, waits on no label, and makes each write with the App's token",
     async () => {
@@ -2259,12 +2331,14 @@ describe("a release the factory's App writes", () => {
       const hub = github(approve);
       const wrote: string[] = [];
       const said: string[] = [];
+      const pushes = join(root, "pushes.log");
 
-      const writer: Writer = {
-        kind: "app",
-        repo: "o/r",
-        as: (use) => use({ GH_TOKEN: "app-token" }),
-      };
+      // Each ref pushed to origin, with the token its push had in its environment.
+      writeFileSync(
+        join(origin, "hooks", "pre-receive"),
+        `#!/bin/sh\nwhile read -r _ _ ref; do echo "$GH_TOKEN $ref" >> '${pushes}'; done\n`,
+        { mode: 0o755 },
+      );
 
       const outcome = await ship(
         repo,
@@ -2275,7 +2349,7 @@ describe("a release the factory's App writes", () => {
             said.push(line);
           },
           MERGE_LIMITS,
-          writer,
+          APP,
         ),
       );
 
@@ -2296,6 +2370,12 @@ describe("a release the factory's App writes", () => {
       expect(git(origin, "rev-parse", "refs/heads/main")).toBe(head);
       expect(git(origin, "rev-parse", "refs/tags/vellum-v0.2.0^{commit}")).toBe(head);
       expect(wrote).toEqual(["api -X", "api graphql", "pr create", "pr merge"]);
+      expect(readFileSync(pushes, "utf8").split("\n")).toEqual(
+        expect.arrayContaining(["app-token refs/heads/main", "app-token refs/tags/vellum-v0.2.0"]),
+      );
+      expect(readFileSync(join(root, "gh-tokens.log"), "utf8")).toStartWith(
+        "app-token release create vellum-v0.2.0 ",
+      );
       expect([hub.pulls[0]?.body, ...said].join("\n")).not.toContain("human-approved");
       expect(worktreeCount()).toBe(1);
     },

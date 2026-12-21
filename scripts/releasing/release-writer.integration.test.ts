@@ -108,7 +108,7 @@ function apiGh(asked: string[], alter: (text: string) => string = (text) => text
   };
 }
 
-const target = () => ({ repo: "o/r", branch: BRANCH, base });
+const target = () => ({ repo: "o/r", branch: BRANCH, base, held: false });
 
 test("GitHub writes the commit again on the branch, with the tree and the message asked", async () => {
   commit(tree, "é b.md", "añadido\r\n");

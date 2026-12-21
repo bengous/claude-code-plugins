@@ -88,31 +88,35 @@ function oidOf(printed: string): string {
   return oid;
 }
 
+/** The branch GitHub commits on, started at `base`; `held` when it exists already, its commits to replace. */
+interface Target {
+  readonly repo: string;
+  readonly branch: string;
+  readonly base: CommitId;
+  readonly held: boolean;
+}
+
 /**
- * The commit `HEAD` of `tree` holds above `base`, written again by GitHub on `branch`, new, and signed
- * by it: the rulesets refuse an unsigned commit, which is all an App's `git push` could bring. Refused,
- * the branch deleted, unless GitHub's commit holds the same tree.
+ * The commit `HEAD` of `tree` holds above `base`, written again by GitHub on `branch` and signed by it:
+ * the rulesets refuse an unsigned commit, which is all an App's `git push` could bring. Refused, the
+ * branch deleted, unless GitHub's commit holds the same tree.
  */
 export async function commitOnGitHub(
   gh: Gh,
   tree: PluginDir,
-  target: { readonly repo: string; readonly branch: string; readonly base: CommitId },
+  target: Target,
   message: { readonly headline: string; readonly body: string },
 ): Promise<string> {
-  const { repo, branch, base } = target;
+  const { repo, branch, base, held } = target;
   const additions = additionsOf(tree, base);
   const ref = `refs/heads/${branch}`;
 
-  await gh([
-    "api",
-    "-X",
-    "POST",
-    `repos/${repo}/git/refs`,
-    "-f",
-    `ref=${ref}`,
-    "-f",
-    `sha=${base}`,
-  ]);
+  // GitHub refuses to create a branch that exists.
+  await gh(
+    held
+      ? ["api", "-X", "PATCH", `repos/${repo}/git/${ref}`, "-f", `sha=${base}`, "-F", "force=true"]
+      : ["api", "-X", "POST", `repos/${repo}/git/refs`, "-f", `ref=${ref}`, "-f", `sha=${base}`],
+  );
 
   const scratch = mkdtempSync(join(tmpdir(), "release-commit-"));
 

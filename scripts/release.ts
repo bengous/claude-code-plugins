@@ -634,7 +634,7 @@ async function pushBumps(
     if (writer.kind === "app") {
       context.say(`having GitHub write and sign ${short(commit)} on ${branch}`);
 
-      const target = { repo: writer.repo, branch, base };
+      const target = { repo: writer.repo, branch, base, held: held !== "" };
       const message = { headline: title, body: subjectsOf(plan) };
 
       return {
