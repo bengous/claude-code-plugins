@@ -451,10 +451,12 @@ describe("a plan on disk", () => {
 
   test("a plugin whose directory moved shows what changed in it, not a new plugin", () => {
     write("vellum/a.ts", "line\n".repeat(20));
+    write("vellum/docs/gone.md", "gone\n");
 
     const shipped = commit("first");
 
     renameSync(join(repo, "vellum"), join(repo, "moved"));
+    rmSync(join(repo, "moved/docs/gone.md"));
     write("moved/a.ts", `${"line\n".repeat(20)}more\n`);
     write(
       ".claude-plugin/marketplace.json",
@@ -466,6 +468,8 @@ describe("a plan on disk", () => {
     expect(change?.diff.shown).toContain("rename from vellum/a.ts\nrename to moved/a.ts");
     expect(change?.diff.shown).toContain("+more");
     expect(change?.diff.shown).not.toContain("new file mode");
+    expect(change?.diff.shown).toMatch(/b\/moved\/a\.ts\n[^]*b\/vellum\/docs\/gone\.md\n/u);
+    expect(change?.diffstat).toContain("{vellum => moved}/a.ts");
   });
 
   test("a file that holds a closing tag does not close the diff", () => {
