@@ -165,11 +165,8 @@ test("the last step of the gate, before the App signs it, makes human a pull req
   expect(close).toBeLessThan(script.indexOf('if [ "$TIER" = low ]; then'));
   expect(arms[0]).toBe("author | renovate)");
   expect(arms.at(-1)).toStartWith("*)");
-  expect(arms.slice(1).map((arm) => arm.split("\n")[1])).toEqual([
-    "TIER=human",
-    "TIER=${RELEASE_TIER:-human}",
-  ]);
-  expect(last?.env?.["RELEASE_TIER"]).toBe("${{ steps.release.outputs.tier }}");
+  expect(arms.slice(1).map((arm) => arm.split("\n")[1])).toEqual(["TIER=human", "TIER=human"]);
+  expect(last?.env?.["RELEASE_REASON"]).toBe("${{ steps.release.outputs.reason }}");
 });
 
 test("the owner's ready label on a pull request he did not open runs its review again", async () => {

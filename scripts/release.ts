@@ -25,9 +25,9 @@
  * script did not push, or dev moving by commits the plan does not cover leaves it unmerged, to be
  * closed and planned again. Past the merge, it waits for the squash commit's push run of CI to end
  * green, prints each commit dev moved by past the plan's target, and moves `main` there.
- * With `--app`, the factory's App makes every write (`release-writer.ts`) and no label is waited on: the
- * owner gate passes a pull request of the App that raises versions and adds changelog sections alone
- * (`scripts/ci/release-tier.ts`), and holds any other for the owner.
+ * The pull request's page opens with what the owner looks at first (`release-review.ts`): a change inside a plugin
+ * merges into dev without him, and this is where he sees it. With `--app`, the factory's App makes every write
+ * (`release-writer.ts`); the label is waited on all the same, or his `ok` on the brief that lists the pull request.
  * A changelog that does not parse, or a tag that already exists, stops the release with `main`
  * unmoved. The notes are the changelog's sections newer than the version `main` held, written into
  * the annotated tag, and the Release reads them back from it. Never: a tag before `main` moved, a
@@ -90,6 +90,7 @@ import {
   viewOf,
   waitForMergeable,
 } from "./releasing/release-pull.ts";
+import { reviewOf, shippedPulls } from "./releasing/release-review.ts";
 import { appWriter, commitOnGitHub, OWNER, type Writer } from "./releasing/release-writer.ts";
 
 const REMOTE = "origin";
@@ -115,6 +116,12 @@ const REVIEW_READ = "review (read)";
 const CI_LIMITS: WaitLimits = { timeoutMs: 30 * 60_000, pollMs: 15_000 };
 
 const MERGE_LIMITS: WaitLimits = { timeoutMs: 60 * 60_000, pollMs: 15_000 };
+
+/**
+ * The same wait in `daily-release.yml`, whose run no one watches: the owner answers when his brief or GitHub tells
+ * him. GitHub ends a job after 6 hours, and the waits for CI on either side of this one take up to an hour.
+ */
+const APP_MERGE_LIMITS: WaitLimits = { timeoutMs: 270 * 60_000, pollMs: 60_000 };
 
 const USAGE = [
   "Usage: bun ./scripts/release.ts --dry-run [--json] [<ref>]   # judge the bumps, print and seal the plan",
@@ -402,7 +409,7 @@ function markerOf(body: string): Marker | null {
   return digest === undefined || commit === undefined ? null : { digest, commit };
 }
 
-/** What has to happen before the release merges its pull request, by who writes it. */
+/** What has to happen before the release merges its pull request, by who runs it. */
 const APPROVAL: Readonly<Record<Writer["kind"], { readonly body: string; readonly wait: string }>> =
   {
     owner: {
@@ -410,16 +417,23 @@ const APPROVAL: Readonly<Record<Writer["kind"], { readonly body: string; readonl
       wait: `add the label ${APPROVAL_LABEL} yourself, your approval, which this script never adds; once it is on and the required checks are green`,
     },
     app: {
-      body: "The owner gate passes it while it raises versions and adds changelog sections alone. Once the required checks are green",
-      wait: "once the required checks are green",
+      body: `The \`${APPROVAL_LABEL}\` label is the owner's to add, or his \`ok\` on the brief that lists this pull request. The run that opened it waits ${APP_MERGE_LIMITS.timeoutMs / 60_000} min for it; past that, close this pull request with its branch and start *Daily release* again. Once he approved and the required checks are green`,
+      wait: `the owner adds the label ${APPROVAL_LABEL}, or comments ok on the brief that lists it; once he did and the required checks are green`,
     },
   };
 
-function bodyOf(plan: ReleasePlan, { digest, commit }: Marker, writer: Writer): string {
+function bodyOf(
+  plan: ReleasePlan,
+  { digest, commit }: Marker,
+  writer: Writer,
+  review: readonly string[],
+): string {
   return [
     `The bumps of the release from \`main\` ${short(plan.shipped)} to \`dev\` ${short(plan.target)}, made by \`scripts/release.ts\`:`,
     "",
     ...plan.bumps.map((bump) => `- ${subjectOf(bump)}`),
+    "",
+    ...review,
     "",
     `${APPROVAL[writer.kind].body}, the release squash-merges ${short(commit)}, waits for the push run of CI on the squash commit, moves \`main\` there and tags it. It merges no other head: a push to this branch changes what was planned.`,
     "",
@@ -717,6 +731,13 @@ function resumed(found: ListedPull, digest: string): Opened {
   };
 }
 
+/** The subjects of the commits up to `head` under the plugins the plan bumps, oldest first. */
+function subjectsUnder(repo: PluginDir, plan: ReleasePlan, head: CommitId): readonly string[] {
+  const sources = plan.bumps.map(({ source }) => `${source}/`);
+
+  return logLines(repo, `${plan.shipped}..${head}`, sources);
+}
+
 /** A new release pull request: the bumps' commit on dev's head, refused when dev moved by commits the plan does not cover. */
 async function openRelease(
   repo: PluginDir,
@@ -730,6 +751,11 @@ async function openRelease(
 
   if (drift !== null) return { kind: "refused", why: drift };
 
+  context.say("reading the pull requests it ships, for what the owner looks at first");
+
+  // Before the push: a read that fails leaves nothing behind.
+  const review = reviewOf(await shippedPulls(context.gh, subjectsUnder(repo, plan, dev)));
+
   const pushed = await pushBumps(repo, plan, dev, branch, context);
 
   if (pushed.kind === "refused") return pushed;
@@ -739,7 +765,7 @@ async function openRelease(
       base: DEV,
       branch,
       title: titleOf(plan.bumps),
-      body: bodyOf(plan, { digest, commit: pushed.commit }, context.writer),
+      body: bodyOf(plan, { digest, commit: pushed.commit }, context.writer, review),
     }),
   );
 
@@ -1193,7 +1219,7 @@ function describeWait({ pr, wait }: Extract<ShipOutcome, { kind: "not-merged" }>
     }
 
     case "timeout":
-      return `${at} is not mergeable after ${MERGE_LIMITS.timeoutMs / 60_000} min (${wait.status}); nothing merged, main unmoved. Once ${APPROVAL_LABEL} is on it and its required checks are green, ${SAME_PLAN} and resumes the wait.`;
+      return `${at} was not mergeable by the end of the wait (${wait.status}); nothing merged, main unmoved. Once ${APPROVAL_LABEL} is on it and its required checks are green, ${SAME_PLAN} and resumes the wait.`;
     case "failed":
       return `${at}: waiting for it failed: ${wait.why}. Nothing merged, main unmoved; ${SAME_PLAN} and resumes the wait.`;
     case "merge-unsure":
@@ -1368,7 +1394,7 @@ if (import.meta.main) {
       const outcome = await ship(repo, loadPlan(repo, cli.digest), {
         gh: ghCli,
         limits: CI_LIMITS,
-        mergeLimits: MERGE_LIMITS,
+        mergeLimits: cli.app ? APP_MERGE_LIMITS : MERGE_LIMITS,
         say: progress,
         writer: cli.app ? appWriter(fetch, appEnv, repositoryName()) : OWNER,
       });

@@ -39,9 +39,11 @@ import {
   replayCases,
   reportOf,
   type Rules,
+  shipsWithARelease,
   staleness,
   summaryOf,
   type Tree,
+  unitsOf,
   wasLow,
 } from "../templates/repo/.github/factory/tier.ts";
 import { TEMPLATES_DIR } from "./templates.ts";
@@ -74,6 +76,7 @@ const CONFIG = read<Config>({
   lineCap: 400,
   humanPaths: ["migrations/**"],
   tests: ["**/*.test.ts"],
+  released: [],
 });
 
 const FLOOR: Floor = { owners: OWNERS, config: CONFIG, imports: read([]), reverted: [] };
@@ -106,6 +109,7 @@ const RULES: Rules = {
   owners: OWNERS,
   config: CONFIG,
   imports: read([]),
+  units: [],
   system: SYSTEM,
   calibration: read(calibration()),
 };
@@ -183,10 +187,13 @@ describe("parseOwners", () => {
 describe("parseConfig", () => {
   test("reads a cap and a list of globs", () => {
     expect(parseConfig('{"lineCap": 250, "humanPaths": ["db/**"]}')).toEqual(
-      read({ lineCap: 250, humanPaths: ["db/**"], tests: [] }),
+      read({ lineCap: 250, humanPaths: ["db/**"], tests: [], released: [] }),
     );
     expect(parseConfig('{"lineCap": 250, "humanPaths": [], "tests": ["**/*.test.ts"]}')).toEqual(
-      read({ lineCap: 250, humanPaths: [], tests: ["**/*.test.ts"] }),
+      read({ lineCap: 250, humanPaths: [], tests: ["**/*.test.ts"], released: [] }),
+    );
+    expect(parseConfig('{"lineCap": 250, "humanPaths": [], "released": ["*/pkg.json"]}')).toEqual(
+      read({ lineCap: 250, humanPaths: [], tests: [], released: ["*/pkg.json"] }),
     );
   });
 
@@ -199,6 +206,8 @@ describe("parseConfig", () => {
     ['{"lineCap": 400, "humanPaths": ["/db/**"]}', '"/db/**" is anchored'],
     ['{"lineCap": 400, "humanPaths": [], "tests": "*.test.ts"}', "tests is a list of globs"],
     ['{"lineCap": 400, "humanPaths": [], "tests": ["./a.test.ts"]}', '"./a.test.ts" is anchored'],
+    ['{"lineCap": 400, "humanPaths": [], "released": "*"}', "released is a list of globs"],
+    ['{"lineCap": 400, "humanPaths": [], "released": ["/*/a.json"]}', '"/*/a.json" is anchored'],
   ])("does not read %p", (text, why) => {
     expect(whyOf(parseConfig(text))).toContain(why);
   });
@@ -300,6 +309,7 @@ describe("importsOf", () => {
     lineCap: 400,
     humanPaths: ["scripts/ci/**"],
     tests: ["**/*.test.ts"],
+    released: [],
   });
 
   test("follows the imports of every sensitive source, at any depth, by its tree's own paths", () => {
@@ -892,6 +902,101 @@ describe("decide", () => {
   });
 });
 
+describe("a change that ships with a release", () => {
+  const units = ["vellum/", "atlas/"];
+  const shipping: Rules = { ...RULES, units };
+  const flagged = claudeOutput("human", "a new default for its users");
+  const inside = [file("vellum/src/a.ts"), file("vellum/README.md")];
+
+  test("the directories at the root that hold a manifest are the ones a release ships", () => {
+    const config = read<Config>({
+      lineCap: 400,
+      humanPaths: [],
+      tests: [],
+      released: ["*/.claude-plugin/plugin.json"],
+    });
+
+    const tree = treeOf({
+      ".claude-plugin/plugin.json": "{}",
+      "vellum/.claude-plugin/plugin.json": "{}",
+      "vellum/src/a.ts": "",
+      "archive/old/.claude-plugin/plugin.json": "{}",
+      "scripts/a.ts": "",
+    });
+
+    expect(unitsOf(tree, config)).toEqual(["vellum/"]);
+    expect(unitsOf(tree, CONFIG)).toEqual([]);
+    expect(unitsOf(tree, { kind: "unreadable", why: "no tier.json" })).toEqual([]);
+  });
+
+  test.each<[string, readonly FileChange[], boolean]>([
+    ["inside one", inside, true],
+    ["inside two", [...inside, file("atlas/a.ts")], true],
+    ["one file outside", [...inside, file("scripts/a.ts")], false],
+    ["a file moved in from outside", [file("vellum/a.ts", 0, "scripts/a.ts")], false],
+    ["a file moved out", [file("scripts/a.ts", 0, "vellum/a.ts")], false],
+    ["an instructions file", [file("atlas/AGENTS.md")], false],
+    ["a directory whose name only starts alike", [file("vellum-old/a.ts")], false],
+  ])("%s: %#", (_, files, ships) => {
+    expect(shipsWithARelease(files, units)).toBe(ships);
+  });
+
+  test("the classifier's human merges, says the release shows it, and stays recorded for that release", async () => {
+    const github = fake({ files: inside, answer: flagged });
+
+    const expected = {
+      kind: "decided",
+      verdict: {
+        tier: "low",
+        reason: "the release shows it to the owner: a new default for its users",
+      },
+      by: "release",
+    } as const;
+
+    expect(await decided(github, shipping)).toEqual(expected);
+    expect(github.stored).toEqual([verdict("human", "a new default for its users")]);
+    // The next run of the gate on this commit reads the record.
+    expect(await decided(github, shipping)).toEqual(expected);
+    expect(github.asked).toHaveLength(1);
+  });
+
+  test("the line cap does not hold it, the classifier still reads it", async () => {
+    const github = fake({ files: [file("vellum/src/a.ts", 900)] });
+
+    expect(await decided(github, shipping)).toMatchObject({
+      verdict: { tier: "low" },
+      by: "judge",
+    });
+    expect(await decided(github)).toMatchObject({ verdict: { tier: "human" }, by: "floor" });
+  });
+
+  test("a listed path, a reverted kind, a failure and a change that leaves it hold as ever", async () => {
+    const paths = read<Config>({
+      lineCap: 400,
+      humanPaths: ["vellum/src/**"],
+      tests: [],
+      released: [],
+    });
+
+    expect(await decided(fake({ files: inside }), { ...shipping, config: paths })).toMatchObject({
+      verdict: { tier: "human" },
+      by: "floor",
+    });
+    expect(
+      await decided(
+        fake({ files: inside, reverted: [{ pr: 12, by: 15, kinds: ["vellum/"] }] }),
+        shipping,
+      ),
+    ).toMatchObject({ verdict: { tier: "human" }, by: "floor" });
+    expect(
+      await decided(fake({ files: inside, answer: new Error("no answer") }), shipping),
+    ).toMatchObject({ verdict: { tier: "human" }, by: "failure" });
+    expect(
+      await decided(fake({ files: [...inside, file("docs/a.md")], answer: flagged }), shipping),
+    ).toMatchObject({ verdict: { tier: "human" }, by: "judge" });
+  });
+});
+
 describe("summaryOf", () => {
   test("shows the tier, its reason, who decided, and the base branch's cap", () => {
     const summary = summaryOf(
@@ -1063,9 +1168,8 @@ describe("this repository's rules", () => {
   test.each([
     "scripts/ci/draft-flip-permissions.test.ts",
     ".claude/hooks/guard-owner-labels.test.ts",
-    "factory/templates/repo/.github/factory/tier.json",
-    "factory/templates/claude-md-sections.md",
     "github-flow/skills/issue/SKILL.md",
+    "git-sweep/skills/sweep/SKILL.md",
     "factory/skills/install/SKILL.md",
     "CLAUDE.md",
     "AGENTS.md",
@@ -1091,6 +1195,12 @@ describe("this repository's rules", () => {
     ".claude/hooks/guard-owner-labels.ts",
     ".claude/hooks/git.fixture.ts",
     "scripts/ci/owner-mention.ts",
+    "scripts/ci/release-tier.ts",
+    "scripts/releasing/release-plan.ts",
+    "git-sweep/scripts/auto-sweep.ts",
+    "factory/templates/repo/.github/factory/tier.json",
+    "factory/templates/claude-md-sections.md",
+    "factory/scripts/github.ts",
   ])("holds %p for the owner", (path) => {
     expect(floorOf([file(path)], floor)).not.toBeNull();
   });
@@ -1112,6 +1222,7 @@ describe("the files the install writes", () => {
           "**/*_test.py",
           "**/*_test.go",
         ],
+        released: [],
       }),
     );
     expect(rules.calibration).toEqual(read({ model: null, prompt: null, cases: [] }));

@@ -10,6 +10,10 @@
     "github-flow/skills/pr/**",
     "github-flow/skills/dispatch/**",
     "github-flow/skills/shift/**",
+    "git-sweep/scripts/**",
+    "factory/templates/**",
+    "factory/scripts/github.ts",
+    "factory/scripts/settings.ts",
     "scripts/release.ts",
     "scripts/releasing/**",
     "scripts/gates/**",
@@ -25,5 +29,6 @@
     "mise.toml",
     "renovate.json"
   ],
-  "tests": ["**/*.test.ts", "**/*.test.tsx"]
+  "tests": ["**/*.test.ts", "**/*.test.tsx"],
+  "released": ["*/.claude-plugin/plugin.json"]
 }

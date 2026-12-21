@@ -131,7 +131,7 @@ export const REGISTRY: Registry = {
       quote: "`tools/oxlint/local/` - the repo's own lint plugin, edited",
       held: ["gate lint-config"],
     },
-    "8bd6a4f4": {
+    "5f0b5b81": {
       quote: "`dev` is the trunk and the repository's default branch;",
       prose:
         "lefthook's `block-commit-to-main` refuses a commit to `main` and the owner's global `guard-git-push` hook a push to it from his machine, but the pull request, its required checks, the fast-forward, the linear history and the signed commits are the GitHub rulesets', which no gate of this repo reads; `factory/scripts/check.ts` reports the required checks, the resolved threads, a bypass actor and the merge settings, not those rules",
@@ -160,7 +160,7 @@ export const REGISTRY: Registry = {
       prose:
         "when to bring the trunk in is a judgement of scope; `review.yml` is what stops a branch that was force-pushed",
     },
-    "66801dd9": {
+    "8a2ef0ec": {
       quote: "Review: `review.yml` reviews each push of each pull request",
       prose:
         "the review, the gate and the label run on GitHub, where no gate of this repo reaches; `factory/scripts/tier.test.ts` holds the tier's computation on the template `.github/factory/tier.ts` was rendered from",

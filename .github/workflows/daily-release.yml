@@ -1,9 +1,10 @@
 name: Daily release
-# Once a day, dev's green head reaches the plugins' users with no gesture of the owner: scripts/release.ts raises the
-# version of each plugin changed since main in one pull request, merges it once its checks are green, moves main there
-# and publishes the tags and the GitHub Releases. The factory's App writes all of it: what a workflow's own GITHUB_TOKEN
-# writes starts no workflow, so no check would run. owner-gate.yml passes that pull request while it holds versions
-# raised and changelog sections alone. Anything red leaves main where it is, and a later run starts again.
+# dev's green head reaches the plugins' users with one approval of the owner: scripts/release.ts raises the version of
+# each plugin changed since main in one pull request, whose page says what it publishes and what to look at first. Once
+# he approved it, with his human-approved label or his ok on the brief that lists it, and its checks are green, it
+# merges it, moves main there and publishes the tags and the GitHub Releases. The factory's App writes all of it: what a
+# workflow's own GITHUB_TOKEN writes starts no workflow, so no check would run. Anything red, or no approval while the
+# run waits, leaves main where it is, and a later run starts again.
 # GitHub serves a schedule a few times a day at hours it chooses, whatever its cron: this one asks every hour, and
 # scripts/releasing/daily-release.ts lets one release a day through.
 # The switch: off until the repository variable DAILY_RELEASE is set to on. Started by hand, it runs either way: it
@@ -26,8 +27,8 @@ jobs:
   release:
     if: github.event_name == 'workflow_dispatch' || vars.DAILY_RELEASE == 'on'
     runs-on: ubuntu-latest
-    # The waits of release.ts: 30 min for dev's CI, 60 for the pull request, 30 for its commit on dev.
-    timeout-minutes: 150
+    # The waits of release.ts: 30 min for dev's CI, 270 for the owner, 30 for its commit on dev. GitHub's limit is 360.
+    timeout-minutes: 355
     # The App's key, which only a run on dev reaches: a workflow a pull request adds runs on its merge ref.
     environment:
       name: factory

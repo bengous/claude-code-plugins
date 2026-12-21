@@ -15,4 +15,4 @@ Choose the procedure for the task. `AGENTS.md` owns the branch model, `CLAUDE.md
 | Change what a cloud session can reach, or the tools it runs | [Cloud environment](repo-ops/cloud.md) |
 
 Code reaches `dev` through a pull request alone. Read the Git procedure before any push or release.
-`main` is the release channel: the human moves it, or the daily release once he switched it on ([Release](repo-ops/git.md#release)).
+`main` is the release channel: a release the owner approved moves it, his own or the daily one ([Release](repo-ops/git.md#release)).

@@ -1,16 +1,15 @@
 #!/usr/bin/env bun
 
 /**
- * The tier of the daily release's pull request, which no move of the owner started and no review reads: `low` when
- * the factory's App opened it from a `release/` branch, wrote every commit of it, and it holds nothing but what a
- * release writes, `human` when it holds anything else. `owner-gate.yml` runs it from `dev` on every pull request:
+ * Why the owner gate holds the release's pull request the factory's App opened from a `release/` branch: it publishes,
+ * and it holds every change that merged without the owner, so each waits for his approval. The reason names what it
+ * publishes, or what it holds that no release writes. `owner-gate.yml` runs it from `dev` on every pull request:
  *
  *   bun ./scripts/ci/release-tier.ts --repo <owner/name> --pr <n> --head <sha>
  *
  * A release writes versions raised in `plugin.json`, the catalog and the README's table, each on a line otherwise as it
- * was, and sections added to a plugin's `CHANGELOG.md`, no line of it taken away. It prints the tier, and writes `tier`
- * and `reason` to `GITHUB_OUTPUT`; for any other pull request it writes neither, and the gate judges it as before. Any
- * failure to read gives `human`.
+ * was, and sections added to a plugin's `CHANGELOG.md`, no line of it taken away. It prints the reason and writes it as
+ * `reason` to `GITHUB_OUTPUT`; for any other pull request it writes none, and the gate judges it as before.
  */
 
 import { appendFileSync } from "node:fs";
@@ -22,6 +21,8 @@ export const FACTORY_APP = "bengous-agents[bot]";
 
 /** GitHub's own login as the committer of a commit it wrote through its API, and signed. */
 const GITHUB_COMMITTER = "web-flow";
+
+const MANIFEST = /^([^/]+)\/\.claude-plugin\/plugin\.json$/u;
 
 const CHANGELOG = /^[^/]+\/CHANGELOG\.md$/u;
 
@@ -52,11 +53,6 @@ export interface ApiFile {
   readonly filename: string;
   readonly status: string;
   readonly patch?: string;
-}
-
-export interface Verdict {
-  readonly tier: "low" | "human";
-  readonly reason: string;
 }
 
 /** Whether the factory's App opened the pull request as a release, on this repository. */
@@ -109,11 +105,19 @@ export function foreignTo({ filename, status, patch }: ApiFile): string | null {
   return raised ? null : `${filename} changes more than versions raised`;
 }
 
-function human(reason: string): Verdict {
-  return { tier: "human", reason };
+/** Each plugin whose manifest is in the change, with the version the change gives it. */
+function publishedBy(files: readonly ApiFile[]): readonly string[] {
+  return files.flatMap(({ filename, patch }) => {
+    const plugin = MANIFEST.exec(filename)?.[1];
+    const added = (patch ?? "").split("\n").filter((line) => line.startsWith("+"));
+
+    return plugin === undefined
+      ? []
+      : [[plugin, ...added.flatMap((line) => line.match(VERSION) ?? [])].join(" ")];
+  });
 }
 
-export function tierOf(commits: readonly ApiCommit[], files: readonly ApiFile[]): Verdict {
+export function reasonOf(commits: readonly ApiCommit[], files: readonly ApiFile[]): string {
   const written = commits.every(
     ({ author, committer, commit }) =>
       author?.login === FACTORY_APP &&
@@ -122,19 +126,16 @@ export function tierOf(commits: readonly ApiCommit[], files: readonly ApiFile[])
   );
 
   if (commits.length === 0 || !written) {
-    return human(`a release with a commit ${FACTORY_APP} did not write`);
+    return `a release with a commit ${FACTORY_APP} did not write`;
   }
 
-  if (files.length === 0) return human("a release that changes no file");
+  if (files.length === 0) return "a release that changes no file";
 
   const foreign = files.flatMap((file) => foreignTo(file) ?? []);
 
   return foreign.length === 0
-    ? {
-        tier: "low",
-        reason: "a release: versions raised and changelog sections added, nothing else",
-      }
-    : human(`a release that holds more than one: ${foreign.join("; ")}`);
+    ? `a release, which publishes ${publishedBy(files).join(", ")} and changes nothing else: its page says what to look at first`
+    : `a release that holds more than one: ${foreign.join("; ")}`;
 }
 
 export interface Args {
@@ -157,12 +158,12 @@ export function parseArgs(args: readonly string[]): Args | null {
   return { repo, pr: Number(pr), head };
 }
 
-/** The tier of the pull request at `head`, or null when it is no release or moved past that head. */
+/** Why the gate holds the pull request at `head`, or null when it is no release or moved past that head. */
 export async function judge(
   fetch: Fetch,
   { api, token }: { readonly api: string; readonly token: string },
   { repo, pr, head }: Args,
-): Promise<Verdict | null> {
+): Promise<string | null> {
   const headers = { authorization: `Bearer ${token}` };
   const url = `${api}/repos/${repo}/pulls/${pr}`;
 
@@ -177,11 +178,11 @@ export async function judge(
       listOf<ApiFile>(fetch, `${url}/files?per_page=100`, headers),
     ]);
 
-    return tierOf(commits, files);
+    return reasonOf(commits, files);
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
 
-    return human(`a release that does not read: ${why}`);
+    return `a release that does not read: ${why}`;
   }
 }
 
@@ -200,20 +201,18 @@ if (import.meta.main) {
     token: process.env["GH_TOKEN"] ?? "",
   };
 
-  const verdict = await judge(fetch, env, parsed);
+  const reason = await judge(fetch, env, parsed);
 
-  if (verdict === null) {
+  if (reason === null) {
     console.log(`release-tier: #${parsed.pr} is no release of ${FACTORY_APP}`);
   } else {
-    console.log(`release-tier: ${verdict.tier}: ${verdict.reason}`);
+    console.log(`release-tier: ${reason}`);
 
     const output = process.env["GITHUB_OUTPUT"];
 
     if (output !== undefined) {
       // On one line, a path or an error that holds a line break included: a line of its own would be an output of its own.
-      const reason = verdict.reason.replaceAll(/\s+/gu, " ");
-
-      appendFileSync(output, `tier=${verdict.tier}\nreason=${reason}\n`);
+      appendFileSync(output, `reason=${reason.replaceAll(/\s+/gu, " ")}\n`);
     }
   }
 }

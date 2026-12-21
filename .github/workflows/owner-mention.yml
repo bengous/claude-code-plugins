@@ -3,8 +3,8 @@ name: Owner mention
 # whose auto-merge nobody armed (a tier:low one, or one he approved) waits on his merge: no check turning green tells him. This workflow mentions him once per head commit, from github-actions[bot]: a comment under
 # his own login, as the Worker and his sessions write through the Claude app, would not notify him.
 # The owner gate does not run when test or review turn green, so the end of each of the three workflows starts this
-# one. The end of his brief's does too: its run lasts the half hour the author of a green pull request has to answer
-# its open review threads. workflow_run runs this file as it is on dev and names no pull request for a
+# one. The end of his brief's does too, which a schedule starts: with no check to end, a pull request whose review
+# threads stay open past the half hour its author has to answer them is still read. workflow_run runs this file as it is on dev and names no pull request for a
 # pull_request_target run: each run reads every ready pull request against dev at its current head.
 # scripts/ci/owner-mention.ts decides, from dev.
 # A review thread still open holds the merge whatever the checks say. Half an hour after they turned green, the comment
