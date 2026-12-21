@@ -61,7 +61,7 @@ jobs:
       # The bumps' commit runs the pre-commit hooks, which put each version in the catalog and the README.
       - name: Set up tools (bun, claude, lefthook, shellcheck, shfmt via mise)
         if: steps.due.outputs.due == 'true'
-        uses: jdx/mise-action@v5.6.0
+        uses: jdx/mise-action@v5.6.2
       - name: Install the commit hooks
         if: steps.due.outputs.due == 'true'
         run: |
