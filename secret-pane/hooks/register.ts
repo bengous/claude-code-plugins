@@ -36,6 +36,9 @@ const POLL_WINDOWS = [
 
 const PANE_ROWS = 7;
 
+/** The permission mode of the main conversation, as the engine keeps it. */
+const MODE = { plugin: "engine", key: "mode" } as const;
+
 /** What one `$.fs.read` takes: a larger file rejects. */
 const READ_LIMIT = 4 * 1024 * 1024;
 
@@ -74,6 +77,12 @@ const WRITE_UNCHECKED = `${PLUGIN}: could not check this text for a placeholder 
 
 const COMMAND_NOT_RUN = `${PLUGIN}: could not check this command's arguments for a kept value, so the command was not run.`;
 
+const PLAN_REFUSED = [
+  `${PLUGIN}: not run in plan mode. Approve the plan or press shift+tab to leave plan mode, then run it again.`,
+  "The command holds a kept value, and in plan mode Claude Code decides on the command itself, value included.",
+  "From a subagent, hand the command back to the main conversation.",
+].join(" ");
+
 const RUN = "Run it";
 
 const SKIP = "Don't run it";
@@ -104,6 +113,13 @@ function shellCommand(input: unknown): string | null {
   if (typeof input !== "object" || input === null || !("command" in input)) return null;
 
   return typeof input.command === "string" ? input.command : null;
+}
+
+/** Whether a permission decision is about a command the mod restored, for a call in flight. */
+function isRestored(input: unknown): boolean {
+  const command = shellCommand(input);
+
+  return command !== null && asWritten.has(command);
 }
 /* oxlint-enable anti-slop/no-unknown-parameters, anti-slop/no-runtime-typeof */
 
@@ -442,6 +458,11 @@ export const register: Register = (on) => {
 
     if (verdict.decision !== "ask") return verdict;
 
+    // In plan mode the engine sets aside a hook's allow but for a read, and decides on the command itself.
+    if (e.isReadOnly !== true && (await $.state.get(MODE)).value === "plan") {
+      return { decision: "deny", reason: PLAN_REFUSED };
+    }
+
     if (e.approver === undefined) {
       return {
         decision: "deny",
@@ -472,6 +493,22 @@ export const register: Register = (on) => {
       reason: `${PLUGIN}: could not put this command to the person, so it is refused`,
     };
   });
+
+  // Past the mod's own answer, the engine decides on a restored command itself only where it set that
+  // answer aside: a subagent in a plan mode of its own, or a mode changed while the question waited.
+  on("tool.judge", { tool: "Bash" }, (_$, e, next) =>
+    isRestored(e.input) ? { decision: "deny", reason: PLAN_REFUSED } : next(e),
+  ).catch((_$, e, next) =>
+    next.called || asWritten.size === 0 ? next(e) : { decision: "deny", reason: PLAN_REFUSED },
+  );
+
+  on("classic.PermissionRequest", { tool_name: "Bash" }, (_$, e, next) =>
+    isRestored(e.tool_input) ? { decision: { behavior: "deny", message: PLAN_REFUSED } } : next(e),
+  ).catch((_$, e, next) =>
+    next.called || asWritten.size === 0
+      ? next(e)
+      : { decision: { behavior: "deny", message: PLAN_REFUSED } },
+  );
 
   // A placeholder of this session written into a file would stand there as text, where the value was meant.
   on("tool.call", { tool: ["Write", "Edit", "NotebookEdit"] }, (_$, e, next) => {

@@ -113,6 +113,10 @@ type WorldOptions = {
   readonly missing?: readonly string[];
   /** What the person answers the mod's own dialog; none, and a dialog reaches nothing. */
   readonly answer?: () => string;
+  /** The session's permission mode. */
+  readonly mode?: string;
+  /** What the engine does with a Bash command that is under way, the command as it runs. */
+  readonly underWay?: (command: string) => Promise<void>;
 };
 
 function stubWorld(
@@ -128,6 +132,8 @@ function stubWorld(
     stats = {},
     missing = [],
     answer,
+    mode = "default",
+    underWay,
   }: WorldOptions = {},
 ): World {
   mock.clock(on, { now: NOW });
@@ -168,6 +174,9 @@ function stubWorld(
 
     return { value: { tool: `mcp__${PLUGIN}__${e.name}` } };
   });
+  on("state.get", { plugin: "engine", key: "mode" }, () => ({
+    value: { value: mode, version: 1 },
+  }));
   on("session.surfaces", () => ({ value: surfaces }));
   on("ui.open", () => {
     opened.open();
@@ -221,7 +230,8 @@ function stubWorld(
 
     return next(e);
   });
-  on("tool.call", { tool: "Bash" }, (_$, e) => {
+  on("tool.call", { tool: "Bash" }, async (_$, e) => {
+    await underWay?.(e.command);
     commands.push(e.command);
 
     return { result: bashRecord(bashStdout) };
@@ -843,6 +853,95 @@ test("where nobody can be asked, a restored command the session would ask about 
   expect(answer).toMatchObject({ isError: true, text: expect.stringContaining("nobody can") });
   expect(world.commands).toEqual([]);
   expect(world.asked).toEqual([]);
+});
+
+test("in plan mode a restored command the session would ask about is refused unasked, saying how to run it", async ($, on) => {
+  const world = await started($, on, {
+    verdict: () => ({ decision: "ask" }),
+    answer: () => "Run it",
+    mode: "plan",
+  });
+
+  const { tag } = await kept($, world);
+  const restored = await $.tool.call({ tool: "Bash", command: `echo '${tag}'` });
+
+  expect(restored).toMatchObject({
+    isError: true,
+    text: expect.stringContaining("press shift+tab to leave plan mode, then run it again"),
+  });
+  expect(world.commands).toEqual([]);
+  expect(world.asked).toEqual([]);
+});
+
+test("in plan mode a restored command a settings rule allows runs", async ($, on) => {
+  const world = await started($, on, { verdict: () => ({ decision: "allow" }), mode: "plan" });
+  const { tag } = await kept($, world);
+
+  await $.tool.call({ tool: "Bash", command: `echo '${tag}'` });
+
+  expect(world.commands).toEqual([`echo '${PAT}'`]);
+});
+
+test("in plan mode a restored read is still the person's to answer", async ($, on) => {
+  const reasons: (string | undefined)[] = [];
+  let decision: Verdict["decision"] = "allow";
+
+  const world = await started($, on, {
+    mode: "plan",
+    verdict: () => ({ decision }),
+    underWay: async (command) => {
+      const call = { tool: "Bash", input: { command }, tool_use_id: "t1" } as const;
+
+      decision = "ask";
+      const read = await $.tool.check({ ...call, isReadOnly: true });
+      const other = await $.tool.check(call);
+
+      reasons.push(read.reason, other.reason);
+    },
+  });
+
+  const { tag } = await kept($, world);
+
+  await $.tool.call({ tool: "Bash", command: `grep '${tag}' notes.txt` });
+
+  // The kit has nobody to ask: a check past the plan-mode refusal ends on that one.
+  expect(reasons[0]).toContain("nobody can be asked");
+  expect(reasons[1]).toContain("not run in plan mode");
+});
+
+test("the engine's own decision on a restored command is a refusal, and any other command keeps its own", async ($, on) => {
+  const decisions: unknown[] = [];
+
+  on("tool.judge", () => ({ decision: "allow" }));
+  on("classic.PermissionRequest", () => ({ decision: { behavior: "allow" } }));
+
+  const world = await started($, on, {
+    underWay: async (command) => {
+      const input = { command };
+
+      const judged = await $.tool.judge({ tool: "Bash", input, tool_use_id: "t1" });
+
+      const requested = await $.classic.PermissionRequest({
+        session_id: "s1",
+        transcript_path: "/work/t.jsonl",
+        cwd: "/work/repo",
+        tool_name: "Bash",
+        tool_input: input,
+      });
+
+      decisions.push([judged.decision, requested.decision?.behavior]);
+    },
+  });
+
+  const { tag } = await kept($, world);
+
+  await $.tool.call({ tool: "Bash", command: `echo '${tag}'` });
+  await $.tool.call({ tool: "Bash", command: "echo hi" });
+
+  expect(decisions).toEqual([
+    ["deny", "deny"],
+    ["allow", "allow"],
+  ]);
 });
 
 test("/clear forgets every value: its placeholder then refuses the command", async ($, on) => {
