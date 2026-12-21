@@ -147,7 +147,7 @@ Who acts, what the factory does, and where it runs. A label row names the label 
 | `floor-lifted` | the owner, no app | lets the kind of a reverted `tier:low` pull request past the floor again | his GitHub page, read by `.github/factory/tier.ts` |
 | `exploratory` | the owner on the issue, the factory on its pull request | holds the report before any tier; the brief lists it under reports to read | `owner-gate.yml` through `scripts/ci/report-hold.ts` |
 | `merge-report` | the owner, no app | lets a held report be judged and merged from its tier | his GitHub page, read by `report-hold.ts` |
-| `brief` | the factory | the owner's brief, twice a day; his one comment decides what it lists | `owner-brief.yml`, `dispatch.yml` |
+| `brief` | the factory | the owner's brief, once a batch waits on him and at his hours; his one comment decides what it lists | `owner-brief.yml`, `dispatch.yml` |
 | `proposed` | an agent, then the owner | marks an issue an agent proposes he start: his brief lists it, his `go` on the brief starts it | `owner-brief.yml`, `dispatch.yml` through `scripts/ci/owner-decision.ts` |
 | `brief-approved` | the factory's App | restarts `owner-gate.yml` on a pull request his brief approved | `dispatch.yml` through `scripts/ci/owner-decision.ts` |
 | `major` | Renovate | marks a major update: the classifier judges it, the owner merges it himself, and a red one gets no repair session | `owner-gate.yml`, `renovate-red.yml`, `owner-brief.ts` |

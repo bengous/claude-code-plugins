@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { parse } from "yaml";
 
 import { APP_ROUTES, ENV, github, type Routes } from "./fake-github.ts";
-import { type ApiIssue, itemsOf, render } from "./owner-brief.ts";
+import { type ApiIssue, render } from "./owner-brief.ts";
 import {
   type ApiApprovalRun,
   type ApiBrief,
@@ -22,7 +22,7 @@ import {
   restartAsApp,
   type Verdict,
 } from "./owner-decision.ts";
-import { APPROVAL, type ApiCheckRunPage, type Gh, waitsOnLabel } from "./owner-mention.ts";
+import { APPROVAL, type ApiCheckRunPage, type Gh, itemsOf, waitsOnLabel } from "./owner-mention.ts";
 
 const HEAD = "abc1230000000000000000000000000000000000";
 

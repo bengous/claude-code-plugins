@@ -30,15 +30,7 @@
 import { $ } from "bun";
 
 import { appEnv, call, type Env, type Fetch, withAppToken } from "./arm-auto-merge.ts";
-import {
-  ACCEPT,
-  type ApiIssue,
-  type Item,
-  itemsOf,
-  MAX_STARTS,
-  proposedOf,
-  START,
-} from "./owner-brief.ts";
+import { ACCEPT, type ApiIssue, MAX_STARTS, proposedOf, START } from "./owner-brief.ts";
 import {
   ACTIONS_APP,
   APPROVAL,
@@ -48,6 +40,8 @@ import {
   BOT,
   BRIEF_LABEL,
   type Gh,
+  type Item,
+  itemsOf,
   newestOf,
   pagesOf,
   waitsOnLabel,

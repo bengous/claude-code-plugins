@@ -11,11 +11,11 @@ import {
   type ApiComment,
   type ApiPull,
   type ApiThreadPage,
+  type BriefState,
   decide,
   type Gh,
   markerOf,
   mention,
-  missedBrief,
   parseArgs,
   waitsOnReview,
 } from "./owner-mention.ts";
@@ -40,6 +40,27 @@ function pull(number: number, labels: readonly string[], fields: Partial<ApiPull
 
 /** A release pull request's branch, which scripts/release.ts names for the commit it releases. */
 const release: Partial<ApiPull> = { head: { sha: HEAD, ref: "release/77075111b3a6" } };
+
+const NOW = new Date("2026-12-04T09:15:00Z");
+
+/** A brief of the owner's that lists pull request 7 at `head`. */
+const briefOn = (head: string): ApiBriefIssue => ({
+  number: 3,
+  state: "open",
+  created_at: "2026-12-04T08:07:00Z",
+  user: { login: "github-actions[bot]" },
+  body: `<!-- brief:pull 7 ${head} -->`,
+});
+
+/** The checks of a pull request whose `test` turned green long ago, and its `review` at `at`. */
+const greenAt = (at: string) => [
+  run("test", "success", { completed_at: "2026-12-04T06:00:00Z" }),
+  run("review", "success", { completed_at: at }),
+  run("owner-gate", "failure", { completed_at: at }),
+];
+
+/** The brief on, its newest one listing pull request 7 at its head. */
+const LISTED: BriefState = { newest: briefOn(HEAD), now: NOW };
 
 let nextId = 100;
 
@@ -282,22 +303,37 @@ describe("decide", () => {
   });
 
   test("with the brief on, the label's wait is the brief's, and the merge's mention stays", () => {
-    expect(decide(pull(7, ["tier:human"]), green(), [], "bengous", "listed")).toEqual({
+    expect(decide(pull(7, ["tier:human"]), green(), [], "bengous", LISTED)).toEqual({
       kind: "skip",
       why: "waits on the label alone: the owner's brief lists it",
     });
-    expect(decide(pull(7, ["tier:low"]), allGreen(), [], "bengous", "listed").kind).toBe("mention");
+    expect(decide(pull(7, ["tier:low"]), allGreen(), [], "bengous", LISTED).kind).toBe("mention");
   });
 
-  test("with the brief on but missed at its last hour, the label's mention comes back and names it", () => {
-    const missed = new Date("2026-12-04T08:00:00Z");
-    const decision = decide(pull(7, ["tier:human"]), green(), [], "bengous", { missed });
+  test("with the brief on, no brief lists it at its head: its mention comes back two hours after it turned green, and says so", () => {
+    for (const newest of [null, briefOn(EARLIER)]) {
+      const brief = { newest, now: NOW };
 
-    expect(decision.kind).toBe("mention");
-    expect(decision.kind === "mention" ? decision.body : "").toContain(
-      "no brief was posted since 2026-12-04T08:00:00.000Z",
-    );
-    expect(decision.kind === "mention" ? decision.body : "").toContain(markerOf(HEAD));
+      expect(
+        decide(pull(7, ["tier:human"]), greenAt("2026-12-04T07:16:00Z"), [], "bengous", brief),
+      ).toEqual({
+        kind: "skip",
+        why: "waits on the label alone: the owner's next brief lists it",
+      });
+
+      const late = decide(
+        pull(7, ["tier:human"]),
+        greenAt("2026-12-04T07:15:00Z"),
+        [],
+        "bengous",
+        brief,
+      );
+
+      expect(late.kind === "mention" && late.body).toContain(
+        "waits on your `human-approved` label alone, and no brief lists it though it is green since 2026-12-04T07:15:00.000Z",
+      );
+      expect(late.kind === "mention" && late.body).toContain(markerOf(HEAD));
+    }
   });
 
   test("the newest run of each check speaks, by id, whatever the order GitHub lists them in", () => {
@@ -424,9 +460,7 @@ describe("decide with review threads open", () => {
   });
 
   test("with the brief on, an open thread still gets its mention: the brief lists label waits alone", () => {
-    expect(decide(pull(7, ["tier:human"]), green(), [], "bengous", "listed", 1).kind).toBe(
-      "mention",
-    );
+    expect(decide(pull(7, ["tier:human"]), green(), [], "bengous", LISTED, 1).kind).toBe("mention");
   });
 
   test("an open thread on a pull request whose review is not green yet: no mention", () => {
@@ -487,7 +521,7 @@ describe("decide with the owner's review required", () => {
 
   test("the brief asks for the label alone, so a pull request that also waits on his review keeps its mention", () => {
     expect(
-      decide(pull(7, ["tier:human"], renovate), green(), [], "bengous", "listed", 0, true).kind,
+      decide(pull(7, ["tier:human"], renovate), green(), [], "bengous", LISTED, 0, true).kind,
     ).toBe("mention");
   });
 
@@ -569,27 +603,19 @@ describe("mention", () => {
     ]);
   });
 
-  test("with the brief on, it reads the newest brief and mentions only when that brief was missed", async () => {
-    const answers = (created: string) => ({
-      "repos/o/r/issues?state=all&labels=brief": [
-        { number: 3, state: "open", created_at: created, user: { login: "github-actions[bot]" } },
-      ],
+  test("with the brief on, it reads the newest brief and mentions only when that brief leaves out a pull request long green", async () => {
+    const long = green().map((one) => ({ ...one, completed_at: "2026-12-04T06:00:00Z" }));
+
+    const answers = (head: string) => ({
+      "repos/o/r/issues?state=all&labels=brief": [briefOn(head)],
       "repos/o/r/pulls?state=open&base=dev": [[pull(7, ["tier:human"])]],
-      [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: green() }],
+      [`repos/o/r/commits/${HEAD}/check-runs`]: [{ total_count: 3, check_runs: long }],
     });
 
-    const brief = { hours: [9, 19], tz: "Europe/Paris" };
-    const now = new Date("2026-12-04T09:15:00Z");
-
-    const listed = fakeGh(answers("2026-12-04T08:07:00Z"));
-
-    expect(await mention(listed.gh, "o/r", "bengous", "dev", brief, now)).toEqual([
+    expect(await mention(fakeGh(answers(HEAD)).gh, "o/r", "bengous", "dev", true, NOW)).toEqual([
       "#7: waits on the label alone: the owner's brief lists it",
     ]);
-
-    const missed = fakeGh(answers("2026-12-03T18:07:00Z"));
-
-    expect(await mention(missed.gh, "o/r", "bengous", "dev", brief, now)).toEqual([
+    expect(await mention(fakeGh(answers(EARLIER)).gh, "o/r", "bengous", "dev", true, NOW)).toEqual([
       `#7: mentioned bengous on ${HEAD}`,
     ]);
   });
@@ -640,70 +666,20 @@ describe("mention", () => {
   });
 });
 
-describe("missedBrief", () => {
-  const brief = { hours: [9, 19], tz: "Europe/Paris" };
-  // 09:00 in Paris on 4 Dec is 08:00 UTC.
-  const NINE = new Date("2026-12-04T08:00:00Z");
-
-  test("the owner's last hour that ended, when no brief came since it began", () => {
-    expect(missedBrief(new Date("2026-12-04T09:15:00Z"), brief, null)).toEqual(NINE);
-    expect(
-      missedBrief(new Date("2026-12-04T09:15:00Z"), brief, new Date("2026-12-03T18:07:00Z")),
-    ).toEqual(NINE);
-    // At 18:30 Paris the 19:00 brief is not due yet: the 09:00 one is the last that ended.
-    expect(missedBrief(new Date("2026-12-04T17:30:00Z"), brief, null)).toEqual(NINE);
-  });
-
-  test("none while a brief came at that hour, or while that hour still runs", () => {
-    expect(
-      missedBrief(new Date("2026-12-04T09:15:00Z"), brief, new Date("2026-12-04T08:07:00Z")),
-    ).toBeNull();
-    expect(
-      missedBrief(new Date("2026-12-04T08:40:00Z"), brief, new Date("2026-12-03T18:07:00Z")),
-    ).toBeNull();
-  });
-});
-
 describe("parseArgs", () => {
   test("reads the repository, the owner and the base, and refuses anything else", () => {
     expect(parseArgs(["--repo", "o/r", "--owner", "bengous", "--base", "dev"])).toEqual({
       repo: "o/r",
       owner: "bengous",
       base: "dev",
-      brief: null,
+      brief: false,
     });
-
-    const hours = ["--hours", "9,19", "--tz", "Europe/Paris"];
-
-    expect(
-      parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "on", ...hours]),
-    ).toMatchObject({ brief: { hours: [9, 19], tz: "Europe/Paris" } });
-    expect(
-      parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "off", ...hours]),
-    ).toMatchObject({ brief: null });
-    expect(
-      parseArgs(["--repo", "o/r", "--owner", "bengous", "--base", "dev", "--brief", "off"]),
-    ).toMatchObject({ brief: null });
-    // The brief on needs its hours, to tell when it was missed.
     expect(
       parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "on"]),
-    ).toBeNull();
+    ).toMatchObject({ brief: true });
     expect(
-      parseArgs([
-        "--repo",
-        "o/r",
-        "--owner",
-        "b",
-        "--base",
-        "dev",
-        "--brief",
-        "on",
-        "--hours",
-        "25",
-        "--tz",
-        "Europe/Paris",
-      ]),
-    ).toBeNull();
+      parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "off"]),
+    ).toMatchObject({ brief: false });
     expect(parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief"])).toBeNull();
     expect(
       parseArgs(["--repo", "o/r", "--owner", "b", "--base", "dev", "--brief", "yes"]),
@@ -771,18 +747,11 @@ describe("owner-mention.yml", () => {
       "sparse-checkout": "scripts/ci/owner-mention.ts",
     });
     expect(steps.at(-1)?.run).toBe(
-      'bun ./scripts/ci/owner-mention.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --brief "$BRIEF" --hours "$HOURS" --tz "$ZONE"',
+      'bun ./scripts/ci/owner-mention.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --brief "$BRIEF"',
     );
     // The one setting: OWNER_BRIEF set to off brings the label's mention back.
     expect(workflow.jobs["mention"]?.env?.["BRIEF"]).toBe(
       "${{ vars.OWNER_BRIEF == 'off' && 'off' || 'on' }}",
-    );
-    // The brief's hours, read as owner-brief.yml reads them, tell when the brief was missed.
-    expect(workflow.jobs["mention"]?.env?.["HOURS"]).toBe(
-      "${{ vars.OWNER_BRIEF_HOURS || '9,19' }}",
-    );
-    expect(workflow.jobs["mention"]?.env?.["ZONE"]).toBe(
-      "${{ vars.OWNER_BRIEF_TZ || 'Europe/Paris' }}",
     );
   });
 });

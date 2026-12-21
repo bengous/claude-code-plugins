@@ -1,16 +1,19 @@
 #!/usr/bin/env bun
 
 /**
- * The owner's brief: at the hours he chose, one issue from `github-actions[bot]` lists what waits on him and what
- * merged without him, so he looks once per brief instead of once per pull request. `owner-brief.yml` runs this
- * twice an hour, from `dev`:
+ * The owner's brief: one issue from `github-actions[bot]` lists what waits on him and what merged without him, so he
+ * looks once per brief instead of once per pull request. `owner-brief.yml` runs this from `dev`, each time CI, the
+ * review or the owner gate ends and on a schedule, first with `--settle`, then without:
  *
- *   bun ./scripts/ci/owner-brief.ts --repo <owner/name> --owner <login> --base <branch> --hours <h,h> --tz <zone> [--now]
+ *   bun ./scripts/ci/owner-brief.ts --repo <owner/name> --owner <login> --base <branch> --hours <h,h> --tz <zone> [--settle]
  *
- * A run posts only when the hour in the owner's time zone is one of `--hours` and no brief was posted since that
- * hour began, so a delayed or repeated schedule posts once. With `--now` it posts at any hour, once a pull request
- * waits on his label: a batch of pull requests that are ready together gets one brief, and one comment of his, as
- * soon as it is ready. The brief lists:
+ * With `--settle` it prints `post=true` when a brief is to post, at once at one of the owner's hours (`due`). At any
+ * other hour, once a pull request the newest brief does not list waits on his label, it first waits `SETTLE_MS`: the
+ * pull requests that turn green meanwhile share one brief and one comment of his, and one he labels meanwhile needs
+ * none. It prints `post=false` when nothing new waits on him.
+ *
+ * Without it, it reads GitHub again and posts, unless a brief already came at this hour of his or, off his hours,
+ * nothing waits on his label that the newest brief does not list. The brief lists:
  *
  * - each ready pull request against the base labelled `tier:human`, without `human-approved` or `needs-human`,
  *   whose newest `test` and `review` runs are green, whose `owner-gate` has ended on its head and whose review
@@ -33,15 +36,14 @@
 import { $ } from "bun";
 
 import {
+  type ApiBriefIssue,
   type ApiCheckRun,
   type ApiCheckRunPage,
   BRIEF_LABEL,
   type Gh,
-  hourBeganOf,
-  localOf,
+  listsPull,
   newestOf,
   pagesOf,
-  parseHours,
   previousBriefOf,
   RELEASE_LABEL,
   REPORT_LABEL,
@@ -254,6 +256,54 @@ export function reportsOf(pulls: readonly ApiOpenPull[]): Report[] {
   });
 }
 
+/** The owner's hours and his time zone, at which his brief is due. */
+interface BriefHours {
+  readonly hours: readonly number[];
+  readonly tz: string;
+}
+
+/** The date of a moment in a time zone, as `YYYY-MM-DD`, and its hour, minute and second there. */
+interface Local {
+  readonly date: string;
+  readonly hour: number;
+  readonly minute: number;
+  readonly second: number;
+}
+
+/** `now` in the time zone. */
+function localOf(now: Date, tz: string): Local {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(now)
+      .map((part) => [part.type, part.value]),
+  );
+
+  return {
+    date: `${parts["year"]}-${parts["month"]}-${parts["day"]}`,
+    hour: Number(parts["hour"]),
+    minute: Number(parts["minute"]),
+    second: Number(parts["second"]),
+  };
+}
+
+/** The moment the hour of `now` began, in the time zone: a zone off UTC by half an hour starts its hours at :30. */
+function hourBeganOf(now: Date, tz: string): Date {
+  const local = localOf(now, tz);
+
+  return new Date(
+    now.getTime() - ((local.minute * 60 + local.second) * 1000 + now.getMilliseconds()),
+  );
+}
+
 /** Whether a brief is due: the owner's hour is one of `hours`, and the previous brief came before it began. */
 export function due(
   now: Date,
@@ -393,26 +443,6 @@ export function render(listed: Brief, owner: string, since: Date, diagrams = tru
   return diagrams && body.length > MAX_BODY ? render(listed, owner, since, false) : body;
 }
 
-export interface Item {
-  readonly kind: "pull" | "merged" | "issue";
-  readonly number: number;
-  readonly sha: string | null;
-}
-
-/** The items a brief's body lists, read back from their markers: a diagram's text is no marker. */
-export function itemsOf(body: string): Item[] {
-  const outside = body.replaceAll(/^(`{3,})mermaid\n[\s\S]*?^\1$/gmu, "");
-
-  return [...outside.matchAll(/<!-- brief:(pull|merged|issue) (\d+)(?: ([0-9a-f]*))? -->/gu)].map(
-    (match) => ({
-      // SAFETY: the pattern's first group is one of the three kinds.
-      kind: match[1] as Item["kind"],
-      number: Number(match[2]),
-      sha: match[3] ?? null,
-    }),
-  );
-}
-
 async function json<T>(gh: Gh, path: string): Promise<T> {
   // SAFETY: the caller names as `T` the shape GitHub's REST API documents for `path`.
   return JSON.parse(await gh(["api", path])) as T;
@@ -442,19 +472,19 @@ async function closedSince(
   }
 }
 
-/** What the brief lists now, read from GitHub. */
-export async function gather(
-  gh: Gh,
-  repo: string,
-  owner: string,
-  base: string,
-  since: Date,
-): Promise<Brief> {
-  const open = (
+async function openPulls(gh: Gh, repo: string, base: string): Promise<ApiOpenPull[]> {
+  return (
     await pagesOf<ApiOpenPull[]>(gh, `repos/${repo}/pulls?state=open&base=${base}&per_page=100`)
   ).flat();
+}
 
-  const waiting: Waiting[] = [];
+/** The open pull requests that wait on the owner's label at their head, open review threads aside, with its checks. */
+async function waitingPulls(
+  gh: Gh,
+  repo: string,
+  open: readonly ApiOpenPull[],
+): Promise<{ readonly pull: ApiOpenPull; readonly runs: readonly ApiCheckRun[] }[]> {
+  const waiting: { pull: ApiOpenPull; runs: ApiCheckRun[] }[] = [];
 
   for (const pull of open) {
     if (pull.draft || !namesOf(pull.labels).includes("tier:human")) continue;
@@ -466,8 +496,24 @@ export async function gather(
       )
     ).flatMap((page) => page.check_runs);
 
-    if (!waitsOnLabel(pull, runs)) continue;
+    if (waitsOnLabel(pull, runs)) waiting.push({ pull, runs });
+  }
 
+  return waiting;
+}
+
+/** What the brief lists now, read from GitHub. */
+export async function gather(
+  gh: Gh,
+  repo: string,
+  owner: string,
+  base: string,
+  since: Date,
+): Promise<Brief> {
+  const open = await openPulls(gh, repo, base);
+  const waiting: Waiting[] = [];
+
+  for (const { pull, runs } of await waitingPulls(gh, repo, open)) {
     // Not ready to merge: GitHub merges it only once each thread is resolved, whatever his label says.
     if ((await reviewStateOf(gh, repo, pull.number)).threads > 0) continue;
 
@@ -513,35 +559,64 @@ export async function gather(
 /** A day back, when no brief was ever posted. */
 const FIRST_SINCE_MS = 24 * 60 * 60 * 1000;
 
-/** Posts the brief when it is due and lists something, closes the previous one, and says what it did. */
-export async function brief(gh: Gh, args: Args, now: Date): Promise<string> {
+/** How long a pull request that starts to wait on the owner's label gives others to join its brief. */
+export const SETTLE_MS = 30 * 60 * 1000;
+
+/** Whether a brief is due now, at one of the owner's hours, `previous` being the newest one posted. */
+function dueAfter(previous: ApiBriefIssue | null, args: Args, now: Date): boolean {
+  return due(now, args.hours, args.tz, previous === null ? null : new Date(previous.created_at));
+}
+
+/**
+ * Whether a brief is to post, once the pull requests that turn green together had time to join it. One whose review
+ * threads are still open starts the wait too: no event of GitHub's tells when the last one is resolved, and `brief`
+ * leaves it out when one still is.
+ */
+export async function settle(
+  gh: Gh,
+  args: Args,
+  now: Date,
+  sleep: (ms: number) => Promise<void>,
+): Promise<{ readonly post: boolean; readonly why: string }> {
   const previous = await previousBriefOf(gh, args.repo);
-  const previousAt = previous === null ? null : new Date(previous.created_at);
 
-  const isDue = due(now, args.hours, args.tz, previousAt);
+  if (dueAfter(previous, args, now)) return { post: true, why: "one of the owner's hours" };
 
-  if (!isDue && !args.now) {
-    return `not due: ${titleOf(now, args.tz)} (${args.tz}), hours ${args.hours.join(",")}, previous ${previous?.created_at ?? "none"}`;
+  const fresh = (await waitingPulls(gh, args.repo, await openPulls(gh, args.repo, args.base)))
+    .map(({ pull }) => pull)
+    .filter((pull) => !listsPull(previous, pull.number, pull.head.sha));
+
+  if (fresh.length === 0) {
+    return { post: false, why: `nothing new waits on ${args.owner}'s label` };
   }
 
-  const since = previousAt ?? new Date(now.getTime() - FIRST_SINCE_MS);
+  await sleep(SETTLE_MS);
+
+  return { post: true, why: `new: ${fresh.map((pull) => `#${pull.number}`).join(", ")}` };
+}
+
+/** Posts the brief when it lists something the owner has to see now, closes the previous one, and says what it did. */
+export async function brief(gh: Gh, args: Args, now: Date): Promise<string> {
+  const previous = await previousBriefOf(gh, args.repo);
+  const isDue = dueAfter(previous, args, now);
+
+  const since =
+    previous === null ? new Date(now.getTime() - FIRST_SINCE_MS) : new Date(previous.created_at);
+
   const listed = await gather(gh, args.repo, args.owner, args.base, since);
 
   if (isEmpty(listed)) return `nothing to list since ${since.toISOString()}: no brief`;
 
-  // A brief asked off the owner's hours is for his approval: with nothing that waits on it, it would only notify him.
-  // At one of his hours the brief is due whoever asked, and `now` never stops it.
+  // Off the owner's hours a brief is for his approval: with nothing that waits on it, it would only notify him.
   if (!isDue && listed.waiting.length === 0) return `nothing waits on ${args.owner}: no brief`;
 
-  // Two agents can each ask for the batch they finished: a brief still open that lists every one at its head is enough.
-  if (!isDue && previous !== null && previous.state === "open") {
-    const there = itemsOf(previous.body ?? "");
-
-    const shown = listed.waiting.every(({ number, head }) =>
-      there.some((item) => item.kind === "pull" && item.number === number && item.sha === head),
-    );
-
-    if (shown) return `every pull request that waits is in #${previous.number} already: no brief`;
+  // The newest brief that lists every one at its head is enough, closed too: he left there what still waits.
+  if (
+    !isDue &&
+    previous !== null &&
+    listed.waiting.every(({ number, head }) => listsPull(previous, number, head))
+  ) {
+    return `every pull request that waits is in #${previous.number} already: no brief`;
   }
 
   // SAFETY: `POST /repos/{repo}/issues` answers the created issue, whose `number` is a number.
@@ -581,13 +656,13 @@ export interface Args {
   readonly base: string;
   readonly hours: readonly number[];
   readonly tz: string;
-  /** Post at any hour, once a pull request waits on the owner's label. */
-  readonly now: boolean;
+  /** Say whether a brief is to post, once its batch has settled, instead of posting it. */
+  readonly settle: boolean;
 }
 
 export function parseArgs(args: readonly string[]): Args | null {
   const [f1, repo, f2, owner, f3, base, f4, hours, f5, tz, ...extra] = args;
-  const now = extra.length === 1 && extra[0] === "--now";
+  const settles = extra.length === 1 && extra[0] === "--settle";
 
   if (
     f1 !== "--repo" ||
@@ -595,7 +670,7 @@ export function parseArgs(args: readonly string[]): Args | null {
     f3 !== "--base" ||
     f4 !== "--hours" ||
     f5 !== "--tz" ||
-    (extra.length > 0 && !now)
+    (extra.length > 0 && !settles)
   ) {
     return null;
   }
@@ -604,7 +679,26 @@ export function parseArgs(args: readonly string[]): Args | null {
 
   const parsed = parseHours(hours, tz);
 
-  return parsed === null ? null : { repo, owner, base, ...parsed, now };
+  return parsed === null ? null : { repo, owner, base, ...parsed, settle: settles };
+}
+
+function validZone(tz: string): boolean {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: tz }).resolvedOptions().timeZone !== "";
+  } catch {
+    return false;
+  }
+}
+
+/** `--hours <h,h> --tz <zone>` as the brief reads them: hours of a day, in a zone `Intl` knows. */
+function parseHours(hours: string | undefined, tz: string | undefined): BriefHours | null {
+  if (hours === undefined || tz === undefined || !validZone(tz)) return null;
+
+  if (!/^\d{1,2}(,\d{1,2})*$/u.test(hours)) return null;
+
+  const list = hours.split(",").map(Number);
+
+  return list.some((hour) => hour > 23) ? null : { hours: list, tz };
 }
 
 function ghCli(args: readonly string[]): Promise<string> {
@@ -616,10 +710,20 @@ if (import.meta.main) {
 
   if (parsed === null) {
     console.error(
-      "usage: bun ./scripts/ci/owner-brief.ts --repo <owner/name> --owner <login> --base <branch> --hours <h,h> --tz <zone> [--now]",
+      "usage: bun ./scripts/ci/owner-brief.ts --repo <owner/name> --owner <login> --base <branch> --hours <h,h> --tz <zone> [--settle]",
     );
     process.exit(2);
   }
 
-  console.log(`owner-brief: ${await brief(ghCli, parsed, new Date())}`);
+  if (parsed.settle) {
+    const { post, why } = await settle(ghCli, parsed, new Date(), async (ms) => {
+      await Bun.sleep(ms);
+    });
+
+    // The workflow keeps stdout as the step's output.
+    console.error(`owner-brief: ${why}`);
+    console.log(`post=${post}`);
+  } else {
+    console.log(`owner-brief: ${await brief(ghCli, parsed, new Date())}`);
+  }
 }
