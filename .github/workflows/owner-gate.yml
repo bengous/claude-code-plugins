@@ -45,6 +45,7 @@ jobs:
             scripts/ci/owner-decision.ts
             scripts/ci/owner-brief.ts
             scripts/ci/owner-mention.ts
+            scripts/ci/release-tier.ts
             scripts/ci/report-hold.ts
             scripts/ci/trace-event.ts
           sparse-checkout-cone-mode: false
@@ -259,6 +260,12 @@ jobs:
             exit 1
           fi
           echo "The review read $HEAD: its verdict is on the review check."
+      # The daily release's pull request, which the factory's App opened and wrote: low while it holds versions raised
+      # and changelog sections alone. The step says nothing of any other pull request.
+      - name: Tier of the daily release
+        id: release
+        continue-on-error: true
+        run: bun ./scripts/ci/release-tier.ts --repo "$REPO" --pr "$PR" --head "$HEAD"
       # The trace of the pull request's issue: the tier of its head and the issues its body closes, in the owner's private
       # Axiom (scripts/ci/trace-event.ts). Without the token nothing is sent, and a failed send fails nothing: the
       # verdict stays the next step's.
@@ -266,7 +273,7 @@ jobs:
         continue-on-error: true
         env:
           AXIOM_INGEST_TOKEN: ${{ secrets.AXIOM_INGEST_TOKEN }}
-          TIER: ${{ steps.judge.outputs.tier || steps.tier.outputs.tier }}
+          TIER: ${{ steps.release.outputs.tier || steps.judge.outputs.tier || steps.tier.outputs.tier }}
         run: |
           set -euo pipefail
           tier=()
@@ -278,6 +285,8 @@ jobs:
           REASON: ${{ steps.judge.outputs.reason || steps.tier.outputs.reason }}
           SUPERSEDED: ${{ steps.judge.outputs.superseded || steps.tier.outputs.superseded }}
           BY: ${{ steps.start.outputs.by }}
+          RELEASE_TIER: ${{ steps.release.outputs.tier }}
+          RELEASE_REASON: ${{ steps.release.outputs.reason }}
           VOUCHED: ${{ steps.tier.outputs.vouched }}
         run: |
           set -euo pipefail
@@ -301,7 +310,7 @@ jobs:
           tier=human
           stale=tier:low
           # A pull request no move of the owner started was read by no review: it is the owner's, whatever
-          # tier an earlier head of it was given.
+          # tier an earlier head of it was given. The daily release aside, which carries no code to review.
           # His ready label buys a pull request he did not open a review to decide on, and no merge: the
           # review it runs again reports after this check, and until then the head still carries the green
           # `Not reviewed`, which a low tier would let auto-merge through unread.
@@ -312,8 +321,8 @@ jobs:
               REASON="$OWNER did not open this pull request: his ready label has it reviewed, and he approves it"
               ;;
             *)
-              TIER=human
-              REASON="no move of $OWNER started this pull request, which no review read"
+              TIER=${RELEASE_TIER:-human}
+              REASON=${RELEASE_REASON:-no move of $OWNER started this pull request, which no review read}
               ;;
           esac
           if [ "$TIER" = low ]; then

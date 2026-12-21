@@ -8,7 +8,7 @@ import { parse } from "yaml";
 /**
  * The identity the owner's agents write under, replayed through the workflows' own shell: its pull request is judged as
  * the owner's own, and none of its labels or comments is a move of his. Each step runs as `dev` holds it, against a gh
- * that answers from the events and comments the test writes.
+ * that answers from the events and comments the test writes. Beside it, the factory's App, whose release alone passes.
  */
 
 interface Step {
@@ -254,6 +254,41 @@ test("the agents' human-approved approves nothing, the owner's does", async () =
 
   expect(owner.code).toBe(0);
   expect(owner.out).toContain(`Approved by ${OWNER}.`);
+});
+
+test("a pull request no move of the owner started passes as the daily release alone, low by its own tier", async () => {
+  const gate = await jobOf("owner-gate.yml", "owner-gate");
+  const hold = stepOf(gate, (step) => step.name?.startsWith("Hold a human change") === true);
+
+  const verdict = (by: string, release: string) =>
+    run(hold, {
+      ...gate.env,
+      TIER: "low",
+      REASON: "past the floor",
+      SUPERSEDED: "false",
+      BY: by,
+      RELEASE_TIER: release,
+      RELEASE_REASON: release === "" ? "" : "the release's own reason",
+      VOUCHED: "0",
+    });
+
+  writeFileSync(join(dir, "labels.json"), "[]");
+  events();
+
+  expect(verdict("", "low")).toMatchObject({
+    code: 0,
+    out: expect.stringContaining("Tier low: the release's own reason"),
+  });
+  expect(verdict("", "human")).toMatchObject({
+    code: 1,
+    out: expect.stringContaining("the release's own reason"),
+  });
+  expect(verdict("", "")).toMatchObject({
+    code: 1,
+    out: expect.stringContaining(`no move of ${OWNER} started this pull request`),
+  });
+  // Nor does a release's tier lift the hold of a pull request his ready label alone vouches for.
+  expect(verdict("label", "low").code).toBe(1);
 });
 
 test("the agents' comment and label removal restart no pull request the factory stopped", async () => {

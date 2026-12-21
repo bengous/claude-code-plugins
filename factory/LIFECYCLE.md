@@ -15,7 +15,7 @@ flowchart LR
     O2["2 Dispatch: labels his issue ready"]
     O6["6 Gate: human-approved, ok on his brief, merge-report, floor-lifted"]
     O7["Stop: comments what to do, removes needs-human"]
-    O8["8 Release: moves main by fast-forward"]
+    O8["8 Release: runs release.ts by hand, or switches the daily one on"]
   end
   subgraph CO["Coordinator"]
     C1["1 Issue: writes it from the owner's words"]
@@ -44,7 +44,7 @@ flowchart LR
   subgraph TR["Trunk"]
     T7["7 Merge: auto-merge.yml arms it, GitHub squashes it into dev, merge-net.yml merges it when GitHub leaves it open; unclaim.yml takes in-progress off"]
     TX["trunk-red.yml opens a trunk-red issue, renovate-red.yml a renovate-red one"]
-    T8["8 Release: release.ts bumps the versions in a release pull request"]
+    T8["8 Release: daily-release.yml, once a day when switched on, has release.ts bump the versions in a release pull request, merge it, move main and tag"]
   end
   O1 --> C1 --> O2 --> K2 --> W2 --> W3 --> H3 --> H4 --> K4
   C1 -.-> C3 -.-> K4
@@ -53,7 +53,8 @@ flowchart LR
   R5 --> K6 --> KM --> C6 --> O6 --> T7
   R5 -.-> O7
   T7 --> TX
-  T7 --> T8 --> O8
+  T7 --> T8
+  O8 -.-> T8
 ```
 
 ## States of a pull request
@@ -170,4 +171,5 @@ Who acts, what the factory does, and where it runs. A label row names the label 
 | `merge-net.yml` | Trunk | 7 Merge |
 | `unclaim.yml` | Trunk | 7 Merge |
 | `trunk-red.yml` | Trunk | after 7, when `dev` turns red |
+| `daily-release.yml` | Trunk | 8 Release |
 | `renovate-red.yml` | Trunk | after 4, when a Renovate update turns red |

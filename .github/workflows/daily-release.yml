@@ -1,0 +1,94 @@
+name: Daily release
+# Once a day, dev's green head reaches the plugins' users with no gesture of the owner: scripts/release.ts raises the
+# version of each plugin changed since main in one pull request, merges it once its checks are green, moves main there
+# and publishes the tags and the GitHub Releases. The factory's App writes all of it: what a workflow's own GITHUB_TOKEN
+# writes starts no workflow, so no check would run. owner-gate.yml passes that pull request while it holds versions
+# raised and changelog sections alone. Anything red leaves main where it is, and a later run starts again.
+# GitHub serves a schedule a few times a day at hours it chooses, whatever its cron: this one asks every hour, and
+# scripts/releasing/daily-release.ts lets one release a day through.
+# The switch: off until the repository variable DAILY_RELEASE is set to on. Started by hand, it runs either way: it
+# prints what a release would publish and writes nothing, unless `publish` is checked. release.ts run by hand works
+# either way too, and leaves this one nothing to do.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release. Unchecked, print what it would publish and write nothing.
+        type: boolean
+        default: false
+# One release at a time, never cancelled halfway.
+concurrency:
+  group: daily-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' || vars.DAILY_RELEASE == 'on'
+    runs-on: ubuntu-latest
+    # The waits of release.ts: 30 min for dev's CI, 60 for the pull request, 30 for its commit on dev.
+    timeout-minutes: 150
+    # The App's key, which only a run on dev reaches: a workflow a pull request adds runs on its merge ref.
+    environment:
+      name: factory
+      deployment: false
+    # Reads, and the close of a release pull request an earlier run left open, with its branch.
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+      pull-requests: write
+      statuses: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # The day of the changelog's sections and of the one release a day.
+      TZ: Europe/Paris
+      PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: dev
+          fetch-depth: 0 # each plugin's history since main, and the tags
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2.2.0
+      - name: Is the day's release due
+        id: due
+        run: |
+          set -euo pipefail
+          dry=()
+          if [ "$PUBLISH" != true ]; then dry=(--dry-run); fi
+          bun ./scripts/releasing/daily-release.ts "${dry[@]}"
+      # The bumps' commit runs the pre-commit hooks, which put each version in the catalog and the README.
+      - name: Set up tools (bun, claude, lefthook, shellcheck, shfmt via mise)
+        if: steps.due.outputs.due == 'true'
+        uses: jdx/mise-action@v5.6.0
+      - name: Install the commit hooks
+        if: steps.due.outputs.due == 'true'
+        run: |
+          set -euo pipefail
+          bun install --frozen-lockfile
+          lefthook install pre-commit
+          git config user.name "bengous-agents[bot]"
+          git config user.email "bengous-agents[bot]@users.noreply.github.com"
+      # Claude judges each bump here, with no key of the App in reach.
+      - name: Plan the release
+        id: plan
+        if: steps.due.outputs.due == 'true'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          bun ./scripts/release.ts --dry-run | tee "$RUNNER_TEMP/plan.txt"
+          {
+            echo '```'
+            cat "$RUNNER_TEMP/plan.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "digest=$(tail -n1 "$RUNNER_TEMP/plan.txt" | sed 's/^digest: //')" >> "$GITHUB_OUTPUT"
+      - name: Release it
+        if: steps.due.outputs.due == 'true' && env.PUBLISH == 'true'
+        env:
+          APP_ID: ${{ secrets.AGENTS_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
+          DIGEST: ${{ steps.plan.outputs.digest }}
+        run: bun ./scripts/release.ts --plan "$DIGEST" --app
