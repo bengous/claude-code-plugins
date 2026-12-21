@@ -13,8 +13,9 @@
  * was left open, by a red check or a timeout: closing it has the next run try again the same day. One left open on an
  * earlier day is closed with its branch: its plan went with the run that made it, and this one plans again.
  *
- * A release no one started by hand is due in the `LEAD_MS` before the owner's brief alone: nothing tells him of its pull
- * request before that brief, and the run that merges it waits a few hours for his approval, then ends.
+ * A release no one started by hand is due from `LEAD_MS` to `MIN_LEAD_MS` before the owner's brief alone: nothing tells
+ * him of its pull request but that brief, which lists it once green, and the run that merges it waits a few hours for
+ * his approval, then ends.
  */
 
 import { appendFileSync } from "node:fs";
@@ -37,6 +38,12 @@ const CI_LIMITS: WaitLimits = { timeoutMs: 30 * 60_000, pollMs: 15_000 };
  */
 export const LEAD_MS = 3 * 60 * 60_000;
 
+/**
+ * How long before the brief it may open at the latest, since the brief lists a green pull request alone: `CI_LIMITS`,
+ * then half an hour to plan the bumps and run the pull request's checks.
+ */
+export const MIN_LEAD_MS = CI_LIMITS.timeoutMs + 30 * 60_000;
+
 /** What `daily-release.yml` asks: nothing closed on a dry run, the owner's brief hours for a scheduled run. */
 export interface Args {
   readonly dry: boolean;
@@ -57,13 +64,13 @@ export function parseArgs(args: readonly string[]): Args | null {
   return brief === null ? null : { dry: false, brief };
 }
 
-/** Why a scheduled release waits at `now`, null when his brief comes soon enough to list it. */
-export function tooEarly(now: Date, brief: BriefHours): string | null {
+/** Why a scheduled release waits at `now`, null when his next brief would list it while its run still waits for him. */
+export function missesBrief(now: Date, brief: BriefHours): string | null {
   const wait = untilNextHour(now, brief);
 
-  return wait <= LEAD_MS
+  return wait >= MIN_LEAD_MS && wait <= LEAD_MS
     ? null
-    : `the owner's next brief, which lists the release, comes in ${Math.round(wait / 60_000)} min, more than ${LEAD_MS / 60_000}`;
+    : `the owner's next brief, which lists the release, comes in ${Math.round(wait / 60_000)} min, not in ${MIN_LEAD_MS / 60_000} to ${LEAD_MS / 60_000}`;
 }
 
 export interface Due {
@@ -200,13 +207,13 @@ if (import.meta.main) {
 
     const { dry, brief } = args;
     const now = new Date();
-    const early = brief === null ? null : tooEarly(now, brief);
+    const missed = brief === null ? null : missesBrief(now, brief);
 
     const repo = pluginDirAt(process.cwd());
 
     if (repo === null) throw new Error(`not a directory: ${process.cwd()}`);
 
-    const { due, why, stale } = early === null ? await isDue(repo, ghCli, now) : notDue(early);
+    const { due, why, stale } = missed === null ? await isDue(repo, ghCli, now) : notDue(missed);
 
     console.log(`daily-release: ${due ? "due" : "not due"}: ${why}`);
 

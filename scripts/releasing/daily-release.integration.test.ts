@@ -9,7 +9,7 @@ import { gitReadSync } from "../../tools/platform/git.ts";
 import { FACTORY_APP } from "../ci/release-tier.ts";
 import { type PluginDir, pluginDirAt } from "../lib/plugin-sources.ts";
 import type { Gh } from "./ci-wait.ts";
-import { closeStale, isDue, parseArgs, tooEarly } from "./daily-release.ts";
+import { closeStale, isDue, missesBrief, parseArgs } from "./daily-release.ts";
 
 const NOW = new Date(2026, 11, 22, 9);
 
@@ -225,13 +225,15 @@ describe("a release pull request left open", () => {
 describe("a scheduled release", () => {
   const brief = { hours: [19], tz: "Europe/Paris" };
 
-  test("opens in the three hours before the owner's brief alone, which then lists it while its run waits", () => {
-    // 02:23, 15:59, 16:00, 18:59 and 19:00 in Paris.
-    const early = ["01:23", "14:59", "15:00", "17:59", "18:00"].map(
-      (time) => tooEarly(new Date(`2026-12-22T${time}:00Z`), brief) !== null,
+  test("opens from three hours to one before the owner's brief alone, which then lists it green while its run waits", () => {
+    // 02:23, 15:59, 16:00, 17:59, 18:00, 18:01, 18:59 and 19:00 in Paris.
+    const times = ["01:23", "14:59", "15:00", "16:59", "17:00", "17:01", "17:59", "18:00"];
+
+    const opens = times.filter(
+      (time) => missesBrief(new Date(`2026-12-22T${time}:00Z`), brief) === null,
     );
 
-    expect(early).toEqual([true, true, false, false, true]);
+    expect(opens).toEqual(["15:00", "16:59", "17:00"]);
   });
 
   test("is told the brief's hours; one started by hand is not", () => {

@@ -56,7 +56,7 @@ Once switched on, `daily-release.yml` releases what changed once a day, on one a
 
 | What it finds | What it does |
 |---|---|
-| His next brief more than three hours away | Nothing: the brief is what tells him, and the run waits for his approval a few hours alone |
+| His next brief more than three hours away, or less than one | Nothing: the brief is what tells him, it lists the release once green, and the run waits for his approval a few hours alone |
 | No plugin changed since `main`, or `main` moved today already | Nothing: no commit, no pull request, no tag |
 | The push run of CI on `dev`'s head red, or still running after 30 minutes | Nothing; the next run asks again |
 | A `release/` pull request the owner opened | Nothing: his release goes first |

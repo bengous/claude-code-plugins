@@ -6,7 +6,7 @@ name: Daily release
 # workflow's own GITHUB_TOKEN writes starts no workflow, so no check would run. Anything red, or no approval while the
 # run waits, leaves main where it is, and a later run starts again.
 # GitHub serves a schedule a few times a day at hours it chooses, whatever its cron: this one asks every hour, and
-# scripts/releasing/daily-release.ts lets one release a day through, in the three hours before the owner's brief.
+# scripts/releasing/daily-release.ts lets one release a day through, from three hours to one before the owner's brief.
 # The switch: off until the repository variable DAILY_RELEASE is set to on. Started by hand, it runs either way: it
 # prints what a release would publish and writes nothing, unless `publish` is checked. release.ts run by hand works
 # either way too, and leaves this one nothing to do.
@@ -44,7 +44,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       # The day of the changelog's sections and of the one release a day.
       TZ: Europe/Paris
-      # His brief's hours, as owner-brief.yml reads them: a scheduled release opens in the hours before it, so it lists it.
+      # His brief's hours, as owner-brief.yml reads them: a scheduled release opens early enough for it to list it.
       HOURS: ${{ vars.OWNER_BRIEF_HOURS || '19' }}
       ZONE: ${{ vars.OWNER_BRIEF_TZ || 'Europe/Paris' }}
       PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
