@@ -17,7 +17,7 @@ Run it from a checkout of `<REPO>`. The factory's pull requests target the repos
 Ask the owner, in the session, before each of these, and do it only on a yes:
 
 - creating or changing the routine, and writing outside this repository, where the owner versions his routines;
-- `github.ts apply`, which creates the labels, the ruleset and the environment `factory` and changes the repository's merge settings: show him `github.ts plan` first;
+- `github.ts apply`, which creates the labels, the ruleset and the environment `factory`, changes the repository's merge settings and, on a public repository, keeps all but collaborators from commenting, opening an issue or opening a pull request: show him `github.ts plan` first;
 - merging anything into `<BRANCH>`: the owner merges the install's pull request himself, or says yes to it;
 - setting a secret. A secret value never passes through you: the owner types it into `gh secret set` in his own terminal.
 
@@ -147,13 +147,13 @@ The GitHub side has three kinds of step: the automatic ones, which a script take
 "${CLAUDE_PLUGIN_ROOT}/scripts/github.ts" plan --repo <REPO>
 ```
 
-It prints each step it would take, `would` per line, or `identical` when everything is in place: the factory's labels; auto-merge and squash merge allowed; one ruleset on the default branch that requires the checks `test`, `review` and `owner-gate` from GitHub Actions and resolved review threads, allows squash, and has no bypass actor, which it creates or, where the repository already has one, completes in place, every rule it holds kept; and the protected environment `factory`, whose deployment branch is `<BRANCH>` alone. Show the owner the plan, then, on his yes:
+It prints each step it would take, `would` per line, or `identical` when everything is in place: the factory's labels; auto-merge and squash merge allowed; on a public repository, GitHub's interaction limit, which lets collaborators alone comment, open issues and open pull requests; one ruleset on the default branch that requires the checks `test`, `review` and `owner-gate` from GitHub Actions and resolved review threads, allows squash, and has no bypass actor, which it creates or, where the repository already has one, completes in place, every rule it holds kept; and the protected environment `factory`, whose deployment branch is `<BRANCH>` alone. Show the owner the plan, then, on his yes:
 
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/scripts/github.ts" apply --repo <REPO>
 ```
 
-It prints `done` or `failed` and the reason per step; a second run on the same repository prints `identical` and writes nothing. It adds no merge queue, and the factory runs without one: a merge group runs on a branch of its own, which the environment `factory` refuses, so the factory's App cannot sign `owner-gate (signed)` there and the group waits until it times out. `check.ts` reports a merge queue as missing its removal. Nor does it delete a deployment policy of the environment other than `<BRANCH>`'s: `check.ts` names each, with its fix. On a private repository GitHub offers environment secrets on a paid plan alone: without one, the key has nowhere a pull request cannot read it, so tell the owner the gate can be forged there.
+It prints `done` or `failed` and the reason per step; a second run on the same repository prints `identical` and writes nothing. GitHub ends the interaction limit after six months at most: `check.ts` reports it missing from 30 days before its end, with the date, and `apply` sets it again. A limit on the owner's account or organization overrides the repository's: `plan` then prints `not yet` with the call that sets that one, which reaches every public repository of the account, so ask him before it. It adds no merge queue, and the factory runs without one: a merge group runs on a branch of its own, which the environment `factory` refuses, so the factory's App cannot sign `owner-gate (signed)` there and the group waits until it times out. `check.ts` reports a merge queue as missing its removal. Nor does it delete a deployment policy of the environment other than `<BRANCH>`'s: `check.ts` names each, with its fix. On a private repository GitHub offers environment secrets on a paid plan alone: without one, the key has nowhere a pull request cannot read it, so tell the owner the gate can be forged there.
 
 ### Guided
 

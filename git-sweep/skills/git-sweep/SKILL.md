@@ -79,6 +79,9 @@ The audit phase handles all "nothing to clean" detection itself
 - `sweep.agentPrefix` / `sweep.backupPrefix` — classification prefixes
   (defaults `worktree-agent-`, `backup/`; they must not overlap)
 - `sweep.maxAgeDays` — age bound for the containment test (default 180)
+- `sweep.autoAccept` (boolean, default false) — take the recommended option of
+  each category without asking; backups, remote branches and worktrees that all
+  hold ignored files keep their question, and so does the final confirmation
 
 Suggest the right key when a repo needs it (custom trunk name, other branch
 conventions); never set one without the user asking.

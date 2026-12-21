@@ -102,20 +102,29 @@ type RemoteBranchInfo = RemoteMeta & { proof: Proven };
 
 type KeptBranch = { name: string } & Kept;
 
+type Categories = {
+  merged_local: BranchInfo[];
+  orphaned_worktree: BranchInfo[];
+  content_merged: BranchInfo[];
+  backup: BranchInfo[];
+  stale_worktrees: StaleWorktree[];
+  removable_worktrees: RemovableWorktree[];
+  stale_remote: RemoteBranchInfo[];
+  stale_tracking: string[];
+};
+
+// Pruning a tracking ref deletes no work, so it is never asked about.
+type AskedCategory = Exclude<keyof Categories, "stale_tracking">;
+
+type AskedCategories = Record<AskedCategory, boolean>;
+
 export type AuditSuccess = {
   ok: true;
   base: string;
   remote_base: string | null;
-  categories: {
-    merged_local: BranchInfo[];
-    orphaned_worktree: BranchInfo[];
-    content_merged: BranchInfo[];
-    backup: BranchInfo[];
-    stale_worktrees: StaleWorktree[];
-    removable_worktrees: RemovableWorktree[];
-    stale_remote: RemoteBranchInfo[];
-    stale_tracking: string[];
-  };
+  categories: Categories;
+  // Whether the skill asks the user about a category; false on an empty one.
+  ask: AskedCategories;
   kept: KeptBranch[];
   kept_worktrees: KeptWorktree[];
   kept_remote: KeptBranch[];
@@ -544,6 +553,33 @@ async function scanRemote(input: ScanInput): Promise<RemoteScan> {
 }
 
 // ---------------------------------------------------------------------------
+// Questions
+// ---------------------------------------------------------------------------
+
+// sweep.autoAccept takes the recommended option of a category for the user. What
+// it leaves asked: a backup, judged from its log; a remote deletion, which has no
+// undo; and worktrees that all hold ignored files, which have no recommended
+// removal to take.
+function categoriesToAsk(categories: Categories, autoAccept: boolean): AskedCategories {
+  const ask = (name: AskedCategory, whateverTheKey: boolean): boolean =>
+    categories[name].length > 0 && (whateverTheKey || !autoAccept);
+
+  const allHoldIgnoredFiles = categories.removable_worktrees.every(
+    ({ ignored }) => ignored.files.length > 0,
+  );
+
+  return {
+    removable_worktrees: ask("removable_worktrees", allHoldIgnoredFiles),
+    stale_worktrees: ask("stale_worktrees", false),
+    merged_local: ask("merged_local", false),
+    orphaned_worktree: ask("orphaned_worktree", false),
+    content_merged: ask("content_merged", false),
+    backup: ask("backup", true),
+    stale_remote: ask("stale_remote", true),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Manifest hand-off (durable audit -> apply)
 // ---------------------------------------------------------------------------
 
@@ -708,20 +744,23 @@ export async function audit(
     ? await scanRemote(scanInput)
     : { stale_remote: [], kept_remote: [], stale_tracking: [], remote_base: null };
 
+  const categories: Categories = {
+    merged_local: local.merged_local,
+    orphaned_worktree: local.orphaned_worktree,
+    content_merged: local.content_merged,
+    backup: local.backup,
+    stale_worktrees: worktrees.stale,
+    removable_worktrees: local.removable_worktrees,
+    stale_remote: remote.stale_remote,
+    stale_tracking: remote.stale_tracking,
+  };
+
   return {
     ok: true,
     base,
     remote_base: remote.remote_base,
-    categories: {
-      merged_local: local.merged_local,
-      orphaned_worktree: local.orphaned_worktree,
-      content_merged: local.content_merged,
-      backup: local.backup,
-      stale_worktrees: worktrees.stale,
-      removable_worktrees: local.removable_worktrees,
-      stale_remote: remote.stale_remote,
-      stale_tracking: remote.stale_tracking,
-    },
+    categories,
+    ask: categoriesToAsk(categories, config.autoAccept),
     kept: local.kept,
     kept_worktrees: worktrees.kept,
     kept_remote: remote.kept_remote,

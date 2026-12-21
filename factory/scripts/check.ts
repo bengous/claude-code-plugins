@@ -30,11 +30,16 @@ import {
   SIGNED_CHECK,
 } from "./gh.ts";
 import {
+  accountLimitFix,
   APP_SECRETS,
   type AppEnvironment,
   ENVIRONMENT_NAME,
   environmentOf,
   GESTURE,
+  type InteractionLimit,
+  interactionLimitLack,
+  readInteractionLimit,
+  RENEWAL_DAYS,
   type Secrets,
 } from "./github.ts";
 import { isRepo } from "./render.ts";
@@ -49,8 +54,9 @@ const USAGE = `Usage: check.ts --repo <owner/name>
   and the github-flow plugin of its .claude/settings.json, the CI workflow trunk-red.yml
   names, the default branch's rulesets and their bypass actors, the owner-gate (signed) check
   they require from the factory's App, the environment factory that holds the App's key and
-  its deployment branches, the auto-merge and squash merge settings, whether GitHub Actions
-  runs the workflows' actions, and the secret names, the repository's and the environment's.
+  its deployment branches, the auto-merge and squash merge settings, on a public repository
+  the interaction limit to collaborators, missing from ${RENEWAL_DAYS} days before it ends, whether GitHub
+  Actions runs the workflows' actions, and the secret names, the repository's and the environment's.
   Writes nothing; reads secret names only, and reports an item not visible when the token
   cannot read it. The last line counts the items by kind: automatic (github.ts apply),
   guided (github.ts guide) and owner's.
@@ -193,6 +199,8 @@ export type Facts = {
   readonly allowAutoMerge: boolean | null;
   /** `null` when the token may not see the setting. */
   readonly allowSquashMerge: boolean | null;
+  /** `null` on a private repository, which only its collaborators reach. */
+  readonly interactionLimit: InteractionLimit | null;
   readonly labels: ReadonlySet<string>;
   /** Each required file the default branch holds, with its text. */
   readonly files: ReadonlyMap<string, string>;
@@ -442,6 +450,30 @@ function environmentItem({ repo, defaultBranch, environment }: Facts): Judged {
   };
 }
 
+/** The limit that keeps all but collaborators from commenting; none is asked of a private repository. */
+function interactionLimitItems({ repo, interactionLimit }: Facts): Judged[] {
+  if (interactionLimit === null) return [];
+
+  const name = "interaction limit: collaborators alone comment, open issues and open pull requests";
+  const fix = accountLimitFix(repo, interactionLimit) ?? apply(repo);
+
+  if (interactionLimit.kind === "hidden") {
+    return [{ name: `${name} (not visible: ${interactionLimit.reason})`, ok: false, fix }];
+  }
+
+  const lack = interactionLimitLack(interactionLimit);
+
+  if (lack !== null) return [{ name: `${name} (${lack})`, ok: false, fix }];
+
+  return [
+    {
+      name: interactionLimit.kind === "set" ? `${name}, until ${interactionLimit.ends}` : name,
+      ok: true,
+      fix,
+    },
+  ];
+}
+
 function ciItems(facts: Facts): Judged[] {
   const { ci, rules } = facts;
   const branch = facts.defaultBranch;
@@ -619,6 +651,7 @@ export function evaluate(facts: Facts): Item[] {
       ok: facts.allowSquashMerge === true,
       fix: automatic,
     },
+    ...interactionLimitItems(facts),
     environmentItem(facts),
   ];
 
@@ -777,20 +810,22 @@ async function readFacts(repo: string): Promise<Facts> {
   const branch = repository.defaultBranch;
   const required = requiredFiles();
 
-  const [labels, ruleLines, secrets, token, actions, texts, environment] = await Promise.all([
-    gh(["api", `repos/${repo}/labels`, "--paginate", "--jq", ".[].name"]),
-    gh(["api", `repos/${repo}/rules/branches/${branch}`, "--paginate", "--jq", RULES_JQ]),
-    ghAnswer(["secret", "list", "--repo", repo, "--json", "name", "--jq", ".[].name"]),
-    ghAnswer([
-      "api",
-      `repos/${repo}/actions/permissions/workflow`,
-      "--jq",
-      ".default_workflow_permissions",
-    ]),
-    ghAnswer(["api", `repos/${repo}/actions/permissions`, "--jq", ACTIONS_JQ]),
-    Promise.all(required.map((path) => fileOf(repo, branch, path))),
-    environmentOf(repo, true),
-  ]);
+  const [labels, ruleLines, secrets, token, actions, texts, environment, interactionLimit] =
+    await Promise.all([
+      gh(["api", `repos/${repo}/labels`, "--paginate", "--jq", ".[].name"]),
+      gh(["api", `repos/${repo}/rules/branches/${branch}`, "--paginate", "--jq", RULES_JQ]),
+      ghAnswer(["secret", "list", "--repo", repo, "--json", "name", "--jq", ".[].name"]),
+      ghAnswer([
+        "api",
+        `repos/${repo}/actions/permissions/workflow`,
+        "--jq",
+        ".default_workflow_permissions",
+      ]),
+      ghAnswer(["api", `repos/${repo}/actions/permissions`, "--jq", ACTIONS_JQ]),
+      Promise.all(required.map((path) => fileOf(repo, branch, path))),
+      environmentOf(repo, true),
+      readInteractionLimit(repo, repository.isPrivate),
+    ]);
 
   const rules = parseRuleLines(ruleLines);
 
@@ -816,6 +851,7 @@ async function readFacts(repo: string): Promise<Facts> {
   return {
     repo,
     ...repository,
+    interactionLimit,
     labels: new Set(lines(labels)),
     files,
     hooksInstalled: installed?.hooks ?? false,

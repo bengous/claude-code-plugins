@@ -28,6 +28,7 @@ export type SweepConfig = ProtectionConfig & {
   agentPrefix: string;
   backupPrefix: string;
   maxAgeDays: number;
+  autoAccept: boolean;
 };
 
 const multi = (result: { stdout: string; exitCode: number }): string[] =>
@@ -43,12 +44,13 @@ export async function readProtectionConfig(): Promise<ProtectionConfig> {
 }
 
 export async function readSweepConfig(): Promise<SweepConfig | { error: string }> {
-  const [protection, base, agentPrefix, backupPrefix, maxAge] = await Promise.all([
+  const [protection, base, agentPrefix, backupPrefix, maxAge, autoAccept] = await Promise.all([
     readProtectionConfig(),
     git("config", "--get", "sweep.base"),
     git("config", "--get", "sweep.agentPrefix"),
     git("config", "--get", "sweep.backupPrefix"),
     git("config", "--get", "sweep.maxAgeDays"),
+    git("config", "--type=bool", "--get", "sweep.autoAccept"),
   ]);
 
   let maxAgeDays = DEFAULT_MAX_AGE_DAYS;
@@ -61,6 +63,11 @@ export async function readSweepConfig(): Promise<SweepConfig | { error: string }
     }
 
     maxAgeDays = parseInt(maxAge.stdout, 10);
+  }
+
+  // Git dies with 128 on a value that is no boolean; an unset key exits 1.
+  if (autoAccept.exitCode === 128) {
+    return { error: `invalid sweep.autoAccept (expected a boolean): ${autoAccept.stderr}` };
   }
 
   const agent =
@@ -85,6 +92,7 @@ export async function readSweepConfig(): Promise<SweepConfig | { error: string }
     agentPrefix: agent,
     backupPrefix: backup,
     maxAgeDays,
+    autoAccept: autoAccept.stdout === "true",
   };
 }
 

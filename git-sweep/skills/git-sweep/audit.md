@@ -227,10 +227,18 @@ if --include-remote was passed and audit_json.remote_base is null:
 
 ### 2b. Ask, grouped
 
-Build one question per non-empty category, then send them **in a single
-`AskUserQuestion` call** (the tool takes up to 4 questions). With more than 4
-categories, send successive calls of 4. Do not ask one category at a time.
-`stale_tracking` is never asked about — see 2c.
+`audit_json.ask` says which categories to ask about: every non-empty one, or
+fewer when the repository sets `sweep.autoAccept`. Build one question per
+category whose `ask` is `true`, then send them **in a single `AskUserQuestion`
+call** (the tool takes up to 4 questions). With more than 4 categories, send
+successive calls of 4. Do not ask one category at a time. `stale_tracking` is
+never asked about — see 2c.
+
+A non-empty category whose `ask` is `false` is one `sweep.autoAccept` answers
+for the user: ask nothing, take its Recommended option from the table below, and
+say so, one line per category, naming what that option leaves in place. The key
+answers these categories only: the others still get their question, and apply.md
+still asks before anything runs. When no `ask` is `true`, go to 2c.
 
 A reply that picks no option (the question card dismissed, a message typed
 instead) answers only the questions of the call it replies to: map it onto
