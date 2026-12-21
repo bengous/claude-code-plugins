@@ -72,6 +72,14 @@ describe("scopeOf", () => {
     });
   });
 
+  test("the settings run everything unless the change is known to spare the kits", () => {
+    expect(scopeOf([".claude/settings.json"]).kind).toBe("all");
+    expect(scopeOf([".claude/settings.json"], false)).toEqual({
+      kind: "units",
+      units: ["factory"],
+    });
+  });
+
   test("is the units the paths touch, each once, sorted", () => {
     expect(scopeOf(["vellum/a.ts", "todos/b.ts", "todos/c.ts", "README.md"])).toEqual({
       kind: "units",
@@ -296,11 +304,27 @@ describe("currentScope", () => {
       },
     );
 
-    test("of a key a kit reads, beside its permissions, runs everything", async () => {
+    test("measured on its commits is judged on HEAD, not on an uncommitted key", async () => {
+      write(SETTINGS, JSON.stringify({ ...settings, permissions: {} }));
+      commit("Allow a command");
       write(SETTINGS, JSON.stringify({ ...settings, permissions: {}, disableAllHooks: true }));
 
+      expect(await currentScope(root, "dev", NO_ACTIONS, "commits")).toEqual({
+        kind: "units",
+        units: ["factory"],
+      });
       expect(await currentScope(root, "dev", NO_ACTIONS)).toEqual(everything);
     });
+
+    test.each(["working-tree", "commits"] as const)(
+      "of a key a kit reads, committed beside its permissions, runs everything: %s",
+      async (measured) => {
+        write(SETTINGS, JSON.stringify({ ...settings, permissions: {}, disableAllHooks: true }));
+        commit("Turn the hooks off");
+
+        expect(await currentScope(root, "dev", NO_ACTIONS, measured)).toEqual(everything);
+      },
+    );
 
     test.each(["{ not json", "null"])("that leaves %s runs everything", async (text) => {
       write(SETTINGS, text);
