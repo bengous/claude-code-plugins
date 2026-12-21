@@ -686,7 +686,12 @@ describe("a release with bumps", () => {
 
       pushDev();
       answerVellumMinor();
-      answer("other", { level: "patch", reason: "a fix", summary: "b fixed" });
+      answer("other", {
+        level: "patch",
+        reason: "a fix",
+        summary: "b fixed",
+        body: "### Fixed\n\n- B.",
+      });
 
       const plan = await sealedPlan(target);
       const bumps: readonly object[] = plan.bumps;
@@ -712,7 +717,7 @@ describe("a release with bumps", () => {
           level: "patch",
           reason: "a fix",
           summary: "b fixed",
-          section: null,
+          section: "## 1.0.1 - 2026-10-20\n\n### Fixed\n\n- B.",
         },
       ]);
       expect(readFileSync(join(root, "claude.log"), "utf8")).toBe("unset\nunset\n");
@@ -733,9 +738,14 @@ describe("a release with bumps", () => {
         `── other 1.0.1 ${"─".repeat(85)}`,
         "  chore(other): 1.0.1, b fixed",
         "  why  a fix",
+        "  CHANGELOG.md",
+        "  │ ### Fixed",
+        "  │",
+        "  │ - B.",
         "",
         "Commit  chore(release): vellum@0.2.0, other@1.0.1",
         "Tags    vellum-v0.2.0 on its bump commit",
+        "        other-v1.0.1 on its bump commit",
       ]);
 
       const hub = github(approve);
@@ -794,9 +804,15 @@ describe("a release with bumps", () => {
       );
       expect(git(origin, "show", "--name-only", "--format=", head).split("\n")).toEqual([
         "other/.claude-plugin/plugin.json",
+        "other/CHANGELOG.md",
         "vellum/.claude-plugin/plugin.json",
         "vellum/CHANGELOG.md",
       ]);
+      expect(git(origin, "show", `${head}:other/CHANGELOG.md`)).toBe(
+        "# Changelog\n\nWhat each version of other changed for the person using it, newest first.\n\n## 1.0.1 - 2026-10-20\n\n### Fixed\n\n- B.",
+      );
+      expect(git(origin, "rev-parse", "refs/tags/other-v1.0.1^{commit}")).toBe(head);
+      expect(tagMessage("other-v1.0.1")).toBe("## 1.0.1 - 2026-10-20\n\n### Fixed\n\n- B.");
       expect(git(origin, "show", `${head}:other/.claude-plugin/plugin.json`)).toBe(
         '{"name":"other","version":"1.0.1"}',
       );

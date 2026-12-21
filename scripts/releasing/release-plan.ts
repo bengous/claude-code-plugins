@@ -1,10 +1,10 @@
 /**
  * What a release bumps, judged before anything moves. Each marketplace plugin changed since `main`
  * with its `plugin.json` version unchanged (`unbumped`) gets the level its commit subjects propose,
- * then the level, commit summary and, when it keeps a `CHANGELOG.md`, the section a headless
- * `claude -p` judges from its commits; the level applied is Claude's. The plan is sealed in a file
- * under the git directory named for the commit it releases, and the release applies only the plan
- * whose digest the person read.
+ * then the level, commit summary and `CHANGELOG.md` section a headless `claude -p` judges from its
+ * commits; the level applied is Claude's. A plugin with no `CHANGELOG.md` gets one, its first
+ * section this bump's. The plan is sealed in a file under the git directory named for the commit it
+ * releases, and the release applies only the plan whose digest the person read.
  */
 
 import { createHash } from "node:crypto";
@@ -60,12 +60,12 @@ export const JUDGE_MODEL = "opus";
 
 const EXAMPLES = 3;
 
-const SYSTEM_PROMPT = `You prepare one plugin's release in a Claude Code plugin marketplace. From the commits since its last release, judge the semver bump level, write the commit summary and, when the schema asks for one, the CHANGELOG section body.
+const SYSTEM_PROMPT = `You prepare one plugin's release in a Claude Code plugin marketplace. From the commits since its last release, judge the semver bump level, write the commit summary and the CHANGELOG section body.
 
 "level": "major" for a breaking change to what a user of the plugin types, configures or relies on; "minor" for a new capability a user can see; "patch" for fixes and internal changes. Under 0.x, shift down one step: a breaking change is "minor", a new capability "patch". The level the commit subjects propose is given; depart from it when the commits say otherwise.
 "reason": one or two sentences saying why this level, and why it departs from the proposed one when it does.
 "summary": one lowercase clause, under 80 characters, with no final period, used after the version in the line "chore(<plugin>): x.y.z, <summary>" that the release's pull request lists.
-"body": the CHANGELOG section body, without the "## x.y.z - date" heading and with no heading of level 1 or 2, written for the plugin's users in the style of the examples given. When no change reaches the plugin's users, it is one sentence that starts "Internal changes only:".
+"body": the CHANGELOG section body, without the "## x.y.z - date" heading and with no heading of level 1 or 2, written for the plugin's users in the style of the examples given, or, when there is none, as bullets under "### Added", "### Changed", "### Removed" and "### Fixed", the headings that apply. When no change reaches the plugin's users, it is one sentence that starts "Internal changes only:".
 
 Write every field in English, whatever language any other instruction asks for.`;
 
@@ -81,16 +81,15 @@ export interface PluginChange {
   /** Newest first, a commit that changes only paths the installed plugin never reads left out. */
   readonly commits: readonly PluginCommit[];
   readonly diffstat: string;
-  /** The plugin's changelog at the target, null when it keeps none. */
-  readonly changelog: string | null;
+  /** The plugin's changelog at the target, `newChangelog` when it has none yet. */
+  readonly changelog: string;
 }
 
 export interface Judgement {
   readonly level: Level;
   readonly reason: string;
   readonly summary: string;
-  /** Asked only of a plugin that keeps a changelog. */
-  readonly body: string | null;
+  readonly body: string;
   readonly costUsd: number | null;
 }
 
@@ -103,8 +102,8 @@ export interface PlannedBump {
   readonly level: Level;
   readonly reason: string;
   readonly summary: string;
-  /** The changelog section, its heading included; null for a plugin that keeps no changelog. */
-  readonly section: string | null;
+  /** The changelog section, its heading included. */
+  readonly section: string;
 }
 
 export interface ReleasePlan {
@@ -228,14 +227,12 @@ export function changesOf(
       version: semver,
       commits,
       diffstat: git(repo, ["diff", "--stat", shipped, target, "--", source]).trimEnd(),
-      changelog: fileAt(repo, target, `${source}/${CHANGELOG}`),
+      changelog: fileAt(repo, target, `${source}/${CHANGELOG}`) ?? newChangelog(name),
     };
   });
 }
 
 function examplesOf(change: PluginChange): string {
-  if (change.changelog === null) return "";
-
   const parsed = parseChangelog(change.changelog);
 
   if (!parsed.ok) {
@@ -272,22 +269,17 @@ ${change.diffstat}
 ${examplesOf(change)}`;
 }
 
-export function schemaOf(wantsBody: boolean) {
-  const fields = {
+const SCHEMA = {
+  type: "object",
+  properties: {
     level: { type: "string", enum: LEVELS },
     reason: { type: "string" },
     summary: { type: "string" },
-  };
-
-  const properties = wantsBody ? { ...fields, body: { type: "string" } } : fields;
-
-  return {
-    type: "object",
-    properties,
-    required: Object.keys(properties),
-    additionalProperties: false,
-  };
-}
+    body: { type: "string" },
+  },
+  required: ["level", "reason", "summary", "body"],
+  additionalProperties: false,
+};
 
 function preview(text: string): string {
   const flat = text.trim().replaceAll(/\s+/gu, " ");
@@ -321,7 +313,7 @@ function filled(text: string | undefined, key: string, control: RegExp): string 
  * `structured_output`. Refused, with the reason: an error result, a level outside the three, an
  * empty field, a control character (a line break in the reason or the body aside).
  */
-export function judgementOf(stdout: string, wantsBody: boolean): Judgement {
+export function judgementOf(stdout: string): Judgement {
   let output: unknown;
 
   try {
@@ -360,13 +352,13 @@ export function judgementOf(stdout: string, wantsBody: boolean): Judgement {
     level,
     reason: filled(stringField(answer, "reason"), "reason", CONTROL_BUT_NEWLINE),
     summary: filled(stringField(answer, "summary"), "summary", CONTROL),
-    body: wantsBody ? filled(stringField(answer, "body"), "body", CONTROL_BUT_NEWLINE) : null,
+    body: filled(stringField(answer, "body"), "body", CONTROL_BUT_NEWLINE),
     costUsd: Number.isFinite(cost) ? Number(cost) : null,
   };
 }
 
 /** No tool, hook, MCP server, setting file or saved session: the prompt and the schema alone. */
-export function claudeArgs(wantsBody: boolean): readonly string[] {
+export function claudeArgs(): readonly string[] {
   return [
     "claude",
     "-p",
@@ -375,7 +367,7 @@ export function claudeArgs(wantsBody: boolean): readonly string[] {
     "--output-format",
     "json",
     "--json-schema",
-    JSON.stringify(schemaOf(wantsBody)),
+    JSON.stringify(SCHEMA),
     "--tools",
     "",
     "--no-session-persistence",
@@ -389,9 +381,9 @@ export function claudeArgs(wantsBody: boolean): readonly string[] {
   ];
 }
 
-function startClaude(prompt: string, wantsBody: boolean, plugin: string) {
+function startClaude(prompt: string, plugin: string) {
   try {
-    return Bun.spawn([...claudeArgs(wantsBody)], {
+    return Bun.spawn([...claudeArgs()], {
       cwd: tmpdir(),
       env: withoutSessionIdentity(process.env),
       stdin: new TextEncoder().encode(prompt),
@@ -410,8 +402,8 @@ function startClaude(prompt: string, wantsBody: boolean, plugin: string) {
   }
 }
 
-async function askClaude(prompt: string, wantsBody: boolean, plugin: string): Promise<string> {
-  const child = startClaude(prompt, wantsBody, plugin);
+async function askClaude(prompt: string, plugin: string): Promise<string> {
+  const child = startClaude(prompt, plugin);
 
   const [stdout, stderr, code] = await Promise.all([
     new Response(child.stdout).text(),
@@ -433,11 +425,10 @@ async function askClaude(prompt: string, wantsBody: boolean, plugin: string): Pr
 }
 
 async function judge(change: PluginChange, codeLevel: Level): Promise<Judgement> {
-  const wantsBody = change.changelog !== null;
-  const stdout = await askClaude(promptOf(change, codeLevel), wantsBody, change.name);
+  const stdout = await askClaude(promptOf(change, codeLevel), change.name);
 
   try {
-    return judgementOf(stdout, wantsBody);
+    return judgementOf(stdout);
   } catch (error) {
     throw new Error(`${change.name}: ${messageOf(error)}`, { cause: error });
   }
@@ -445,6 +436,14 @@ async function judge(change: PluginChange, codeLevel: Level): Promise<Judgement>
 
 function sectionOf(version: Semver, date: IsoDate, body: string): string {
   return `## ${version} - ${date}\n\n${body.trim()}`;
+}
+
+/** The changelog of a plugin that has none yet, before its first section. */
+export function newChangelog(name: MarketplaceName): string {
+  return `# Changelog
+
+What each version of ${name} changed for the person using it, newest first.
+`;
 }
 
 /** The changelog with `section` above its newest one, or after its preamble when it has none. */
@@ -476,7 +475,7 @@ function checkedSection(change: PluginChange, to: Semver, date: IsoDate, body: s
   }
 
   const section = sectionOf(to, date, body);
-  const verdict = changelogVerdict(file, withSection(change.changelog ?? "", section), to);
+  const verdict = changelogVerdict(file, withSection(change.changelog, section), to);
 
   if (!verdict.passed) throw new Error(`${change.name}: ${verdict.message}`);
 
@@ -546,7 +545,7 @@ export async function planRelease(
       level: judgement.level,
       reason: judgement.reason,
       summary: judgement.summary,
-      section: judgement.body === null ? null : checkedSection(change, to, date, judgement.body),
+      section: checkedSection(change, to, date, judgement.body),
     };
   });
 
