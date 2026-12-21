@@ -92,6 +92,14 @@ type World = {
 /** A call the test holds: `reached` once it comes, and it goes on once `release` is called. */
 type Hold = { readonly reached: Promise<void>; readonly release: () => void };
 
+/**
+ * The spelling the expectations use for a path an `fs.*` hook receives: the engine resolves a path
+ * for its platform first, so on Windows `/work/x` arrives as `D:\work\x`.
+ */
+function asWritten(path: string): string {
+  return path.replace(/^[A-Za-z]:/u, "").replaceAll("\\", "/");
+}
+
 const STATE = "/work/.claude/griller/session-1.json";
 
 const TRANSCRIPT = "/work/.claude/griller/session-1.md";
@@ -182,19 +190,20 @@ async function started(
   on("session.messages", () => ({ value: messages }));
   on("session.root", () => ({ value: "/work" }));
   on("session.id", () => ({ value: id }));
-  on("fs.exists", (_$, e) => ({ value: files.has(e.path) }));
-  on("fs.read", (_$, e) => ({ value: files.get(e.path) ?? "" }));
+  on("fs.exists", (_$, e) => ({ value: files.has(asWritten(e.path)) }));
+  on("fs.read", (_$, e) => ({ value: files.get(asWritten(e.path)) ?? "" }));
   on("fs.write", async (_$, e) => {
-    await holds.get(e.path)?.();
-    const left = failing.get(e.path) ?? 0;
+    const path = asWritten(e.path);
+    await holds.get(path)?.();
+    const left = failing.get(path) ?? 0;
 
     if (left > 0) {
-      failing.set(e.path, left - 1);
+      failing.set(path, left - 1);
 
-      return { deny: `${e.path}: over 4 MiB` };
+      return { deny: `${path}: over 4 MiB` };
     }
 
-    files.set(e.path, e.text);
+    files.set(path, e.text);
 
     return { value: undefined };
   });
