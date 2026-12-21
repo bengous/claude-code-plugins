@@ -227,14 +227,11 @@ function hostOf($: EngineInterface): Host {
     list: (path) => $.fs.list(path),
     cwd: () => $.session.cwd(),
     ask: (question, options) => $.ui.ask(question, options),
-    place: async (path) => {
-      const absolute = path.startsWith("/") ? path : `${await $.session.cwd()}/${path}`;
-
-      return await $.fs.stat(absolute, { resolve: true }).then(
+    place: (path) =>
+      $.fs.stat(path, { resolve: true }).then(
         (stat) => stat.realPath ?? null,
         () => null,
-      );
-    },
+      ),
     exists: (path) => $.fs.exists(path),
     mapRecord: async (folder) => {
       const { value, version } = await $.store.get(mapKey(folder), { isVersioned: true });
@@ -366,7 +363,10 @@ export const register: Register = (on) => {
     const { folder } = placed;
     const cwd = await host.place(await host.cwd());
 
-    if (cwd !== null && (folder === cwd || isUnder(cwd, folder, "/"))) return placed;
+    // Two answers of `realPath`: on Windows both start with a drive and hold `\`.
+    const sep = cwd?.startsWith("/") === true ? "/" : "\\";
+
+    if (cwd !== null && (folder === cwd || isUnder(cwd, folder, sep))) return placed;
 
     const answer = await host
       .ask(

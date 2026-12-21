@@ -24,6 +24,7 @@ import {
   settled,
   STARTS,
   type Stored,
+  WINDOWS_CWD,
   world,
 } from "./fixtures.ts";
 import { CLAIM_MS, CRASH_WINDOW_MS, CRASHES, HEARTBEAT_MS, QUOTED_AT_MOST } from "./register.ts";
@@ -1046,5 +1047,52 @@ describe("a map folder outside the session's folder", () => {
 
     expect(seen.asked).toEqual([]);
     expect(seen.runs.map((ran) => ran.cwd)).toEqual([ELSEWHERE]);
+  });
+});
+
+describe("a session on Windows", () => {
+  const WINDOWS_MAP = `${WINDOWS_CWD}\\docs\\map`;
+  const WINDOWS_ELSEWHERE = "C:\\elsewhere\\map";
+
+  for (const folder of ["docs/map", WINDOWS_MAP, "C:/work/repo/docs/map"]) {
+    test(`atlas_check runs the project's own map unasked, named ${folder}`, async ($, on) => {
+      const seen = world(on);
+      seen.cwd = WINDOWS_CWD;
+      seen.answer = () => ({ stdout: "map: ok" });
+
+      expect(await $.tool.call({ tool: "mcp__atlas__atlas_check", folder })).toEqual({
+        result: "map: ok",
+      });
+      expect(seen.asked).toEqual([]);
+      expect(seen.runs.map((ran) => ran.cwd)).toEqual([WINDOWS_MAP]);
+    });
+  }
+
+  test("atlas_check runs nothing outside the session's folder where nobody can be asked", async ($, on) => {
+    const seen = world(on, { files: [...MAPS, `${ELSEWHERE}/atlas.config.ts`] });
+    seen.cwd = WINDOWS_CWD;
+
+    expect(
+      await $.tool.call({ tool: "mcp__atlas__atlas_check", folder: WINDOWS_ELSEWHERE }),
+    ).toEqual({
+      deny: `atlas: ${WINDOWS_ELSEWHERE} is outside this session's folder and no board of this session shows it; nobody could be asked to run its code`,
+    });
+    expect(seen.runs).toEqual([]);
+  });
+
+  test("/atlas:board shows a map named by its absolute path", async ($, on) => {
+    const seen = world(on);
+    seen.cwd = WINDOWS_CWD;
+    const result = await settled(seen, $.skill.prompt(board("C:/work/repo/docs/map")));
+
+    expect(result.text).toContain(`atlas shows the map ${WINDOWS_MAP}.`);
+  });
+
+  test("/atlas:board with no folder shows the one map folder under the session's", async ($, on) => {
+    const seen = world(on, { files: [`${MAP}/atlas.config.ts`] });
+    seen.cwd = WINDOWS_CWD;
+    await settled(seen, $.skill.prompt(board()));
+
+    expect(seen.children.map((child) => child.folder)).toEqual([WINDOWS_MAP]);
   });
 });
