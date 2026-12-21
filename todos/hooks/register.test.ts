@@ -825,6 +825,18 @@ test("the band yields to a survey", async ($, on) => {
   expect(await ui.find({ type: "Text", text: "todos" })).toBeUndefined();
 });
 
+test(
+  "/todos with nothing to list says so to Claude too",
+  { options: { markers: "XXX" } },
+  async ($, on) => {
+    stubRepo(on, { files: new Map() });
+    const answer = await $.command.run(TODOS);
+
+    expect(answer).toEqual({ text: "No TODOs in this repository." });
+    expect(await texts(await $.ui.mount(BAND))).not.toContain("todos");
+  },
+);
+
 test("/todos outside a git repository says so", async ($, on) => {
   stubRepo(on, { isRepo: false });
   const answer = await $.command.run(TODOS);

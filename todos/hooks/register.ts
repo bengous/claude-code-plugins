@@ -114,8 +114,13 @@ function kept(scan: ScanResult): TodoScan {
   };
 }
 
+/** Nothing to list: no band is drawn. */
+function isEmpty(scan: TodoScan): boolean {
+  return scan.total === 0 && scan.findings.length === 0;
+}
+
 function countText(scan: TodoScan, mineOnly: boolean): string {
-  if (scan.total === 0 && scan.findings.length === 0) return "No TODOs in this repository.";
+  if (isEmpty(scan)) return "No TODOs in this repository.";
   const counted = `${scan.total} ${scan.total === 1 ? "TODO" : "TODOs"} above the prompt`;
   const mine = mineOnly ? `, ${scan.mineTotal} of them yours` : "";
 
@@ -177,7 +182,7 @@ async function refresh(
 
   if (reveal) {
     await update($, windowOffset, () => 0);
-    await update($, isVisible, () => state.total > 0 || state.findings.length > 0);
+    await update($, isVisible, () => !isEmpty(state));
   }
 
   return state;
@@ -331,8 +336,10 @@ export const register: Register = (on, options) => {
 
       if (scan === null) return { text: "Not inside a git repository." };
 
+      const text = countText(scan, await read($, isMineOnly));
+
       // The count sums up a band the model never sees. The answers that say why there is no band stay in its requests.
-      return { text: countText(scan, await read($, isMineOnly)), isTextDisplayOnly: true };
+      return isEmpty(scan) ? { text } : { text, isTextDisplayOnly: true };
     } catch (error) {
       return { text: messageOf(error) };
     }
@@ -441,12 +448,7 @@ export const register: Register = (on, options) => {
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
     const scan = await read($, scanState);
 
-    if (
-      e.props.hasSurvey ||
-      scan === null ||
-      (scan.total === 0 && scan.findings.length === 0) ||
-      !(await read($, isVisible))
-    ) {
+    if (e.props.hasSurvey || scan === null || isEmpty(scan) || !(await read($, isVisible))) {
       return await next(e);
     }
 
