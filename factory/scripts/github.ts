@@ -19,14 +19,19 @@ import {
 } from "./gh.ts";
 import { isRepo } from "./render.ts";
 
+/** `check.ts` asks for the interaction limit again, and `apply` sets it again, once it ends within this many days. */
+export const RENEWAL_DAYS = 30;
+
 const USAGE = `Usage: github.ts plan --repo <owner/name> [--app-id <id>]
        github.ts apply --repo <owner/name> [--app-id <id>]
        github.ts guide --repo <owner/name>
 
   plan   reads, through gh, what the factory sets on GitHub by itself and prints each step it
-         would take: the labels, auto-merge and squash merge, the default branch's ruleset,
-         and the protected environment factory with its deployment branch, the default one
-         alone. A step already in place prints identical. Writes nothing.
+         would take: the labels, auto-merge and squash merge, on a public repository the
+         interaction limit that lets collaborators alone comment, open issues and open pull
+         requests, set for six months and again in its last ${RENEWAL_DAYS} days, the default branch's
+         ruleset, and the protected environment factory with its deployment branch, the default
+         one alone. A step already in place prints identical. Writes nothing.
          --app-id, the App ID of the factory's App, adds to the ruleset the check
          owner-gate (signed) from that App alone, once the environment factory holds
          AGENTS_APP_ID and AGENTS_APP_KEY: required before, it would hold every pull request.
@@ -109,6 +114,22 @@ export type AppEnvironment =
       readonly secrets: Secrets;
     };
 
+/**
+ * Who may comment, open an issue or open a pull request on a public repository, and until when: `origin` is
+ * `repository`, or the account whose own limit overrides it.
+ */
+export type InteractionLimit =
+  | { readonly kind: "none" }
+  | { readonly kind: "hidden"; readonly reason: string }
+  | {
+      readonly kind: "set";
+      readonly limit: string;
+      readonly origin: string;
+      /** The day it ends, `YYYY-MM-DD`. */
+      readonly ends: string;
+      readonly daysLeft: number;
+    };
+
 /** What `plan` reads of a repository. */
 export type State = {
   readonly repo: string;
@@ -116,6 +137,8 @@ export type State = {
   readonly labels: ReadonlySet<string>;
   readonly allowAutoMerge: boolean;
   readonly allowSquashMerge: boolean;
+  /** `null` on a private repository, which only its collaborators reach. */
+  readonly interactionLimit: InteractionLimit | null;
   /** What every ruleset on the default branch requires, an organization's included. */
   readonly rules: BranchRules;
   /** The repository's ruleset that targets the default branch alone, which `apply` completes; `null` for none. */
@@ -131,6 +154,8 @@ export type Step = {
   readonly method: "POST" | "PUT" | "PATCH";
   readonly path: string;
   readonly body: unknown;
+  /** Reads GitHub's answer to the call: why the step does not hold though the call passed, or `null`. */
+  readonly refusal?: (answer: string) => string | null;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -238,6 +263,82 @@ export function signerOf({ appId, environment }: State): string | null {
     : null;
 }
 
+/** The interaction limit from GitHub's answer, whose body is empty when there is none. */
+export function interactionLimitOf(answer: GhAnswer, now: Date): InteractionLimit {
+  if (answer.kind === "failed") return { kind: "hidden", reason: answer.reason };
+
+  const parsed: unknown = answer.stdout.trim() === "" ? {} : JSON.parse(answer.stdout);
+
+  if (isRecord(parsed) && Object.keys(parsed).length === 0) return { kind: "none" };
+
+  const end = isRecord(parsed) ? Date.parse(String(parsed["expires_at"])) : Number.NaN;
+
+  if (
+    !isRecord(parsed) ||
+    typeof parsed["limit"] !== "string" ||
+    typeof parsed["origin"] !== "string" ||
+    Number.isNaN(end)
+  ) {
+    throw new Error(`the interaction limit query printed ${JSON.stringify(answer.stdout)}`);
+  }
+
+  return {
+    kind: "set",
+    limit: parsed["limit"],
+    origin: parsed["origin"],
+    ends: new Date(end).toISOString().slice(0, 10),
+    daysLeft: Math.floor((end - now.getTime()) / 86_400_000),
+  };
+}
+
+/** What a limit the token could read lacks, or `null` when it keeps all but collaborators out for long enough. */
+export function interactionLimitLack(
+  limit: Exclude<InteractionLimit, { kind: "hidden" }>,
+): string | null {
+  if (limit.kind === "none") return "none is set";
+
+  if (limit.limit !== "collaborators_only") return `it is ${limit.limit}, wider than collaborators`;
+
+  return limit.daysLeft <= RENEWAL_DAYS ? `it ends on ${limit.ends}` : null;
+}
+
+/** The command that sets the limit of the account that owns `repo`, when that account's own limit overrides the repository's. */
+export function accountLimitFix(repo: string, limit: InteractionLimit): string | null {
+  if (limit.kind !== "set" || limit.origin === "repository") return null;
+
+  const account = limit.origin === "organization" ? `orgs/${repo.split("/")[0] ?? ""}` : "user";
+
+  return `gh api -X PUT ${account}/interaction-limits -f limit=collaborators_only -f expiry=six_months: the ${limit.origin}'s limit overrides the repository's, for every public repository it owns`;
+}
+
+function interactionLimitSteps({ repo, interactionLimit }: State): Step[] {
+  if (interactionLimit === null || interactionLimit.kind === "hidden") return [];
+
+  const lack = interactionLimitLack(interactionLimit);
+
+  if (lack === null || accountLimitFix(repo, interactionLimit) !== null) return [];
+
+  const path = `repos/${repo}/interaction-limits`;
+
+  return [
+    {
+      name: `let collaborators alone comment, open issues and open pull requests, for six months: ${lack}`,
+      method: "PUT",
+      path,
+      body: { limit: "collaborators_only", expiry: "six_months" },
+      // GitHub does not document whether setting a limit again moves its end date.
+      refusal: (stdout) => {
+        const after = interactionLimitOf({ kind: "ok", stdout }, new Date());
+        const still = after.kind === "hidden" ? after.reason : interactionLimitLack(after);
+
+        return still === null
+          ? null
+          : `GitHub took the call and the limit still falls short, ${still}; remove it with gh api -X DELETE ${path}, then run apply again`;
+      },
+    },
+  ];
+}
+
 /** Every write the factory's GitHub side lacks, in the order `apply` takes them. */
 export function plan(state: State): Step[] {
   const { repo, defaultBranch } = state;
@@ -336,7 +437,7 @@ export function plan(state: State): Step[] {
               ]),
         ];
 
-  return [...labels, ...settings, ...ruleset, ...environmentSteps];
+  return [...labels, ...settings, ...interactionLimitSteps(state), ...ruleset, ...environmentSteps];
 }
 
 /** Whether a ruleset targets the default branch and no other, so the factory's rules added to it reach no other branch. */
@@ -362,6 +463,19 @@ export function formatPlan(steps: readonly Step[], state: State): string {
         ]
       : [];
 
+  const limit = state.interactionLimit;
+  const accountFix = limit === null ? null : accountLimitFix(state.repo, limit);
+  const lack = limit === null || limit.kind === "hidden" ? null : interactionLimitLack(limit);
+
+  const limited =
+    limit?.kind === "hidden"
+      ? [
+          `not visible  the interaction limit: ${limit.reason}; run github.ts from a terminal whose gh may read it`,
+        ]
+      : lack !== null && accountFix !== null
+        ? [`not yet      the interaction limit, ${lack}: ${accountFix}`]
+        : [];
+
   const unsigned =
     state.appId !== null && state.environment.kind !== "hidden" && signerOf(state) === null
       ? [
@@ -375,6 +489,7 @@ export function formatPlan(steps: readonly Step[], state: State): string {
     ...(lines.length === 0
       ? ["identical  every automatic step this token can read is in place"]
       : lines),
+    ...limited,
     ...hidden,
     ...unsigned,
   ].join("\n");
@@ -602,13 +717,23 @@ export async function environmentOf(repo: string, withSecrets: boolean): Promise
   return appEnvironmentOf(policy, branches, secrets);
 }
 
+/** The repository's interaction limit; `null`, unread, on a private one. */
+export async function readInteractionLimit(
+  repo: string,
+  isPrivate: boolean,
+): Promise<InteractionLimit | null> {
+  return isPrivate
+    ? null
+    : interactionLimitOf(await ghAnswer(["api", `repos/${repo}/interaction-limits`]), new Date());
+}
+
 async function readState(repo: string, appId: string | null): Promise<State> {
-  const [branch = "", auto = "", squash = ""] = (
+  const [branch = "", auto = "", squash = "", visibility = ""] = (
     await gh([
       "api",
       `repos/${repo}`,
       "--jq",
-      ".default_branch, .allow_auto_merge, .allow_squash_merge",
+      ".default_branch, .allow_auto_merge, .allow_squash_merge, .private",
     ])
   )
     .trim()
@@ -634,6 +759,7 @@ async function readState(repo: string, appId: string | null): Promise<State> {
     labels: new Set(labels.split("\n").filter((line) => line !== "")),
     allowAutoMerge: auto === "true",
     allowSquashMerge: squash === "true",
+    interactionLimit: await readInteractionLimit(repo, visibility === "true"),
     rules,
     ruleset: rulesets.find(({ body }) => targetsDefaultBranchAlone(body, branch)) ?? null,
     environment: await environmentOf(repo, appId !== null),
@@ -651,11 +777,19 @@ async function readOwner(repo: string): Promise<{ organization: boolean; isPriva
 
 async function applyStep(step: Step): Promise<string | null> {
   const answer = await ghAnswer(
-    ["api", "-X", step.method, step.path, "--input", "-", "--silent"],
+    [
+      "api",
+      "-X",
+      step.method,
+      step.path,
+      "--input",
+      "-",
+      ...(step.refusal === undefined ? ["--silent"] : []),
+    ],
     JSON.stringify(step.body),
   );
 
-  return answer.kind === "ok" ? null : answer.reason;
+  return answer.kind === "failed" ? answer.reason : (step.refusal?.(answer.stdout) ?? null);
 }
 
 const OPTIONS = {

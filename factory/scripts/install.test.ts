@@ -328,6 +328,7 @@ describe("what the install writes", () => {
         labels: new Set(),
         allowAutoMerge: false,
         allowSquashMerge: false,
+        interactionLimit: { kind: "none" },
         rules: parseRuleLines(""),
         ruleset: null,
         environment: { kind: "absent" },
