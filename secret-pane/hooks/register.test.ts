@@ -88,6 +88,10 @@ type World = {
   /** The questions the mod's own dialog put to the person. */
   readonly asked: string[];
   readonly prompts: { text: string; context: readonly string[] | undefined }[];
+  /** The arguments each slash command ran with. */
+  readonly commandArgs: string[];
+  /** The text of each message the engine attached, as its row stores it. */
+  readonly attached: string[];
   /** The rows the session kept, as the plugins answered them. */
   readonly appended: () => readonly { readonly message: { readonly content: unknown } }[];
 };
@@ -137,6 +141,8 @@ function stubWorld(
   const checked: string[] = [];
   const prompts: World["prompts"] = [];
   const asked: string[] = [];
+  const commandArgs: string[] = [];
+  const attached: string[] = [];
   const unreadable = Object.keys(stats);
 
   if (verdict !== undefined) {
@@ -280,6 +286,16 @@ function stubWorld(
 
     return { text: e.text };
   });
+  on("command.run", (_$, e) => {
+    commandArgs.push(e.args);
+
+    return { text: "ran" };
+  });
+  on("prompt.attachment", (_$, e) => {
+    attached.push(e.text);
+
+    return { text: e.text };
+  });
 
   return {
     toasts,
@@ -292,6 +308,8 @@ function stubWorld(
     checked,
     asked,
     prompts,
+    commandArgs,
+    attached,
     appended: () => session.appended(),
   };
 }
@@ -886,6 +904,59 @@ test("a kept value pasted into the prompt or its context is swapped for its plac
   expect(world.prompts).toEqual([
     { text: `here is the token: ${tag}`, context: [`a hook's note: ${tag}`] },
   ]);
+});
+
+test("a kept value in a slash command's arguments is hidden before the command runs", async ($, on) => {
+  const world = await started($, on);
+  const { tag } = await kept($, world);
+
+  const typed = {
+    command: "deploy",
+    origin: { kind: "composer" },
+    presentation: { isFullscreen: false, columns: 80 },
+  } as const;
+
+  await $.command.run({ ...typed, args: `prod ${PAT}` });
+  await $.command.run({ ...typed, args: "prod" });
+
+  expect(world.commandArgs).toEqual([`prod ${tag}`, "prod"]);
+  expect(world.toasts.filter((text) => text.includes("hid a kept value"))).toEqual([
+    "secret-pane: hid a kept value from the arguments of /deploy",
+  ]);
+});
+
+test("a prompt whose rewrite the engine may not apply is not announced as hidden", async ($, on) => {
+  const world = await started($, on);
+
+  await kept($, world);
+
+  await $.prompt.submit({
+    text: `/deploy ${PAT}`,
+    command: { name: "deploy", args: PAT },
+    wait: false,
+    origin: { kind: "composer" },
+  });
+  await $.prompt.submit({
+    text: `a job ended: ${PAT}`,
+    isMeta: true,
+    wait: false,
+    origin: { kind: "composer" },
+  });
+
+  expect(world.prompts).toHaveLength(2);
+  expect(world.toasts.filter((text) => text.includes("hid a kept value"))).toEqual([]);
+});
+
+test("a kept value in a file the engine attaches is hidden in the text its row stores", async ($, on) => {
+  const world = await started($, on);
+  const file = { type: "file", text: `TOKEN=${PAT}`, origin: { kind: "engine" } } as const;
+
+  await $.prompt.attachment(file);
+  const { tag } = await kept($, world);
+
+  await $.prompt.attachment(file);
+
+  expect(world.attached).toEqual([`TOKEN=${PAT}`, `TOKEN=${tag}`]);
 });
 
 test("a headless run has nobody to type: the tool says so", async ($, on) => {
