@@ -23,21 +23,29 @@ const NO_ACTIONS = {};
 describe("classify", () => {
   const rows: [string, PathClass][] = [
     ["archive/claude-orchestration/old.test.ts", { kind: "none" }],
-    [".claude/hooks/guard-git-push.ts", { kind: "unit", unit: ".claude/hooks" }],
+    [".claude/hooks/guard-git-push.ts", { kind: "units", units: [".claude/hooks"] }],
     ["README.md", { kind: "gates" }],
     ["docs/repo-ops/checks.md", { kind: "gates" }],
     [".claude-plugin/marketplace.json", { kind: "gates" }],
     [".claude/rules/hook-ladder.md", { kind: "gates" }],
-    ["scripts/gates/run-gates.ts", { kind: "all" }],
+    ["scripts/gates/run-gates.ts", { kind: "units", units: [".claude/hooks"] }],
+    ["scripts/gates/affected.ts", { kind: "all" }],
+    ["scripts/ci/flaky-report.ts", { kind: "all" }],
     ["tools/oxlint/lint-contract.json", { kind: "all" }],
     [".github/workflows/ci.yml", { kind: "all" }],
-    [".lefthook/pre-push/gates-and-tests.sh", { kind: "all" }],
+    [".github/workflows/review.yml", { kind: "units", units: [".claude/hooks", "factory"] }],
+    [".lefthook/pre-push/gates-and-tests.sh", { kind: "gates" }],
     [".claude/settings.json", { kind: "all" }],
+    [".claude/__settings.jsonc", { kind: "gates" }],
+    [".claude/rule-registry.ts", { kind: "gates" }],
+    [".claude/hooks/cloud-tools.sh", { kind: "units", units: [".claude/hooks", "factory"] }],
+    ["docs/repo-ops/git.md", { kind: "units", units: ["github-flow"] }],
+    ["git-sweep/scripts/proofs.ts", { kind: "units", units: ["git-sweep", ".claude/hooks"] }],
     [".gitattributes", { kind: "all" }],
     ["bunfig.toml", { kind: "all" }],
-    ["todos/hooks/scan.ts", { kind: "unit", unit: "todos" }],
-    ["session-archive/session-archive.ts", { kind: "unit", unit: "session-archive" }],
-    ["vellum/README.md", { kind: "unit", unit: "vellum" }],
+    ["todos/hooks/scan.ts", { kind: "units", units: ["todos"] }],
+    ["session-archive/session-archive.ts", { kind: "units", units: ["session-archive"] }],
+    ["vellum/README.md", { kind: "units", units: ["vellum"] }],
     ["tools/claude-code-types/claude-code.d.ts", { kind: "all" }],
     ["tools/claude-code-types/claude-code-tools.d.ts", { kind: "all" }],
   ];
@@ -49,9 +57,9 @@ describe("classify", () => {
 
 describe("scopeOf", () => {
   test("one path that reaches everything outweighs every unit, and says which", () => {
-    expect(scopeOf(["todos/hooks/scan.ts", "scripts/gates/run-gates.ts"])).toEqual({
+    expect(scopeOf(["todos/hooks/scan.ts", "tools/platform/fs.ts"])).toEqual({
       kind: "all",
-      reason: "scripts/gates/run-gates.ts reaches every suite",
+      reason: "tools/platform/fs.ts reaches every suite",
     });
   });
 
@@ -59,6 +67,13 @@ describe("scopeOf", () => {
     expect(scopeOf(["vellum/a.ts", "todos/b.ts", "todos/c.ts", "README.md"])).toEqual({
       kind: "units",
       units: ["todos", "vellum"],
+    });
+  });
+
+  test("a unit a path belongs to and one that reads it both run, each once", () => {
+    expect(scopeOf([".github/CODEOWNERS", "factory/README.md", "scripts/release.ts"])).toEqual({
+      kind: "units",
+      units: [".claude/hooks", "factory"],
     });
   });
 
@@ -222,11 +237,11 @@ describe("currentScope", () => {
     write("todos/scan.ts", "committed\n");
     commit("Change todos");
     write("vellum/serve.ts", "changed\n");
-    write("git-sweep/new.ts", "untracked\n");
+    write("goalify/new.ts", "untracked\n");
 
     expect(await currentScope(root, "dev", NO_ACTIONS)).toEqual({
       kind: "units",
-      units: ["git-sweep", "todos", "vellum"],
+      units: ["goalify", "todos", "vellum"],
     });
   });
 

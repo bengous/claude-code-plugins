@@ -5,8 +5,9 @@
  * hooks-module kits that run for it, read by pre-push, by `run-gates.ts` at
  * Stop, and by CI. The paths are the working tree's against its merge-base
  * with the base, committed or not, untracked included; with `--committed`,
- * HEAD's commits alone. A top-level directory is a unit; a path no unit owns
- * runs everything.
+ * HEAD's commits alone. A top-level directory is a unit, and a path also runs
+ * the units whose suites read it from outside (`READ_BY`). A root file, Markdown
+ * aside, and what `EVERYTHING` lists run everything.
  *
  *   bun ./scripts/gates/affected.ts test            the scope's suites, `scripts/` always among them
  *   bun ./scripts/gates/affected.ts github-output   `all` and `kits`, appended to `$GITHUB_OUTPUT`
@@ -38,7 +39,7 @@ export type PathClass =
   | { readonly kind: "all" }
   | { readonly kind: "gates" }
   | { readonly kind: "none" }
-  | { readonly kind: "unit"; readonly unit: Unit };
+  | { readonly kind: "units"; readonly units: readonly Unit[] };
 
 export type Scope =
   | { readonly kind: "all"; readonly reason: string }
@@ -67,30 +68,70 @@ export const DEFAULT_BASE = "origin/dev";
  */
 const PULL_REQUEST_BASE = "HEAD^1";
 
-const GATES_ONLY = ["docs/", ".claude-plugin/", ".claude/rules/"];
+/** Directories no unit owns: the gates and `scripts/`'s suites, which always run, read them. */
+const UNOWNED = ["docs/", "scripts/", ".claude/", ".claude-plugin/", ".github/", ".lefthook/"];
 
-// The Claude Code types are the engine contract every hooks module compiles against, and the first
-// line of `TYPES_PATH` pins the Claude Code build every module's kit runs on in CI.
-const EVERYTHING = ["scripts/", "tools/", ".github/", ".lefthook/", ".claude/", TYPES_DIR];
+/**
+ * The units whose suites open a file outside their own directory, from an strace of each unit's suites
+ * and kit. A reader missing here shows on the push to `dev`, which runs everything.
+ */
+const READ_BY: readonly (readonly [prefix: string, readers: readonly Unit[]])[] = [
+  ["scripts/", [HOOKS_UNIT]],
+  [".github/", [HOOKS_UNIT, "factory"]],
+  [".claude/hooks/cloud-tools.sh", ["factory"]],
+  ["docs/repo-ops/git.md", ["github-flow"]],
+  ["agent-hooks/core/", [HOOKS_UNIT]],
+  ["factory/templates/", [HOOKS_UNIT]],
+  ["git-sweep/", [HOOKS_UNIT]],
+  ["github-flow/skills/pr/", [HOOKS_UNIT]],
+];
+
+/**
+ * What every suite or kit runs under. The Claude Code types are the engine contract every hooks module
+ * compiles against, and the first line of `TYPES_PATH` pins the Claude Code build every module's kit
+ * runs on in CI. `claude plugin test` loads `.claude/settings.json`, where `disableAllHooks` fails every
+ * kit. The last three run the suites themselves.
+ */
+const EVERYTHING = [
+  "tools/",
+  TYPES_DIR,
+  ".claude/settings.json",
+  ".github/workflows/ci.yml",
+  "scripts/ci/flaky-report.ts",
+  "scripts/gates/affected.ts",
+];
 
 const COMMANDS = ["test", "github-output", "print"] as const;
 
 type Command = (typeof COMMANDS)[number];
 
-export function classify(path: string): PathClass {
+/** The directory whose suites a path belongs to, none for a root file or an unowned directory's. */
+function ownersOf(path: string): readonly Unit[] {
+  if (path.startsWith(`${HOOKS_UNIT}/`)) return [HOOKS_UNIT];
+
   const slash = path.indexOf("/");
 
+  return slash === -1 || UNOWNED.some((prefix) => path.startsWith(prefix))
+    ? []
+    : [path.slice(0, slash)];
+}
+
+export function classify(path: string): PathClass {
   if (path.startsWith("archive/")) return { kind: "none" };
 
-  if (path.startsWith(`${HOOKS_UNIT}/`)) return { kind: "unit", unit: HOOKS_UNIT };
+  const isRootFile = !path.includes("/");
 
-  if (GATES_ONLY.some((prefix) => path.startsWith(prefix))) return { kind: "gates" };
+  if (
+    (isRootFile && !path.endsWith(".md")) ||
+    EVERYTHING.some((prefix) => path.startsWith(prefix))
+  ) {
+    return { kind: "all" };
+  }
 
-  if (slash === -1 && path.endsWith(".md")) return { kind: "gates" };
+  const readers = READ_BY.flatMap(([prefix, units]) => (path.startsWith(prefix) ? units : []));
+  const units = [...ownersOf(path), ...readers];
 
-  if (slash === -1 || EVERYTHING.some((prefix) => path.startsWith(prefix))) return { kind: "all" };
-
-  return { kind: "unit", unit: path.slice(0, slash) };
+  return units.length === 0 ? { kind: "gates" } : { kind: "units", units };
 }
 
 export function scopeOf(paths: readonly string[]): Scope {
@@ -101,7 +142,9 @@ export function scopeOf(paths: readonly string[]): Scope {
 
     if (pathClass.kind === "all") return { kind: "all", reason: `${path} reaches every suite` };
 
-    if (pathClass.kind === "unit") units.add(pathClass.unit);
+    if (pathClass.kind === "units") {
+      for (const unit of pathClass.units) units.add(unit);
+    }
   }
 
   return { kind: "units", units: [...units].toSorted() };
