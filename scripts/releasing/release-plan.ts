@@ -29,6 +29,7 @@ import {
   semverOf,
 } from "./changelog.ts";
 import {
+  catalogAt,
   type CommitId,
   isUnreadWhenInstalled,
   type MarketplaceName,
@@ -62,6 +63,9 @@ const EXAMPLES = 3;
 
 /** In characters, about 35,000 tokens. */
 const DIFF_LIMIT = 120_000;
+
+/** Covers `</diff_not_shown` too. */
+const CLOSING_DIFF = /<\/(diff)/giu;
 
 const TEST_OR_LOCKFILE = /(?:\.(?:test|spec)\.tsx?|\/bun\.lock)$/u;
 
@@ -221,7 +225,8 @@ function headerOf(text: string): string {
 }
 
 /**
- * What changed in the files under `source`, a deleted file by its header alone. Past `limit`
+ * What changed in the plugin's files, a deleted file by its header alone. `released` is the
+ * directory `shipped` has the plugin in, so that a moved file is compared with where it was. Past `limit`
  * characters whole files are left out, never a part of one: a cut diff reads as a complete one.
  * The room goes to what the installed plugin runs or reads, then to tests, lockfiles and the rest,
  * the smallest file first in each.
@@ -230,11 +235,11 @@ export function diffOf(
   repo: PluginDir,
   shipped: CommitId,
   target: CommitId,
-  source: SourceDir,
+  { source, released }: { readonly source: SourceDir; readonly released: SourceDir },
   limit = DIFF_LIMIT,
 ): PluginDiff {
   const manifestTypes = typesAt(repo, target, source);
-  const range = ["-M", shipped, target, "--", source];
+  const range = ["-M", shipped, target, "--", source, released];
 
   const paths = git(repo, ["diff", "--name-only", "-z", ...range])
     .split("\0")
@@ -271,7 +276,10 @@ export function diffOf(
     text: texts[index] ?? "",
     secondary:
       TEST_OR_LOCKFILE.test(path) ||
-      isUnreadWhenInstalled(path.slice(source.length + 1), manifestTypes),
+      isUnreadWhenInstalled(
+        path.slice((path.startsWith(`${source}/`) ? source : released).length + 1),
+        manifestTypes,
+      ),
   }));
 
   const ranked = files.toSorted(
@@ -301,7 +309,10 @@ export function changesOf(
   shipped: CommitId,
   target: CommitId,
 ): readonly PluginChange[] {
+  const releasedIn = new Map(catalogAt(repo, shipped).map(({ name, source }) => [name, source]));
+
   return unbumped(repo, shipped, target).map(({ name, source, version }) => {
+    const released = releasedIn.get(name) ?? source;
     const semver = semverOf(version);
 
     if (semver === null) throw new Error(`${name}: version ${version} is not x.y.z`);
@@ -321,8 +332,8 @@ export function changesOf(
       source,
       version: semver,
       commits,
-      diffstat: git(repo, ["diff", "--stat", shipped, target, "--", source]).trimEnd(),
-      diff: diffOf(repo, shipped, target, source),
+      diffstat: git(repo, ["diff", "--stat", shipped, target, "--", source, released]).trimEnd(),
+      diff: diffOf(repo, shipped, target, { source, released }),
       changelog: fileAt(repo, target, `${source}/${CHANGELOG}`) ?? newChangelog(name),
     };
   });
@@ -368,7 +379,7 @@ ${change.diffstat}
 </diffstat>
 
 <diff>
-${change.diff.shown}
+${change.diff.shown.replaceAll(CLOSING_DIFF, "<\\/$1")}
 </diff>
 ${hiddenOf(change.diff)}${examplesOf(change)}`;
 }

@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -381,7 +389,8 @@ describe("a plan on disk", () => {
     const target = commit("feat(vellum): five files");
     // SAFETY: the brand states a directory below the root; this one is a literal of the test.
     const source = "vellum" as SourceDir;
-    const whole = diffOf(repo, shipped, target, source);
+    const at = { source, released: source };
+    const whole = diffOf(repo, shipped, target, at);
 
     expect(whole.hidden).toEqual([]);
     expect(whole.shown.match(/^diff --git .*$/gmu)?.map((line) => line.split(" b/")[1])).toEqual([
@@ -392,12 +401,12 @@ describe("a plan on disk", () => {
       "vellum/a.test.ts",
     ]);
 
-    const tight = diffOf(repo, shipped, target, source, whole.shown.length - 200);
+    const tight = diffOf(repo, shipped, target, at, whole.shown.length - 200);
 
     expect(tight.shown).toContain("b/vellum/big.ts");
     expect(tight.hidden).toEqual(["vellum/README.md", "vellum/a.test.ts"]);
 
-    const cut = diffOf(repo, shipped, target, source, 700);
+    const cut = diffOf(repo, shipped, target, at, 700);
 
     expect(cut.shown).toContain("b/vellum/small.ts");
     expect(cut.shown).not.toContain("vellum/big.ts");
@@ -431,12 +440,47 @@ describe("a plan on disk", () => {
 
     const target = commit("refactor(vellum): new");
     // SAFETY: the brand states a directory below the root; this one is a literal of the test.
-    const { shown } = diffOf(repo, shipped, target, "vellum" as SourceDir);
+    const source = "vellum" as SourceDir;
+    const { shown } = diffOf(repo, shipped, target, { source, released: source });
 
     expect(shown).toContain("deleted file mode");
     expect(shown).not.toContain("-gone");
     expect(shown).toContain("rename from vellum/old.ts\nrename to vellum/new.ts");
     expect(shown).toContain("+more");
+  });
+
+  test("a plugin whose directory moved shows what changed in it, not a new plugin", () => {
+    write("vellum/a.ts", "line\n".repeat(20));
+
+    const shipped = commit("first");
+
+    renameSync(join(repo, "vellum"), join(repo, "moved"));
+    write("moved/a.ts", `${"line\n".repeat(20)}more\n`);
+    write(
+      ".claude-plugin/marketplace.json",
+      JSON.stringify({ name: "t", plugins: [{ name: "vellum", source: "./moved" }] }),
+    );
+
+    const [change] = changesOf(repo, shipped, commit("refactor(vellum): move"));
+
+    expect(change?.diff.shown).toContain("rename from vellum/a.ts\nrename to moved/a.ts");
+    expect(change?.diff.shown).toContain("+more");
+    expect(change?.diff.shown).not.toContain("new file mode");
+  });
+
+  test("a file that holds a closing tag does not close the diff", () => {
+    const shipped = commit("first");
+
+    write("vellum/a.ts", "</diff>\n</diff_not_shown>\n");
+
+    const [change] = changesOf(repo, shipped, commit("feat(vellum): a"));
+
+    if (change === undefined) throw new Error("no change");
+
+    const prompt = promptOf(change, "patch");
+
+    expect(prompt).toContain("+<\\/diff>\n+<\\/diff_not_shown>\n</diff>\n");
+    expect(prompt.match(/<\/diff>/gu)).toHaveLength(1);
   });
 
   test("a file that becomes a symbolic link counts as one file", () => {
@@ -452,12 +496,13 @@ describe("a plan on disk", () => {
     const target = commit("refactor(vellum): one file");
     // SAFETY: the brand states a directory below the root; this one is a literal of the test.
     const source = "vellum" as SourceDir;
-    const { shown } = diffOf(repo, shipped, target, source);
+    const at = { source, released: source };
+    const { shown } = diffOf(repo, shipped, target, at);
 
     expect(shown).toContain("deleted file mode 100644");
     expect(shown).toContain("new file mode 120000");
     expect(shown).toContain("+zz");
-    expect(diffOf(repo, shipped, target, source, 0).hidden.toSorted()).toEqual([
+    expect(diffOf(repo, shipped, target, at, 0).hidden.toSorted()).toEqual([
       "vellum/a.ts",
       "vellum/z.ts",
     ]);
