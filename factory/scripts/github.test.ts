@@ -10,9 +10,12 @@ import {
   formatPlan,
   GESTURE,
   gestures,
+  type InteractionLimit,
+  interactionLimitOf,
   mergedRuleset,
   parseRuleset,
   plan,
+  RENEWAL_DAYS,
   RULESET,
   type Ruleset,
   type State,
@@ -60,12 +63,21 @@ const SIGNABLE: State["environment"] = {
 /** The ruleset a step sends, read back as GitHub would read it. */
 const sent = (step: Step | undefined): Ruleset => parseRuleset(JSON.stringify(step?.body ?? null));
 
+const limitedFor = (daysLeft: number): InteractionLimit => ({
+  kind: "set",
+  limit: "collaborators_only",
+  origin: "repository",
+  ends: "2027-06-04",
+  daysLeft,
+});
+
 const SET_UP: State = {
   repo: "o/r",
   defaultBranch: "main",
   labels: new Set(LABELS.map(({ name }) => name)),
   allowAutoMerge: true,
   allowSquashMerge: true,
+  interactionLimit: limitedFor(165),
   rules: RULES_HELD,
   ruleset: { id: "7", body: PINNED_TRIAL },
   environment: {
@@ -82,6 +94,7 @@ const BARE: State = {
   labels: new Set(["bug"]),
   allowAutoMerge: false,
   allowSquashMerge: true,
+  interactionLimit: { kind: "none" },
   rules: NO_RULES,
   ruleset: null,
   environment: { kind: "absent" },
@@ -102,6 +115,7 @@ describe("plan", () => {
     expect(steps.map(({ method, path }) => `${method} ${path}`)).toEqual([
       ...LABELS.map(() => "POST repos/o/r/labels"),
       "PATCH repos/o/r",
+      "PUT repos/o/r/interaction-limits",
       "POST repos/o/r/rulesets",
       "PUT repos/o/r/environments/factory",
       "POST repos/o/r/environments/factory/deployment-branch-policies",
@@ -355,6 +369,96 @@ describe("plan", () => {
     expect(steps.map(({ method, path }) => `${method} ${path}`)).toEqual([
       "PUT repos/o/r/rulesets/9",
     ]);
+  });
+});
+
+const limitSteps = (interactionLimit: InteractionLimit | null) =>
+  plan({ ...SET_UP, interactionLimit }).map(({ name, path, body }) => ({ name, path, body }));
+
+const limitStep = (lack: string) => ({
+  name: `let collaborators alone comment, open issues and open pull requests, for six months: ${lack}`,
+  path: "repos/o/r/interaction-limits",
+  body: { limit: "collaborators_only", expiry: "six_months" },
+});
+
+describe("the interaction limit", () => {
+  test("is set where there is none, where it is wider than collaborators, and where it ends soon", () => {
+    expect(limitSteps({ kind: "none" })).toEqual([limitStep("none is set")]);
+    expect(
+      limitSteps({
+        kind: "set",
+        limit: "contributors_only",
+        origin: "repository",
+        ends: "2027-06-04",
+        daysLeft: 165,
+      }),
+    ).toEqual([limitStep("it is contributors_only, wider than collaborators")]);
+    expect(limitSteps(limitedFor(RENEWAL_DAYS))).toEqual([limitStep("it ends on 2027-06-04")]);
+    expect(limitSteps(limitedFor(RENEWAL_DAYS + 1))).toEqual([]);
+  });
+
+  test("a private repository takes no step", () => {
+    expect(limitSteps(null)).toEqual([]);
+  });
+
+  test("one the token may not read takes no step, and the plan says so", () => {
+    const state: State = {
+      ...SET_UP,
+      interactionLimit: { kind: "hidden", reason: "HTTP 403" },
+    };
+
+    expect(plan(state)).toEqual([]);
+    expect(formatPlan([], state)).toContain(
+      "not visible  the interaction limit: HTTP 403; run github.ts from a terminal whose gh may read it",
+    );
+  });
+
+  test.each([
+    ["organization", "orgs/o/interaction-limits"],
+    ["user", "user/interaction-limits"],
+  ])(
+    "one the %s sets overrides the repository's: no step, and the plan names the call",
+    (origin, path) => {
+      const state: State = {
+        ...SET_UP,
+        interactionLimit: {
+          kind: "set",
+          limit: "existing_users",
+          origin,
+          ends: "2027-06-04",
+          daysLeft: 165,
+        },
+      };
+
+      expect(plan(state)).toEqual([]);
+      expect(formatPlan([], state)).toContain(
+        `not yet      the interaction limit, it is existing_users, wider than collaborators: gh api -X PUT ${path} `,
+      );
+    },
+  );
+
+  test("interactionLimitOf reads GitHub's answers", () => {
+    const now = new Date("2026-12-21T20:00:00Z");
+
+    expect(
+      interactionLimitOf(
+        {
+          kind: "ok",
+          stdout:
+            '{"limit":"collaborators_only","origin":"repository","expires_at":"2027-06-04T16:17:29Z"}',
+        },
+        now,
+      ),
+    ).toEqual(limitedFor(164));
+    expect(interactionLimitOf({ kind: "ok", stdout: "" }, now)).toEqual({ kind: "none" });
+    expect(interactionLimitOf({ kind: "ok", stdout: "{}" }, now)).toEqual({ kind: "none" });
+    expect(interactionLimitOf({ kind: "failed", reason: "HTTP 403" }, now)).toEqual({
+      kind: "hidden",
+      reason: "HTTP 403",
+    });
+    expect(() =>
+      interactionLimitOf({ kind: "ok", stdout: '{"limit":"collaborators_only"}' }, now),
+    ).toThrow("the interaction limit query printed");
   });
 });
 

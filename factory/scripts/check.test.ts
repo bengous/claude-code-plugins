@@ -21,7 +21,7 @@ import {
 } from "./check.ts";
 import { DECLARED_SETUP, ENVIRONMENT, SETUP_SCRIPT } from "./environment.ts";
 import { type GhAnswer, LABELS, parseRuleLines } from "./gh.ts";
-import { APP_SECRETS, type AppEnvironment, appEnvironmentOf } from "./github.ts";
+import { APP_SECRETS, type AppEnvironment, appEnvironmentOf, RENEWAL_DAYS } from "./github.ts";
 import { CLAUDE_MD_SECTIONS, readTemplates, REPO_PREFIX } from "./templates.ts";
 
 const CI_WORKFLOW = `name: CI
@@ -64,6 +64,13 @@ const COMPLETE: Facts = {
   isPrivate: false,
   allowAutoMerge: true,
   allowSquashMerge: true,
+  interactionLimit: {
+    kind: "set",
+    limit: "collaborators_only",
+    origin: "repository",
+    ends: "2027-06-04",
+    daysLeft: 165,
+  },
   labels: new Set([...LABELS.map(({ name }) => name), "bug"]),
   files: FILES,
   hooksInstalled: true,
@@ -461,6 +468,53 @@ describe("the repository's settings", () => {
   });
 });
 
+const LIMIT_NAME =
+  "interaction limit: collaborators alone comment, open issues and open pull requests";
+
+const limitLineOf = (interactionLimit: Facts["interactionLimit"]): string | undefined =>
+  format(evaluate({ ...COMPLETE, interactionLimit }))
+    .split("\n")
+    .find((line) => line.includes("interaction limit"));
+
+const limitSet = (limit: string, daysLeft: number, origin = "repository") =>
+  ({ kind: "set", limit, origin, ends: "2027-06-04", daysLeft }) as const;
+
+describe("the interaction limit", () => {
+  test("far from its end it is ok, with the day it ends", () => {
+    expect(limitLineOf(limitSet("collaborators_only", RENEWAL_DAYS + 1))).toBe(
+      `ok       ${LIMIT_NAME}, until 2027-06-04`,
+    );
+  });
+
+  test("absent, wider than collaborators, or close to its end, it is missing with its fix", () => {
+    expect(limitLineOf(limitSet("collaborators_only", RENEWAL_DAYS))).toBe(
+      `missing  ${LIMIT_NAME} (it ends on 2027-06-04): github.ts apply --repo o/r`,
+    );
+    expect(limitLineOf({ kind: "none" })).toBe(
+      `missing  ${LIMIT_NAME} (none is set): github.ts apply --repo o/r`,
+    );
+    expect(limitLineOf(limitSet("existing_users", 165))).toBe(
+      `missing  ${LIMIT_NAME} (it is existing_users, wider than collaborators): github.ts apply --repo o/r`,
+    );
+  });
+
+  test("set by the organization, its fix is the organization's own limit", () => {
+    expect(limitLineOf(limitSet("collaborators_only", 3, "organization"))).toStartWith(
+      `missing  ${LIMIT_NAME} (it ends on 2027-06-04): gh api -X PUT orgs/o/interaction-limits `,
+    );
+  });
+
+  test("one the token cannot read is not visible, and missing", () => {
+    expect(limitLineOf({ kind: "hidden", reason: "HTTP 403" })).toBe(
+      `missing  ${LIMIT_NAME} (not visible: HTTP 403): github.ts apply --repo o/r`,
+    );
+  });
+
+  test("a private repository has no line", () => {
+    expect(limitLineOf(null)).toBeUndefined();
+  });
+});
+
 describe("bypassOf", () => {
   test("names the rulesets that have a bypass actor, one App on signed commits alone aside", () => {
     expect(
@@ -745,7 +799,7 @@ describe("the environment factory", () => {
 describe("the report's count", () => {
   test("a repository set up counts every kind ok", () => {
     expect(tally(evaluate(COMPLETE))).toBe(
-      "gestures: automatic 19/19 ok, guided 5/5 ok, owner's 45/45 ok",
+      "gestures: automatic 20/20 ok, guided 5/5 ok, owner's 45/45 ok",
     );
   });
 
@@ -755,7 +809,7 @@ describe("the report's count", () => {
     );
 
     expect(report.split("\n").at(-1)).toBe(
-      "gestures: automatic 9/19 ok, guided 3/5 ok, owner's 45/45 ok",
+      "gestures: automatic 10/20 ok, guided 3/5 ok, owner's 45/45 ok",
     );
   });
 });
