@@ -182,7 +182,7 @@ export const REGISTRY: Registry = {
       quote: "The rungs run from each edit to CI: post-edit, Stop,",
       prose: "a summary of the rungs the items below describe",
     },
-    e9909db4: {
+    "8976427f": {
       quote: "The post-edit hook (`format-on-edit.ts`) fixes, formats and",
       held: [
         "hook .claude/hooks/format-on-edit.ts",
@@ -192,6 +192,14 @@ export const REGISTRY: Registry = {
     a361cf40: {
       quote: "`--fix` applies the fixes oxlint rates safe, never",
       prose: "oxlint rates its own fixes, and no repo check reads the rating",
+    },
+    d870ae67: {
+      quote: "The post-edit oxlint reads no types: the hook sets",
+      held: [
+        "gate lint-ts",
+        "gate lint-config",
+        "test .claude/hooks/format-on-edit.integration.test.ts",
+      ],
     },
     "8c85baed": {
       quote: "The tools run from the checkout of the project's repository",

@@ -95,7 +95,7 @@ export function rewritersFor(relativePath: string): Rewriter[] {
 
     // Each tool can leave work for the other: a line oxfmt wraps can need the
     // blank lines of anti-slop/require-readable-spacing, and a fix can leave
-    // code oxfmt would change.
+    // code oxfmt would change. The run stops after an oxlint that fixed nothing.
     return [oxfmt, oxlintFix, oxfmt];
   }
 
@@ -153,7 +153,12 @@ if (import.meta.main) {
   let current = before;
 
   for (const rewriter of rewritersFor(relative)) {
-    const run = await $`${rewriter.argv}`.cwd(root).nothrow().quiet();
+    const run = await $`${rewriter.argv}`
+      .cwd(root)
+      .env({ ...process.env, LINT_WITHOUT_TYPES: "1" })
+      .nothrow()
+      .quiet();
+
     const output = `${run.stdout.toString()}${run.stderr.toString()}`.trim();
 
     // oxlint exits 1 on a finding left without a fixer and on a failure;
@@ -166,6 +171,9 @@ if (import.meta.main) {
     }
 
     const after = await Bun.file(file).text();
+
+    // The oxfmt before it already formatted this very text.
+    if (rewriter.tool === "oxlint --fix" && after === current) break;
 
     if (after !== current) rewrote.add(`\`${rewriter.tool}\``);
 

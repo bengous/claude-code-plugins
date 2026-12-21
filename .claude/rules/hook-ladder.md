@@ -19,7 +19,8 @@ agent meets any finding left once, at the end of its turn, not on each edit.
 - The post-edit hook (`format-on-edit.ts`) fixes, formats and never blocks.
   A `.ts`, `.js`, `.mjs` or `.cjs` file goes through oxfmt, `oxlint --fix`,
   then oxfmt again: a line oxfmt wraps can need a blank line, and a fix can
-  need formatting. A `.sh` file goes through shfmt. A tool failure stops
+  need formatting; the second oxfmt is skipped when oxlint fixed nothing.
+  A `.sh` file goes through shfmt. A tool failure stops
   the chain. The hook hands the failure, then the diff of the passes that
   ran, back as PostToolUse `additionalContext`, and nothing about the
   findings left. Claude Code renders a Write or Edit result from the file
@@ -30,6 +31,11 @@ agent meets any finding left once, at the end of its turn, not on each edit.
   `require-readable-spacing` has a fixer (`fixable: 'whitespace'` in its
   vendored padding rule). Enabling a rule with a safe fixer changes what
   every edit rewrites.
+- The post-edit oxlint reads no types: the hook sets `LINT_WITHOUT_TYPES`,
+  which `oxlint.config.ts` answers with `typeAware: false`. With types,
+  oxlint loads the whole program to lint one file. A safe fix that needs
+  them (`no-confusing-void-expression`, `return-await`) waits for the
+  `lint-ts` gate, which reads them; `bun x oxlint --fix <file>` applies it.
 - The tools run from the checkout of the project's repository that holds the
   edited file: the project or one of its worktrees, told apart from another
   repository by their shared git common dir (`placeOf` in `checkout.ts`).

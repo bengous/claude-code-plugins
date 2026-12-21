@@ -404,6 +404,57 @@ describe("hook subprocess", () => {
       expect(readFileSync(file, "utf8")).toBe(`${head}  const long =\n    ${value};\n\n${tail}`);
     });
 
+    test("runs oxfmt again only after an oxlint that fixed something", async () => {
+      const bin = join(tempRoot, "bin");
+      const log = join(tempRoot, "runs.log");
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, "bun"),
+        `#!/bin/sh\necho "$2" >> ${JSON.stringify(log)}\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
+      );
+      chmodSync(join(bin, "bun"), 0o755);
+      const PATH = `${bin}:${process.env["PATH"] ?? ""}`;
+      const file = join(root, "a.ts");
+
+      writeFileSync(file, CONSECUTIVE_IFS);
+      await runHook(file, { PATH });
+      await runHook(file, { PATH });
+
+      expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([
+        "oxfmt",
+        "oxlint",
+        "oxfmt",
+        "oxfmt",
+        "oxlint",
+      ]);
+    });
+
+    test.if(checkout === "")(
+      "leaves a fix that needs types to the gate's own oxlint, which reports it",
+      async () => {
+        rmSync(join(root, ".oxlintrc.json"));
+
+        for (const name of ["oxlint.config.ts", "tsconfig.json", "tools"]) {
+          symlinkSync(join(REPO_ROOT, name), join(root, name));
+        }
+
+        const file = join(root, "d.ts");
+        const source = "export const size = (path: string): number => path!.length;\n";
+        writeFileSync(file, source);
+
+        const { exitCode, stdout } = await runHook(file);
+
+        expect(exitCode).toBe(0);
+        expect(stdout).toBe("");
+        expect(readFileSync(file, "utf8")).toBe(source);
+
+        const lint = await $`bun x oxlint d.ts`.cwd(root).nothrow().quiet();
+
+        expect(lint.exitCode).toBe(1);
+        expect(lint.stdout.toString()).toContain("no-unnecessary-type-assertion");
+      },
+    );
+
     test("leaves a finding without a fixer as written, and silent", async () => {
       const file = join(root, "b.ts");
       writeFileSync(file, NO_FIXER);
