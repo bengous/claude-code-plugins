@@ -15,7 +15,9 @@ export default defineConfig({
     { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
     { name: "local", specifier: "./tools/oxlint/local/index.ts" },
   ],
-  options: { typeAware: true },
+  // Set by the post-edit hook (.claude/hooks/format-on-edit.ts) alone: the types cost it a load of
+  // the whole program for one file. Set around the gates, it turns `lint-config` red.
+  options: { typeAware: process.env["LINT_WITHOUT_TYPES"] === undefined },
   categories: {
     correctness: "error",
     suspicious: "error",
@@ -26,7 +28,7 @@ export default defineConfig({
     // signatures rewritten for a mutation the immutable style here already avoids.
     "typescript/prefer-readonly-parameter-types": "off",
 
-    // Their fixer is rated safe, so the post-edit hook applies it at every edit, and it breaks code
+    // Their fixer is rated safe, so `oxlint --fix` applies it unasked, and it breaks code
     // here: it drops `void` from a forced reflow (`void el.offsetWidth`), the `never` members of a
     // compile-time exhaustiveness union, and an `expect<unknown>` that lets a test pass unbranded
     // data to a branded parser.
