@@ -76,7 +76,10 @@ under the [loader rules](hook-runtime.md#module-loader).
   installs the dependencies, regenerates and commits the types, and hands the
   worktree to a headless Claude (`scripts/headless/claude-code-types.prompt.md`) that
   judges the update's impact on each hooks module and commits what it calls
-  for; the run then pushes the branch and opens its pull request with
+  for. The same Claude reads the changelog's sections of the range, which the
+  run writes to its state directory, and files an issue for each tool of this
+  repository that Claude Code now ships; without the changelog the run goes on
+  and its pull request says so. The run then pushes the branch and opens its pull request with
   auto-merge on, or updates the open one, which lands as any pull request
   does ([Git](../repo-ops/git.md)). A live branch that conflicts with
   `origin/dev` starts again from it and is force-pushed, which the factory's
