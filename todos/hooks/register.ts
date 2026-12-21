@@ -331,7 +331,8 @@ export const register: Register = (on, options) => {
 
       if (scan === null) return { text: "Not inside a git repository." };
 
-      return { text: countText(scan, await read($, isMineOnly)) };
+      // The count sums up a band the model never sees. The answers that say why there is no band stay in its requests.
+      return { text: countText(scan, await read($, isMineOnly)), isTextDisplayOnly: true };
     } catch (error) {
       return { text: messageOf(error) };
     }

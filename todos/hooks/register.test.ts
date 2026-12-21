@@ -220,6 +220,7 @@ test("/todos reports the count and draws the list newest first", async ($, on) =
   const answer = await $.command.run(TODOS);
 
   expect(answer.text).toBe("3 TODOs above the prompt.");
+  expect(answer.isTextDisplayOnly).toBe(true);
 
   const shown = await texts(await $.ui.mount(BAND));
 
@@ -829,6 +830,7 @@ test("/todos outside a git repository says so", async ($, on) => {
   const answer = await $.command.run(TODOS);
 
   expect(answer.text).toBe("Not inside a git repository.");
+  expect(answer.isTextDisplayOnly).toBeUndefined();
 });
 
 const FINDINGS = (): Map<string, string> =>
