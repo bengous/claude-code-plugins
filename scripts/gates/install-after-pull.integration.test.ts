@@ -113,6 +113,32 @@ test("a pull that rebases a local commit installs what each lockfile gained", ()
   expect(installed("added")).toEqual(PACKAGES);
 });
 
+test("the commit that ends a conflicted merge installs what each lockfile gained", () => {
+  write(join(upstream, "shared.txt"), "upstream\n");
+  commit(upstream, "upstream");
+  write(join(checkout, "shared.txt"), "local\n");
+  run(checkout, "git", "add", "shared.txt");
+  run(checkout, "git", "commit", "-qm", "local", "--no-verify");
+
+  expect(() => run(checkout, "git", "pull", "-q", "--no-rebase")).toThrow();
+  expect(installed("added")).toEqual([]);
+
+  write(join(checkout, "shared.txt"), "both\n");
+  run(checkout, "git", "add", "shared.txt");
+  run(checkout, "git", "commit", "-qm", "merge", "--no-verify");
+
+  expect(installed("added")).toEqual(PACKAGES);
+});
+
+test("a commit with one parent installs nothing", () => {
+  rmSync(join(checkout, "node_modules"), { recursive: true });
+  write(join(checkout, "local.txt"), "local\n");
+  run(checkout, "git", "add", "local.txt");
+  run(checkout, "git", "commit", "-qm", "local", "--no-verify");
+
+  expect(installed("before")).toEqual(["atlas", "pinpoint"]);
+});
+
 test("a node_modules linked from another checkout is left as it is", () => {
   const shared = join(root, "shared");
 

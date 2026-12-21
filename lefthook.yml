@@ -195,8 +195,10 @@ pre-push:
 # A pull that moves a lockfile leaves the installed packages behind it. The
 # installs run on every pull, with no look at what it changed: with nothing to
 # do, the three add under 0.1 s. Git fires post-merge on a fast-forward or a merge,
-# post-rewrite on a rebase, and on an amend too. It ignores the exit status of
-# both, so a failed install shows its error and undoes nothing.
+# post-rewrite on a rebase, and on an amend too. A merge that stops on a conflict
+# fires neither: the commit that ends it fires post-commit, skipped here for any
+# commit with one parent. Git ignores the exit status of the three, so a failed
+# install shows its error and undoes nothing.
 # An agent worktree links the main checkout's root node_modules
 # (`worktree.symlinkDirectories`): an install there would put that checkout on
 # the worktree's lockfile.
@@ -213,3 +215,8 @@ post-merge: &install-after-pull
       run: bun install --cwd pinpoint --frozen-lockfile --ignore-scripts
 
 post-rewrite: *install-after-pull
+
+post-commit:
+  <<: *install-after-pull
+  skip:
+    - run: "! git rev-parse -q --verify HEAD^2"
