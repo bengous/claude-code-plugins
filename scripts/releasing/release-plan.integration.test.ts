@@ -18,11 +18,11 @@ import {
   judgementOf,
   loadPlan,
   localDate,
+  newChangelog,
   type PluginChange,
   promptOf,
   proposedLevel,
   type ReleasePlan,
-  schemaOf,
   sealPlan,
   withSection,
   withVersion,
@@ -95,7 +95,7 @@ describe("judgementOf", () => {
   test("reads the structured output of the last result message of an array", () => {
     const stdout = `[{"type":"system"},{"type":"result","subtype":"error_during_execution","is_error":true},${resultLine({ structured_output: ANSWER, total_cost_usd: 0.03 })}]`;
 
-    expect(judgementOf(stdout, true)).toEqual({
+    expect(judgementOf(stdout)).toEqual({
       level: "minor",
       reason: "a new capability",
       summary: "a zone comes with its image",
@@ -104,12 +104,12 @@ describe("judgementOf", () => {
     });
   });
 
-  test("reads a lone result message, and no body when none is asked", () => {
-    expect(judgementOf(resultLine({ structured_output: ANSWER }), false)).toEqual({
+  test("reads a lone result message, one with no cost", () => {
+    expect(judgementOf(resultLine({ structured_output: ANSWER }))).toEqual({
       level: "minor",
       reason: "a new capability",
       summary: "a zone comes with its image",
-      body: null,
+      body: "### Added\n\n- A zone comes with its image.",
       costUsd: null,
     });
   });
@@ -117,7 +117,7 @@ describe("judgementOf", () => {
   test("keeps a reason on two lines", () => {
     const stdout = resultLine({ structured_output: { ...ANSWER, reason: "One.\nTwo." } });
 
-    expect(judgementOf(stdout, true).reason).toBe("One.\nTwo.");
+    expect(judgementOf(stdout).reason).toBe("One.\nTwo.");
   });
 
   test.each([
@@ -162,18 +162,18 @@ describe("judgementOf", () => {
       '"body" holds the control character U+001B',
     ],
     [
-      "no body when one is asked",
+      "no body",
       resultLine({ structured_output: { ...ANSWER, body: undefined } }),
       '"body" is missing or empty',
     ],
   ])("refuses %s", (_, stdout, why) => {
-    expect(() => judgementOf(stdout, true)).toThrow(why);
+    expect(() => judgementOf(stdout)).toThrow(why);
   });
 });
 
 describe("the call to claude", () => {
-  test("loads no tool, setting source, hook or MCP server, and asks for a body only of a plugin that keeps a changelog", () => {
-    const args = claudeArgs(true);
+  test("loads no tool, setting source, hook or MCP server", () => {
+    const args = claudeArgs();
 
     expect(args.slice(0, 6)).toEqual([
       "claude",
@@ -188,8 +188,6 @@ describe("the call to claude", () => {
     expect(args).toContain("--strict-mcp-config");
     expect(args).toContain("--no-session-persistence");
     expect(args[args.indexOf("--settings") + 1]).toBe('{"disableAllHooks":true}');
-    expect(schemaOf(true).required).toEqual(["level", "reason", "summary", "body"]);
-    expect(schemaOf(false).required).toEqual(["level", "reason", "summary"]);
   });
 
   test("the prompt carries the commits, the diffstat, the proposed level and the last three sections", () => {
@@ -237,7 +235,9 @@ describe("the call to claude", () => {
     expect(prompt).toContain("<diffstat>\n vellum/a.ts | 2 +-\n</diffstat>");
     expect(prompt).toContain("## 0.17.7 - 2026-10-13\n\nSeven.\n</changelog_style_examples>");
     expect(prompt).not.toContain("Six.");
-    expect(promptOf({ ...change, changelog: null }, "patch")).not.toContain("changelog_style");
+    expect(promptOf({ ...change, changelog: newChangelog(change.name) }, "patch")).toContain(
+      "<changelog_style_examples>\n(no section yet)\n</changelog_style_examples>",
+    );
   });
 });
 
@@ -341,6 +341,19 @@ describe("a plan on disk", () => {
     expect(change?.version).toBe(semver("0.1.0"));
     expect(change?.diffstat).toContain("vellum/a.ts");
     expect(change?.changelog).toBe("# Changelog\n\n## 0.1.0 - 2026-09-26\n\nFirst.\n");
+  });
+
+  test("a plugin with no changelog yet starts from one with no section", () => {
+    rmSync(join(repo, "vellum/CHANGELOG.md"));
+    const shipped = commit("first");
+
+    write("vellum/a.ts", "a\n");
+
+    const [change] = changesOf(repo, shipped, commit("feat(vellum): a"));
+
+    expect(change?.changelog).toBe(
+      "# Changelog\n\nWhat each version of vellum changed for the person using it, newest first.\n",
+    );
   });
 
   test("is found by the digest it was sealed with, and by no other", () => {

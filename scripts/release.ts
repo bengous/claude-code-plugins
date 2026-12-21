@@ -3,7 +3,7 @@
 /**
  * The release step, run by the human: bump each plugin changed since `main`, wait for CI on dev,
  * push `main`, then tag each plugin that keeps a `CHANGELOG.md` and shipped a new version, on the
- * commit that set it, and publish its GitHub Release.
+ * commit that set it, and publish its GitHub Release. A plugin's first bump writes its `CHANGELOG.md`.
  *
  *   bun ./scripts/release.ts --dry-run [--json] [<ref>]   # judge the bumps, print and seal the plan
  *   bun ./scripts/release.ts --plan <digest>              # apply the sealed plan whose digest was read, or resume it
@@ -29,7 +29,7 @@
  * tag moved.
  */
 
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { styleText } from "node:util";
@@ -61,6 +61,7 @@ import {
   type Level,
   localDate,
   loadPlan,
+  newChangelog,
   type PlannedBump,
   planDigest,
   planRelease,
@@ -411,14 +412,11 @@ function commitBumps(tree: PluginDir, plan: ReleasePlan, title: string): string 
       withVersion(readFileSync(join(tree, manifest), "utf8"), bump.from, bump.to, manifest),
     );
 
-    if (bump.section === null) return [manifest];
-
     const changelog = `${bump.source}/${CHANGELOG}`;
+    const path = join(tree, changelog);
+    const kept = existsSync(path) ? readFileSync(path, "utf8") : newChangelog(bump.name);
 
-    writeAtomicSync(
-      join(tree, changelog),
-      withSection(readFileSync(join(tree, changelog), "utf8"), bump.section),
-    );
+    writeAtomicSync(path, withSection(kept, bump.section));
 
     return [manifest, changelog];
   });
@@ -490,13 +488,11 @@ function devHead(repo: PluginDir): CommitId {
   return commitAt(repo, DEFAULT_REF);
 }
 
-/** The tags the dry-run printed for `plan`: those of versions set already, and one per bump that keeps a changelog. */
+/** The tags the dry-run printed for `plan`: those of versions set already, and one per bump. */
 function printedTags(repo: PluginDir, plan: ReleasePlan): ReadonlySet<TagName> {
   return new Set([
     ...plannedTags(repo, plan.shipped, plan.target).map(({ tag }) => tag),
-    ...plan.bumps.flatMap(({ name, to, section }) =>
-      section === null ? [] : [tagNameOf(name, to)],
-    ),
+    ...plan.bumps.map(({ name, to }) => tagNameOf(name, to)),
   ]);
 }
 
@@ -1031,15 +1027,12 @@ function bumpDetail(bump: PlannedBump, view: View): readonly string[] {
 
   const bar = view.paint("dim", "│");
 
-  const section =
-    bump.section === null
-      ? []
-      : [
-          `  ${view.paint("dim", CHANGELOG)}`,
-          ...folded(bump.section.split("\n").slice(1).join("\n").trim(), view.width - 4).map(
-            (line) => (line === "" ? `  ${bar}` : `  ${bar} ${line}`),
-          ),
-        ];
+  const section = [
+    `  ${view.paint("dim", CHANGELOG)}`,
+    ...folded(bump.section.split("\n").slice(1).join("\n").trim(), view.width - 4).map((line) =>
+      line === "" ? `  ${bar}` : `  ${bar} ${line}`,
+    ),
+  ];
 
   return [
     "",
@@ -1065,9 +1058,7 @@ export function describePlan(
 
       return `${tag} on ${short(commit)}, with the sections ${sections.join(", ")}`;
     }),
-    ...plan.bumps.flatMap(({ name, to, section }) =>
-      section === null ? [] : [`${tagNameOf(name, to)} on its bump commit`],
-    ),
+    ...plan.bumps.map(({ name, to }) => `${tagNameOf(name, to)} on its bump commit`),
   ];
 
   const tagged =
@@ -1264,7 +1255,7 @@ export function dryRunJson(drafted: DryRun): string {
       bumps: plan.bumps.map((bump) => ({
         ...bump,
         subject: subjectOf(bump),
-        tag: bump.section === null ? null : tagNameOf(bump.name, bump.to),
+        tag: tagNameOf(bump.name, bump.to),
       })),
       tags: tags.map(({ name, version, tag, commit, notes }) => ({
         name,
