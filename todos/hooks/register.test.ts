@@ -220,6 +220,7 @@ test("/todos reports the count and draws the list newest first", async ($, on) =
   const answer = await $.command.run(TODOS);
 
   expect(answer.text).toBe("3 TODOs above the prompt.");
+  expect(answer.isTextDisplayOnly).toBe(true);
 
   const shown = await texts(await $.ui.mount(BAND));
 
@@ -824,11 +825,24 @@ test("the band yields to a survey", async ($, on) => {
   expect(await ui.find({ type: "Text", text: "todos" })).toBeUndefined();
 });
 
+test(
+  "/todos with nothing to list says so to Claude too",
+  { options: { markers: "XXX" } },
+  async ($, on) => {
+    stubRepo(on, { files: new Map() });
+    const answer = await $.command.run(TODOS);
+
+    expect(answer).toEqual({ text: "No TODOs in this repository." });
+    expect(await texts(await $.ui.mount(BAND))).not.toContain("todos");
+  },
+);
+
 test("/todos outside a git repository says so", async ($, on) => {
   stubRepo(on, { isRepo: false });
   const answer = await $.command.run(TODOS);
 
   expect(answer.text).toBe("Not inside a git repository.");
+  expect(answer.isTextDisplayOnly).toBeUndefined();
 });
 
 const FINDINGS = (): Map<string, string> =>
