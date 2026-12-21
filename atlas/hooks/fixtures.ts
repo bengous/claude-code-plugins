@@ -172,9 +172,14 @@ function reply(status: number, text = ""): HttpResponse {
   return { status, ok: status < 300, headers: {}, text };
 }
 
-/** `path` as the session's file system lands it: under its directory when relative, `..` folded, a link followed. */
+/**
+ * `path` as the session's file system lands it: under its directory when relative, `..` folded, a link
+ * followed. The engine resolves a path for its platform before a hook sees it, so on Windows `/work/x`
+ * arrives as `D:\work\x`.
+ */
 export function landed(path: string, cwd = CWD): string {
-  const absolute = path.startsWith("/") ? path : `${cwd}/${path}`;
+  const written = path.replace(/^[A-Za-z]:/u, "").replaceAll("\\", "/");
+  const absolute = written.startsWith("/") ? written : `${cwd}/${written}`;
   const parts: string[] = [];
 
   for (const part of absolute.split("/")) {

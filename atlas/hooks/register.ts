@@ -1,6 +1,5 @@
 import type { EngineInterface, Register, Timer } from "claude-code";
 
-import { isUnder } from "../src/platform/pure.ts";
 import type { Selection } from "../src/server/wire.ts";
 import type { MapRecord } from "./parse.ts";
 import {
@@ -11,6 +10,7 @@ import {
   parseSessionRecord,
   textArgument,
 } from "./parse.ts";
+import { absoluteOf, isWithin } from "./paths.ts";
 import {
   beat,
   type Child,
@@ -228,7 +228,7 @@ function hostOf($: EngineInterface): Host {
     cwd: () => $.session.cwd(),
     ask: (question, options) => $.ui.ask(question, options),
     place: async (path) => {
-      const absolute = path.startsWith("/") ? path : `${await $.session.cwd()}/${path}`;
+      const absolute = absoluteOf(await $.session.cwd(), path);
 
       return await $.fs.stat(absolute, { resolve: true }).then(
         (stat) => stat.realPath ?? null,
@@ -366,7 +366,7 @@ export const register: Register = (on) => {
     const { folder } = placed;
     const cwd = await host.place(await host.cwd());
 
-    if (cwd !== null && (folder === cwd || isUnder(cwd, folder, "/"))) return placed;
+    if (cwd !== null && isWithin(cwd, folder)) return placed;
 
     const answer = await host
       .ask(

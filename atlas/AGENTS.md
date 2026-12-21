@@ -222,8 +222,8 @@ fixtures/deep/       a map folder five levels deep, the specs' DEEP, to look at 
                      the six import the plugin's own types and carry no generated files
 fixtures/trees.ts    a map five levels deep, and seeded random maps, for the specs
 hooks/               the mod: register.ts spells `$`, server.ts the server's start, beat and the
-                     command lines the tools run, parse.ts the boundary, register.test.ts the kit's
-                     tests over fixtures.ts
+                     command lines the tools run, parse.ts the boundary, paths.ts the paths a person
+                     or a tool names, register.test.ts the kit's tests over fixtures.ts
 skills/board, stop   /atlas:board [map folder] [draft name] and /atlas:stop, the person's alone
 skills/init          /atlas:init [map folder], the person's alone: a first map, inventory to verified
                      parts; branch-brief.md and verify-brief.md are its subagents' prompts
