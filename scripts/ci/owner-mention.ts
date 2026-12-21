@@ -208,6 +208,13 @@ export function markerOf(head: string, wait: Wait = "label"): string {
   return `<!-- factory:${MARKERS[wait]} ${head} -->`;
 }
 
+/** Whether the owner was already mentioned for this wait on the head. */
+function mentioned(comments: readonly ApiComment[], head: string, wait: Wait): boolean {
+  return comments.some(
+    (comment) => comment.user?.login === BOT && (comment.body ?? "").includes(markerOf(head, wait)),
+  );
+}
+
 /**
  * The review threads of one pull request and GitHub's review decision on it, a page of `THREADS_QUERY` as
  * `gh api graphql --paginate --slurp` gives it.
@@ -417,7 +424,12 @@ export function decide(
 
       const since = greenSince(runs);
 
-      if (brief.now.getTime() - since.getTime() < LATE_MS) {
+      // Held by its threads, it waits on the label only since the last was resolved, which nothing dates: that hold's
+      // mention told the owner on this head that his label can come.
+      if (
+        brief.now.getTime() - since.getTime() < LATE_MS ||
+        mentioned(comments, pull.head.sha, "threads")
+      ) {
         return { kind: "skip", why: "waits on the label alone: the owner's next brief lists it" };
       }
 
@@ -463,17 +475,14 @@ export function decide(
   }
 
   const head = pull.head.sha;
-  const marker = markerOf(head, wait);
 
-  if (
-    comments.some((comment) => comment.user?.login === BOT && (comment.body ?? "").includes(marker))
-  ) {
+  if (mentioned(comments, head, wait)) {
     return { kind: "skip", why: `${owner} was already mentioned on ${head}` };
   }
 
   return {
     kind: "mention",
-    body: `@${owner} \`test\` and \`review\` are green on ${head}: this pull request ${waits}.\n\n${marker}`,
+    body: `@${owner} \`test\` and \`review\` are green on ${head}: this pull request ${waits}.\n\n${markerOf(head, wait)}`,
   };
 }
 

@@ -336,6 +336,17 @@ describe("decide", () => {
     }
   });
 
+  test("with the brief on, one its open threads held gets no late mention: it waits on the label only since the last was resolved", () => {
+    const long = greenAt("2026-12-04T06:00:00Z");
+    const brief = { newest: null, now: NOW };
+    const pr = pull(7, ["tier:human"]);
+
+    expect(decide(pr, long, [bot(markerOf(HEAD, "threads"))], "bengous", brief).kind).toBe("skip");
+    expect(decide(pr, long, [bot(markerOf(EARLIER, "threads"))], "bengous", brief).kind).toBe(
+      "mention",
+    );
+  });
+
   test("the newest run of each check speaks, by id, whatever the order GitHub lists them in", () => {
     const older = run("review", "failure");
     const newer = run("review", "success");
