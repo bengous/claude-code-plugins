@@ -72,6 +72,8 @@ const BLOCK_WITHHELD = `[${PLUGIN} withheld this text: the check for a kept valu
 
 const WRITE_UNCHECKED = `${PLUGIN}: could not check this text for a placeholder of this session, so the file was not written.`;
 
+const COMMAND_NOT_RUN = `${PLUGIN}: could not check this command's arguments for a kept value, so the command was not run.`;
+
 const RUN = "Run it";
 
 const SKIP = "Don't run it";
@@ -574,16 +576,38 @@ export const register: Register = (on) => {
     return next({ ...e, message: { ...e.message, content } });
   });
 
+  // A file the engine attaches with a picture is stored with the text this event answers: the row's
+  // own text can no longer be rewritten at session.append.
+  on("prompt.attachment", (_$, e, next) => {
+    const text = vault.hide(e.text);
+
+    return next(text === e.text ? e : { ...e, text });
+  }).catch((_$, e, next) => (next.called || vault.isEmpty() ? next(e) : { text: BLOCK_WITHHELD }));
+
+  // A command's arguments reach its shell lines and its body before any prompt.submit hook.
+  on("command.run", ($, e, next) => {
+    const args = vault.hide(e.args);
+
+    if (args === e.args) return next(e);
+    $.ui.toast(`${PLUGIN}: hid a kept value from the arguments of /${e.command}`);
+
+    return next({ ...e, args });
+  }).catch((_$, e, next) => (next.called || vault.isEmpty() ? next(e) : { text: COMMAND_NOT_RUN }));
+
   on("prompt.submit", ($, e, next) => {
     if (vault.isEmpty()) return next(e);
-    const text = vault.hide(e.text);
+    // The engine applies no rewrite of a command's line: command.run hid its arguments.
+    const text = e.command === undefined ? vault.hide(e.text) : e.text;
     const context = e.context?.map((block) => vault.hide(block));
 
     const contextChanged =
       context !== undefined && context.some((block, at) => block !== e.context?.[at]);
 
     if (text === e.text && !contextChanged) return next(e);
-    $.ui.toast(`${PLUGIN}: hid a kept value from the prompt`);
+
+    // A prompt the person did not type may start a turn, where the engine applies no rewrite either:
+    // session.append then hides the value in its row.
+    if (e.isMeta !== true) $.ui.toast(`${PLUGIN}: hid a kept value from the prompt`);
 
     return next(context === undefined ? { ...e, text } : { ...e, text, context });
   }).catch((_$, e, next) => {
