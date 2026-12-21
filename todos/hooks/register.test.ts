@@ -13,6 +13,14 @@ const ME = "me@example.com";
 
 const BENEATH = "drawn beneath";
 
+/**
+ * The spelling the expectations use for a path a hook receives: the engine resolves a path for its
+ * platform first, so on Windows `/work/x` arrives as `D:\work\x`.
+ */
+function asWritten(path: string): string {
+  return path.replace(/^[A-Za-z]:/u, "").replaceAll("\\", "/");
+}
+
 const BUFFER = `${ROOT}/.git/todos/findings`;
 
 function finding(why: string, kind: "finding" | "security", recordedAt: number): string {
@@ -113,9 +121,11 @@ function stubRepo(
   on("command.register", (_$, e) => ({ value: { command: e.name } }));
   on("session.cwd", () => ({ value: cwd }));
   on("prompt.read", () => ({ value: { text: draft, cursor: Math.min(cursor, draft.length) } }));
-  on("fs.exists", (_$, e) => ({
-    value: e.path === BUFFER ? findings.size > 0 : files.has(e.path),
-  }));
+  on("fs.exists", (_$, e) => {
+    const path = asWritten(e.path);
+
+    return { value: path === BUFFER ? findings.size > 0 : files.has(path) };
+  });
   on("fs.list", () =>
     listGate.then(() => ({
       value: [...findings.keys()].map((name) => ({
@@ -128,10 +138,12 @@ function stubRepo(
     })),
   );
   on("fs.read", (_$, e) => {
-    if (e.path.startsWith(`${BUFFER}/`))
-      return { value: findings.get(e.path.slice(BUFFER.length + 1)) ?? "" };
-    reads.push(e.path);
-    const versions = files.get(e.path) ?? [""];
+    const path = asWritten(e.path);
+
+    if (path.startsWith(`${BUFFER}/`))
+      return { value: findings.get(path.slice(BUFFER.length + 1)) ?? "" };
+    reads.push(path);
+    const versions = files.get(path) ?? [""];
 
     return { value: versions.length > 1 ? (versions.shift() ?? "") : (versions[0] ?? "") };
   });
