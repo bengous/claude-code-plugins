@@ -68,6 +68,14 @@ export const DEFAULT_BASE = "origin/dev";
  */
 const PULL_REQUEST_BASE = "HEAD^1";
 
+const SETTINGS = ".claude/settings.json";
+
+/**
+ * The keys of `SETTINGS` no kit reads. `claude plugin test` loads the file, and another key can fail
+ * every kit, as `disableAllHooks` does.
+ */
+const KITS_IGNORE = ["hooks", "permissions"];
+
 /** Directories no unit owns: the gates and `scripts/`'s suites, which always run, read them. */
 const UNOWNED = ["docs/", "scripts/", ".claude/", ".claude-plugin/", ".github/", ".lefthook/"];
 
@@ -79,6 +87,7 @@ const READ_BY: readonly (readonly [prefix: string, readers: readonly Unit[]])[] 
   ["scripts/", [HOOKS_UNIT]],
   [".github/", [HOOKS_UNIT, "factory"]],
   [".claude/hooks/cloud-tools.sh", ["factory"]],
+  [SETTINGS, ["factory"]],
   ["docs/repo-ops/git.md", ["github-flow"]],
   ["agent-hooks/core/", [HOOKS_UNIT]],
   ["factory/templates/", [HOOKS_UNIT]],
@@ -89,13 +98,11 @@ const READ_BY: readonly (readonly [prefix: string, readers: readonly Unit[]])[] 
 /**
  * What every suite or kit runs under. The Claude Code types are the engine contract every hooks module
  * compiles against, and the first line of `TYPES_PATH` pins the Claude Code build every module's kit
- * runs on in CI. `claude plugin test` loads `.claude/settings.json`, where `disableAllHooks` fails every
- * kit. The last three run the suites themselves.
+ * runs on in CI. The last three run the suites themselves.
  */
 const EVERYTHING = [
   "tools/",
   TYPES_DIR,
-  ".claude/settings.json",
   ".github/workflows/ci.yml",
   "scripts/ci/flaky-report.ts",
   "scripts/gates/affected.ts",
@@ -116,13 +123,15 @@ function ownersOf(path: string): readonly Unit[] {
     : [path.slice(0, slash)];
 }
 
-export function classify(path: string): PathClass {
+/** `kitsReadSettings`: whether the change to `SETTINGS` alters a key a kit reads. */
+export function classify(path: string, kitsReadSettings = true): PathClass {
   if (path.startsWith("archive/")) return { kind: "none" };
 
   const isRootFile = !path.includes("/");
 
   if (
     (isRootFile && !path.endsWith(".md")) ||
+    (path === SETTINGS && kitsReadSettings) ||
     EVERYTHING.some((prefix) => path.startsWith(prefix))
   ) {
     return { kind: "all" };
@@ -134,11 +143,11 @@ export function classify(path: string): PathClass {
   return units.length === 0 ? { kind: "gates" } : { kind: "units", units };
 }
 
-export function scopeOf(paths: readonly string[]): Scope {
+export function scopeOf(paths: readonly string[], kitsReadSettings = true): Scope {
   const units = new Set<Unit>();
 
   for (const path of paths) {
-    const pathClass = classify(path);
+    const pathClass = classify(path, kitsReadSettings);
 
     if (pathClass.kind === "all") return { kind: "all", reason: `${path} reaches every suite` };
 
@@ -206,6 +215,35 @@ async function listed(repoRoot: string, args: readonly string[]): Promise<string
   return nulSeparated(await gitRead(args, { cwd: repoRoot, raw: true }));
 }
 
+/** The settings a kit reads in the text of `SETTINGS`; it throws on a text that is no JSON object. */
+function readByKits(text: string): readonly (readonly [string, unknown])[] {
+  // SAFETY: the values are compared, never read; `Object.entries` throws on `null`.
+  const settings = JSON.parse(text) as object;
+
+  return Object.entries(settings).filter(([key]) => !KITS_IGNORE.includes(key));
+}
+
+/** Whether a kit can read the change; a side missing or unreadable counts as one it can. */
+async function kitsReadSettingsChange(
+  repoRoot: string,
+  since: string,
+  measured: Measured,
+): Promise<boolean> {
+  const show = async (ref: string): Promise<string> =>
+    await gitRead(["show", `${ref}:${SETTINGS}`], { cwd: repoRoot, raw: true });
+
+  try {
+    const before = await show(since);
+
+    const after =
+      measured === "commits" ? await show("HEAD") : await Bun.file(join(repoRoot, SETTINGS)).text();
+
+    return !Bun.deepEquals(readByKits(before), readByKits(after));
+  } catch {
+    return true;
+  }
+}
+
 export async function currentScope(
   repoRoot: string,
   base?: string,
@@ -224,12 +262,18 @@ export async function currentScope(
 
   const diff = ["diff", "--name-only", "--no-renames", "-z", since];
 
-  if (measured === "commits") return scopeOf(await listed(repoRoot, [...diff, "HEAD"]));
+  const paths =
+    measured === "commits"
+      ? await listed(repoRoot, [...diff, "HEAD"])
+      : [
+          ...(await listed(repoRoot, diff)),
+          ...(await listed(repoRoot, ["ls-files", "--others", "--exclude-standard", "-z"])),
+        ];
 
-  const changed = await listed(repoRoot, diff);
-  const untracked = await listed(repoRoot, ["ls-files", "--others", "--exclude-standard", "-z"]);
+  const kitsReadSettings =
+    paths.includes(SETTINGS) && (await kitsReadSettingsChange(repoRoot, since, measured));
 
-  return scopeOf([...changed, ...untracked]);
+  return scopeOf(paths, kitsReadSettings);
 }
 
 /** The hooks-module plugins whose kits the scope runs, in catalog order. */

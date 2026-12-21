@@ -41,6 +41,15 @@ describe("classify", () => {
     [".claude/hooks/cloud-tools.sh", { kind: "units", units: [".claude/hooks", "factory"] }],
     ["docs/repo-ops/git.md", { kind: "units", units: ["github-flow"] }],
     ["git-sweep/scripts/proofs.ts", { kind: "units", units: ["git-sweep", ".claude/hooks"] }],
+    ["agent-hooks/core/util/json.ts", { kind: "units", units: ["agent-hooks", ".claude/hooks"] }],
+    ["agent-hooks/hooks/hooks.json", { kind: "units", units: ["agent-hooks"] }],
+    [
+      "factory/templates/repo/.claude/hooks/cloud-tools.sh",
+      { kind: "units", units: ["factory", ".claude/hooks"] },
+    ],
+    ["factory/README.md", { kind: "units", units: ["factory"] }],
+    ["github-flow/skills/pr/SKILL.md", { kind: "units", units: ["github-flow", ".claude/hooks"] }],
+    ["github-flow/skills/issue/SKILL.md", { kind: "units", units: ["github-flow"] }],
     [".gitattributes", { kind: "all" }],
     ["bunfig.toml", { kind: "all" }],
     ["todos/hooks/scan.ts", { kind: "units", units: ["todos"] }],
@@ -254,6 +263,55 @@ describe("currentScope", () => {
     expect(await currentScope(root, "dev", NO_ACTIONS, "commits")).toEqual({
       kind: "units",
       units: ["todos"],
+    });
+  });
+
+  describe("an edit of .claude/settings.json", () => {
+    const SETTINGS = ".claude/settings.json";
+    const settings = { model: "opus", hooks: {}, permissions: { allow: ["Bash(ls:*)"] } };
+
+    const everything = {
+      kind: "all",
+      reason: ".claude/settings.json reaches every suite",
+    } as const;
+
+    beforeEach(() => {
+      git("switch", "-q", "dev");
+      write(SETTINGS, JSON.stringify(settings));
+      commit("Settings");
+      git("switch", "-q", "-C", "feature");
+    });
+
+    test.each(["working-tree", "commits"] as const)(
+      "of its permissions and hooks alone runs factory, which reads them, and no kit: %s",
+      async (measured) => {
+        write(SETTINGS, JSON.stringify({ ...settings, hooks: { Stop: [] }, permissions: {} }));
+        write(".claude/__settings.jsonc", "{}\n");
+        commit("Allow a command");
+
+        expect(await currentScope(root, "dev", NO_ACTIONS, measured)).toEqual({
+          kind: "units",
+          units: ["factory"],
+        });
+      },
+    );
+
+    test("of a key a kit reads, beside its permissions, runs everything", async () => {
+      write(SETTINGS, JSON.stringify({ ...settings, permissions: {}, disableAllHooks: true }));
+
+      expect(await currentScope(root, "dev", NO_ACTIONS)).toEqual(everything);
+    });
+
+    test.each(["{ not json", "null"])("that leaves %s runs everything", async (text) => {
+      write(SETTINGS, text);
+
+      expect(await currentScope(root, "dev", NO_ACTIONS)).toEqual(everything);
+    });
+
+    test("that removes it runs everything", async () => {
+      rmSync(join(root, SETTINGS));
+
+      expect(await currentScope(root, "dev", NO_ACTIONS)).toEqual(everything);
     });
   });
 
