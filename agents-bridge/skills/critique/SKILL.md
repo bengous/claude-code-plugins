@@ -1,6 +1,6 @@
 ---
 name: critique
-description: Critical second opinion from Codex (OpenAI) on a proposal Claude just made — confirms what is sound, challenges what is genuinely weak, and suggests a better path with clear reasoning when one exists. Constructive, not contrarian. Use to cross-check a Claude design, refactor, API, or fix with a non-Claude model before acting on it.
+description: Critical second opinion from Codex (OpenAI) on a proposal Claude just made — confirms what is sound, challenges what is genuinely weak, and suggests a better path with clear reasoning when one exists. Constructive, not contrarian. Use when a Claude design, refactor, API, or fix should be cross-checked with a non-Claude model before acting on it.
 argument-hint: [what to critique / extra focus]
 allowed-tools:
   - Bash(${CLAUDE_PLUGIN_ROOT}/scripts/codex-run.ts *)

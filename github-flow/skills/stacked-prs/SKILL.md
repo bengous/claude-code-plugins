@@ -51,13 +51,13 @@ trunk
 
 ## Under the factory gate
 
-A repository the factory set up has a `.github/factory/` directory at its root: each pull request there merges alone, under its own checks, by GitHub's auto-merge, and a force-push of its branch stops it as `needs-human`. Look before any step that pushes or lands a layer:
+A repository the factory set up has a `.github/factory/` directory at its root: each pull request there merges alone, under its own checks, by GitHub's auto-merge, and a force-push of its branch stops it as `needs-human`. Look before any step that pushes or lands a layer; this lists its files, from any directory of the repository:
 
 ```bash
-test -d "$(git rev-parse --show-toplevel)/.github/factory" && echo gated
+git ls-files :/.github/factory
 ```
 
-Without it, the cycle above holds. With it, this section replaces every landing and every update of a pushed layer; `init`, `add`, `view`, `checkout`, `link`, `unstack` and the navigation stay.
+With no file listed, the cycle above holds. With one, this section replaces every landing and every update of a pushed layer; `init`, `add`, `view`, `checkout`, `link`, `unstack` and the navigation stay.
 
 ```
 dev ◀── layer 1   lands under the gate like any pull request

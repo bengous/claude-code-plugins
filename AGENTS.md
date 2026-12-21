@@ -12,7 +12,7 @@ Do not reinvent plugin patterns. Delegate:
 - Live doc search: the `claude-code-docs` MCP server (user scope, https://code.claude.com/docs/mcp)
 - Official docs, the fallback when those are not installed: https://code.claude.com/docs/en/plugins
 
-New plugin: add its `marketplace.json` entry and its `README.md` table row by hand; no check catches their absence. A plugin's version and description live in its `plugin.json` alone.
+New plugin: add its `marketplace.json` entry and its `README.md` table row by hand; `validate-marketplace` refuses a plugin directory that lacks either. A plugin's version and description live in its `plugin.json` alone.
 
 Agents never bump a version or write a `CHANGELOG.md` section: `scripts/release.ts` does both at release time.
 

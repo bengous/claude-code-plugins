@@ -4,7 +4,7 @@ description: Audit agent instruction files (CLAUDE.md, AGENTS.md, .claude/rules/
 disable-model-invocation: true
 license: MIT
 allowed-tools:
-  - Bash("${CLAUDE_PLUGIN_ROOT}/scripts/agent-docs-drift.ts":*)
+  - Bash(${CLAUDE_PLUGIN_ROOT}/scripts/agent-docs-drift.ts *)
   - Read
   - Write
   - Edit

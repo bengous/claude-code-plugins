@@ -2,14 +2,22 @@
 /**
  * YAML frontmatter validation script
  * Validates frontmatter in component markdown files (commands, skills, agents,
- * hooks, path-scoped rules) — staged files by default, the whole repo with --all
+ * hooks, path-scoped rules), and what `skill-rules.ts` reads of a skill — staged
+ * files by default, the whole repo with --all
  */
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { GitError, git, gitRead } from "../../tools/platform/git.ts";
-import { checkKeys, classifyComponent, validateFrontmatter } from "./frontmatter-validation.ts";
+import {
+  checkKeys,
+  classifyComponent,
+  validateFrontmatter,
+  type ComponentType,
+  type FrontmatterResult,
+} from "./frontmatter-validation.ts";
+import { allowedToolsFlaws, findCommandTraps, saysWhenToUse } from "./skill-rules.ts";
 import { workingTreeFiles } from "./working-tree-files.ts";
 
 // Colors (disabled if not a terminal)
@@ -72,6 +80,34 @@ console.log(`${BOLD}Validating YAML frontmatter...${RESET}\n`);
 
 let errors = 0;
 
+/** What `.claude/rules/skill-commands.md` refuses in a skill, and in a command's `allowed-tools`. */
+function skillFlaws(
+  type: ComponentType,
+  frontmatter: NonNullable<FrontmatterResult["frontmatter"]>,
+  content: string,
+): string[] {
+  if (type !== "skill" && type !== "command") return [];
+
+  // A key holds a string, a list or nothing, all of which `join` reads.
+  const description = [frontmatter.description].join("");
+
+  const flaws = allowedToolsFlaws([frontmatter["allowed-tools"]].flat().join(", ")).map(
+    (flaw) => `allowed-tools ${flaw}`,
+  );
+
+  if (type === "command") return flaws;
+
+  // Claude never reads the description of a skill only the user starts.
+  if (frontmatter["disable-model-invocation"] !== true && !saysWhenToUse(description)) {
+    flaws.push('Description has no "Use when ..." clause, which Claude picks the skill by');
+  }
+
+  return [
+    ...flaws,
+    ...findCommandTraps(content).map((trap) => `Line ${trap.line}: ${trap.message}`),
+  ];
+}
+
 for (const file of mdFiles) {
   const fullPath = join(repoRoot, file);
 
@@ -114,7 +150,9 @@ for (const file of mdFiles) {
 
   const keys = checkKeys(type, result.frontmatter);
 
-  if (keys.unknown.length === 0 && keys.missing.length === 0) continue;
+  const flaws = skillFlaws(type, result.frontmatter, content);
+
+  if (keys.unknown.length === 0 && keys.missing.length === 0 && flaws.length === 0) continue;
 
   errors++;
   console.log(`${RED}✗${RESET} ${file} (${type})`);
@@ -127,6 +165,8 @@ for (const file of mdFiles) {
   for (const key of keys.missing) {
     console.log(`  Missing required key \`${key}\``);
   }
+
+  for (const flaw of flaws) console.log(`  ${flaw}`);
 
   console.log();
 }

@@ -1,6 +1,6 @@
 ---
 name: pair-planning
-description: Start a session in pair-planning mode where Claude and Codex (read-only) each draft an independent implementation plan for a task, then cross-review through an open-point ledger until consensus, escalating remaining disagreements to the user. Produces one agreed plan; does not write code. Use at the start of a task to align two frontier models on the approach before implementation.
+description: Start a session in pair-planning mode where Claude and Codex (read-only) each draft an independent implementation plan for a task, then cross-review through an open-point ledger until consensus, escalating remaining disagreements to the user. Produces one agreed plan; does not write code. Use when a task starts and two frontier models should align on the approach before implementation.
 argument-hint: <task / idea to plan together>
 allowed-tools:
   - Bash(${CLAUDE_PLUGIN_ROOT}/scripts/codex-run.ts *)

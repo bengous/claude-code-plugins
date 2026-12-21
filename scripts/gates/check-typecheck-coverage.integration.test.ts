@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { $ } from "bun";
 
-import { uncovered } from "./check-typecheck-coverage.ts";
+import { lacksExtension, uncovered } from "./check-typecheck-coverage.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 
@@ -19,6 +19,19 @@ test("archive and the vendored anti-slop plugin are left out on purpose", () => 
   const tracked = ["archive/old/x.ts", "tools/oxlint/anti-slop/rule.ts", "tools/oxlint/local/y.ts"];
 
   expect(uncovered("/repo", tracked, [])).toEqual(["tools/oxlint/local/y.ts"]);
+});
+
+test("a Bun or Node script with no extension is refused", () => {
+  expect(lacksExtension("scripts/tool", "#!/usr/bin/env bun")).toBe(true);
+  expect(lacksExtension("a/scripts/tool", "#!/usr/bin/env -S node --no-warnings")).toBe(true);
+});
+
+test("a shell script, a plugin's command, a named script and the archive are not", () => {
+  expect(lacksExtension("a/scripts/tool", "#!/usr/bin/env bash")).toBe(false);
+  expect(lacksExtension("LICENSE", "MIT License, for bun")).toBe(false);
+  expect(lacksExtension("todos/bin/todos-finding", "#!/usr/bin/env bun")).toBe(false);
+  expect(lacksExtension("scripts/tool.ts", "#!/usr/bin/env bun")).toBe(false);
+  expect(lacksExtension("archive/old/tool", "#!/usr/bin/env bun")).toBe(false);
 });
 
 type TsConfig = {

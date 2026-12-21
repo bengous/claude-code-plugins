@@ -139,6 +139,32 @@ export function validatePluginDirContents(entries: ReadonlyArray<string>): Valid
   };
 }
 
+const MANIFEST_RE = /^([^/]+)\/\.claude-plugin\/plugin\.json$/u;
+
+/** The top-level directories of `tracked` that hold a plugin.json and no catalog entry names. */
+export function findUnlistedPlugins(
+  tracked: readonly string[],
+  sources: readonly string[],
+): string[] {
+  const listed = new Set(sources.map((source) => source.replace(/^\.\//u, "").replace(/\/$/u, "")));
+
+  return tracked
+    .flatMap((path) => MANIFEST_RE.exec(path)?.[1] ?? [])
+    .filter((directory) => !listed.has(directory));
+}
+
+/** What a plugin ships that is no text and no program. */
+const ASSET_RE = /\.(?:png|jpe?g|gif|webp|ico|woff2?)$/iu;
+
+/** The files git reads as binary that are no image or font, from `git ls-files --eol -z`. */
+export function findBinaries(eolListing: string): string[] {
+  return eolListing.split("\0").flatMap((entry) => {
+    const [attributes = "", path = ""] = entry.split("\t");
+
+    return attributes.startsWith("i/-text") && !ASSET_RE.test(path) ? [path] : [];
+  });
+}
+
 export interface HardcodedPath {
   line: number;
   text: string;
