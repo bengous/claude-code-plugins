@@ -4,7 +4,7 @@
 #   require-verify.sh record   PostToolUse on the Skill tool: when the verify skill ran, records the working tree
 #   require-verify.sh stop     Stop, run by stop-publish.ts: sends the session back to verify while the tree differs
 #                              from both records, twice in a row at most
-# A project's thread runs them from its user settings through thread-hook.sh, `stop` before a git push.
+# A project's thread runs them through thread-hook.sh, `stop` as git's pre-push hook.
 set -uo pipefail
 
 [ "${CLAUDE_CODE_REMOTE:-}" = true ] || exit 0

@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -9,6 +18,8 @@ const NO_GIT_ENV = { GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FIL
 let root = "";
 
 let clone = "";
+
+let remote = "";
 
 async function run(command: readonly string[], cwd: string, env = {}, stdin = "") {
   const proc = Bun.spawn([...command], {
@@ -51,12 +62,9 @@ function hook(args: readonly string[], env: Record<string, string | undefined> =
   );
 }
 
-/** The exit code of the hook on a Bash call: 2 holds it. */
-async function push(command = "git push", cwd = root): Promise<number> {
-  const call = JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd });
-
-  return (await hook(["require-verify.sh", "stop"], {}, call)).code;
-}
+/** The exit code of a push as git runs it from `cwd`: 0 once the remote has the commit, 1 when the hook holds it. */
+const push = async (cwd = clone): Promise<number> =>
+  (await run(["git", "push", "--quiet", remote, "HEAD"], cwd, { CLAUDE_CODE_REMOTE: "true" })).code;
 
 /** The hook once the verify skill ran in a session whose directory is `cwd`. */
 const verified = (cwd: string) =>
@@ -73,6 +81,7 @@ function edit(content: string): void {
 beforeEach(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "thread-hook-")));
   clone = join(root, "clone");
+  remote = join(root, "remote.git");
   mkdirSync(join(clone, ".claude/hooks"), { recursive: true });
 
   for (const script of ["thread-hook.sh", "require-verify.sh"]) {
@@ -82,7 +91,8 @@ beforeEach(async () => {
   writeFileSync(join(clone, ".claude/hooks/where.sh"), 'echo "$PWD $CLAUDE_PROJECT_DIR $*"; cat\n');
   edit("export {};\n");
 
-  await git("init", "--quiet", "--initial-branch=dev");
+  await run(["git", "init", "--quiet", "--bare", remote], root);
+  await git("init", "--quiet", "--template=", "--initial-branch=dev");
   await git("config", "user.email", "test@test.com");
   await git("config", "user.name", "Test");
   await git("config", "commit.gpgsign", "false");
@@ -123,99 +133,43 @@ describe("thread-hook.sh", () => {
   });
 });
 
-describe("thread-hook.sh require-verify.sh stop", () => {
-  test("holds the push of an edit or a commit until verify ran on it", async () => {
+describe("the pre-push hook thread-hook.sh require-verify.sh start gives the clone", () => {
+  test("holds the push of an edit, then of its commit, and says what to do", async () => {
     expect(await push()).toBe(0);
 
     edit("export const a = 1;\n");
 
-    expect(await push()).toBe(2);
+    expect(await push()).toBe(1);
 
     await git("commit", "--quiet", "--all", "-m", "change");
 
-    expect(await push()).toBe(2);
+    const { code, stderr } = await run(["git", "-C", "clone", "push", remote, "HEAD"], root, {
+      CLAUDE_CODE_REMOTE: "true",
+    });
 
+    expect(code).toBe(1);
+    expect(stderr).toContain("Run the verify skill again");
+    expect(await git("ls-remote", remote, "dev")).not.toContain(await git("rev-parse", "HEAD"));
+  });
+
+  test("lets it through once verify ran, in the directory a thread starts in", async () => {
+    edit("export const a = 1;\n");
     await verified(root);
+    await git("commit", "--quiet", "--all", "-m", "change");
 
     expect(await push()).toBe(0);
+    expect(await git("ls-remote", remote, "dev")).toContain(await git("rev-parse", "HEAD"));
   });
 
-  test.each([
-    "git push",
-    "git add . && git push -u origin x",
-    "git -C /anywhere push",
-    "(git push)",
-    "git commit -m x\ngit push",
-  ])("reads %j as a push", async (command) => {
+  test("lets another repository push, whose verify says nothing of the clone", async () => {
+    const other = join(root, "other");
+
+    await run(["git", "clone", "--quiet", clone, other], root);
     edit("export const a = 1;\n");
+    await verified(other);
 
-    expect(await push(command)).toBe(2);
-  });
-
-  test.each(["git status", "git stash push", "git log --grep push", "git commit -m 'git pushes'"])(
-    "lets %j through",
-    async (command) => {
-      edit("export const a = 1;\n");
-
-      expect(await push(command)).toBe(0);
-    },
-  );
-
-  describe("beside other repositories, one named as a directory of the clone, one as the start of its name", () => {
-    beforeEach(async () => {
-      for (const name of ["docs", "clone-fork"]) {
-        await run(["git", "init", "--quiet", join(root, name)], root);
-      }
-
-      edit("export const a = 1;\n");
-    });
-
-    test.each([
-      ["cd ../docs && git push", "clone"],
-      ['git -C "../clone-fork" push', "clone"],
-      ["cd .. && cd docs && git -C . push", "clone"],
-      ["cd ../docs || exit 1\ngit push", "clone"],
-      ["git push", "docs"],
-    ])("lets %j through from %s", async (command, from) => {
-      expect(await push(command, join(root, from))).toBe(0);
-    });
-
-    test.each([
-      ["git add docs/a.md && git push", "clone"],
-      ["git -C ../docs status && git push", "clone"],
-      ["cd ../clone && git push", "docs"],
-      ["cd $SOMEWHERE && git push", "docs"],
-      ["git push && cd ../docs", "clone"],
-      ['git commit -m "cd ../docs" && git push', "clone"],
-      ['git commit -m "then cd ../docs" && git push', "clone"],
-      ['git commit -m "fix; cd ../docs" && git push', "clone"],
-      ["git commit -F - <<'E'\ncd ../docs\nE\ngit push", "clone"],
-      ["(cd ../docs && git status) && git push", "clone"],
-      ["git status && cd ../clone && git push", "docs"],
-      ["git -C ../docs push && git push", "clone"],
-    ])("holds %j from %s", async (command, from) => {
-      expect(await push(command, join(root, from))).toBe(2);
-    });
-
-    test.each(["{ cd ../docs; git push; }", "if cd ../docs; then git push; fi"])(
-      "holds %j, whose directory it does not read, and says how to push",
-      async (command) => {
-        const { code, stderr } = await hook(
-          ["require-verify.sh", "stop"],
-          {},
-          JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd: clone }),
-        );
-
-        expect(code).toBe(2);
-        expect(stderr).toContain("git -C <directory> push");
-      },
-    );
-
-    test("verify run in another one says nothing of the clone", async () => {
-      await verified(join(root, "docs"));
-
-      expect(await push()).toBe(2);
-    });
+    expect(await push(other)).toBe(0);
+    expect(await push()).toBe(1);
   });
 
   test("holds a worktree's push until verify ran in that worktree", async () => {
@@ -223,13 +177,40 @@ describe("thread-hook.sh require-verify.sh stop", () => {
 
     await git("worktree", "add", "--quiet", "-b", "side", worktree);
     writeFileSync(join(worktree, "file.ts"), "export const side = 1;\n");
-
     await verified(clone);
 
-    expect(await push(`cd ${worktree} && git push`)).toBe(2);
+    expect(await push(worktree)).toBe(1);
 
-    await verified(worktree);
+    await verified(join(worktree, ".claude"));
 
-    expect(await push(`cd ${worktree} && git push`)).toBe(0);
+    expect(await push(worktree)).toBe(0);
+  });
+
+  test("lets a branch without require-verify.sh push", async () => {
+    await git("rm", "--quiet", "-r", ".claude");
+    await git("commit", "--quiet", "-m", "older");
+
+    expect(await push()).toBe(0);
+  });
+
+  test("takes the place of no other pre-push hook", async () => {
+    const other = join(clone, ".git/hooks/pre-push");
+
+    writeFileSync(other, "#!/bin/sh\nexit 0\n");
+    await hook(["require-verify.sh", "start"]);
+
+    expect(readFileSync(other, "utf8")).toBe("#!/bin/sh\nexit 0\n");
+  });
+
+  test("is not written in a session that reads the clone's settings", async () => {
+    const written = join(clone, ".git/hooks/pre-push");
+
+    rmSync(written);
+    await hook(["require-verify.sh", "start"], {
+      CLAUDE_CODE_PROJECTS_SESSION: undefined,
+      CLAUDE_PROJECT_DIR: clone,
+    });
+
+    expect(existsSync(written)).toBe(false);
   });
 });

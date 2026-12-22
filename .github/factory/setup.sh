@@ -84,12 +84,6 @@ write_claude_settings() {
       { "hooks": [{ "type": "command", "command": "${hook} cloud-tools.sh", "timeout": 240 }] },
       { "hooks": [{ "type": "command", "command": "${hook} require-verify.sh start" }] }
     ],
-    "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [{ "type": "command", "if": "Bash(git *)", "command": "${hook} require-verify.sh stop" }]
-      }
-    ],
     "PostToolUse": [
       { "matcher": "Skill", "hooks": [{ "type": "command", "command": "${hook} require-verify.sh record" }] }
     ]

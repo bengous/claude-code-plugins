@@ -370,12 +370,6 @@ describe("setup.sh", () => {
           { hooks: [{ ...threadHook("cloud-tools.sh"), timeout: 240 }] },
           { hooks: [threadHook("require-verify.sh start")] },
         ],
-        PreToolUse: [
-          {
-            matcher: "Bash",
-            hooks: [{ ...threadHook("require-verify.sh stop"), if: "Bash(git *)" }],
-          },
-        ],
         PostToolUse: [{ matcher: "Skill", hooks: [threadHook("require-verify.sh record")] }],
       },
     });
