@@ -138,7 +138,12 @@ const posted = (login: string, body: string, sha: string, at: string) => ({
 
 /** The recap a round posts on the head it read. */
 const recap = (sha: string, at: string) =>
-  posted("github-actions[bot]", "<!-- factory:round 42 --> Tour 1/3: 1 Nit(s).", sha, at);
+  posted(
+    "github-actions[bot]",
+    "<!-- factory:round 42 --> Tour 1 (failed rounds: 0/3): 1 Nit(s).",
+    sha,
+    at,
+  );
 
 /** A sleep that returns at once and records how long it was asked for. */
 function recorder(slept: number[]): (ms: number) => Promise<void> {

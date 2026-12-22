@@ -531,23 +531,43 @@ test("a round field the reviewer bent out of its schema reaches the summary esca
   expect(summary).toContain("Files read: 0\n</pre>\n");
 });
 
+/** What the reviewer found, and the bodies of the reviews `github-actions[bot]` posted on the pull request before. */
+interface RoundRead {
+  readonly findings?: number;
+  readonly nits?: number;
+  readonly before?: readonly string[];
+}
+
 /**
- * The recap a clean round posts, from the round step run whole against a fake `gh`: every read answers nothing,
- * the pull request's one commit is its head, and the review it posts is captured.
+ * The recap a round posts, from the round step run whole against a fake `gh`: the pull request's one commit is its
+ * head, the reviews posted before go through the step's own filter, every other read answers nothing, and the review
+ * it posts is captured.
  */
-async function cleanRecapOf(nits: number): Promise<string> {
+async function recapOf({ findings = 0, nits = 0, before = [] }: RoundRead): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "review-recap-"));
 
   try {
     const posted = join(dir, "posted.json");
+    const reviews = join(dir, "reviews.json");
     const bin = join(dir, "bin");
     const fake = join(bin, "gh");
 
+    await Bun.write(
+      reviews,
+      JSON.stringify(
+        before.map((body) => ({
+          user: { login: "github-actions[bot]" },
+          submitted_at: FIRST_ATTEMPT,
+          body,
+        })),
+      ),
+    );
     await Bun.write(
       fake,
       `#!/usr/bin/env bash
 case "$*" in
   *--input*) cat >"${posted}" ;;
+  *pulls/7/reviews*--jq*) jq -r "\${@: -1}" "${reviews}" ;;
   *pulls/7/commits*) echo "$HEAD" ;;
   *check_name=test*) echo '{"check_runs":[]}' ;;
 esac
@@ -569,7 +589,7 @@ esac
         GITHUB_RUN_ID: "42",
         GITHUB_STEP_SUMMARY: join(dir, "summary.md"),
         VERDICT: JSON.stringify({
-          findings: 0,
+          findings,
           nits,
           read: [],
           issue: null,
@@ -584,7 +604,7 @@ esac
     const [code, complaint] = await Promise.all([step.exited, new Response(step.stderr).text()]);
 
     expect(complaint).toBe("");
-    expect(code).toBe(0);
+    expect(code).toBe(findings > 0 ? 1 : 0);
 
     // SAFETY: the stub `gh` wrote the request body the step posted, a JSON object with the review's `body`.
     return ((await Bun.file(posted).json()) as { body: string }).body;
@@ -593,20 +613,38 @@ esac
   }
 }
 
-describe("a clean round's recap", () => {
+describe("a round's recap", () => {
   test("with no Nit, says the pull request is ready to merge", async () => {
-    expect(await cleanRecapOf(0)).toBe(
-      "<!-- factory:round 42 --> Tour 1/3: no blocking finding. Ready to merge.",
+    expect(await recapOf({})).toBe(
+      "<!-- factory:round 42 --> Tour 1 (failed rounds: 0/3): no blocking finding. Ready to merge.",
     );
   });
 
   test("with Nits, says their threads hold the merge until each is answered and resolved", async () => {
-    const recap = await cleanRecapOf(2);
+    const recap = await recapOf({ nits: 2 });
 
     expect(recap).toContain(
-      "Tour 1/3: no blocking finding. 2 Nit(s): reply in each thread in one line and resolve it.",
+      "Tour 1 (failed rounds: 0/3): no blocking finding. 2 Nit(s): reply in each thread in one line and resolve it.",
     );
     expect(recap).toContain("GitHub merges only once every thread is resolved.");
     expect(recap).not.toContain("Ready to merge");
+  });
+
+  const before = [
+    "<!-- factory:round 40 --> Tour 1 (failed rounds: 0/3): no blocking finding.",
+    "<!-- factory:round 41 --> Tour 2 (failed rounds: 0/3): no blocking finding.",
+    "a review of another workflow, which is no round",
+  ];
+
+  test("numbers the round after the ones before it, though none of them failed", async () => {
+    expect(await recapOf({ before })).toBe(
+      "<!-- factory:round 42 --> Tour 3 (failed rounds: 0/3): no blocking finding. Ready to merge.",
+    );
+  });
+
+  test("counts a failed round apart from the round's number", async () => {
+    expect(await recapOf({ findings: 1, before })).toBe(
+      "<!-- factory:round 42 --> Tour 3 (failed rounds: 1/3): 1 Important finding(s), 0 Nit(s). Fix the Important ones, answer every thread, then mark it ready: that starts Tour 4.",
+    );
   });
 });

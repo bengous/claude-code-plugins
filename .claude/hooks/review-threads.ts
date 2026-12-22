@@ -155,7 +155,7 @@ const ROUND_MARKER = "<!-- factory:round ";
 const REVIEWER = "github-actions[bot]";
 
 /**
- * Whether the round the head waits for has ended: the review posted its recap (`Tour n/3`) on that head since the pull
+ * Whether the round the head waits for has ended: the review posted its recap (`Tour n`) on that head since the pull
  * request was last marked ready. Its check runs tell less: a push to a draft leaves a `review` run that holds the draft,
  * a ready cancels the run it replaces, and both end before the round has posted anything. A round that fails before
  * its verdict posts no recap: the wait's budget bounds it.
