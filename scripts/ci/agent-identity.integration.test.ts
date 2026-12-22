@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { parse } from "yaml";
 
 /**
- * The identity the owner's agents write under, replayed through the workflows' own shell: its pull request is judged as
- * the owner's own, and none of its labels or comments is a move of his. Each step runs as `dev` holds it, against a gh
+ * The identities the owner's agents write under, replayed through the workflows' own shell: their pull request is judged
+ * as the owner's own, and none of their labels or comments is a move of his. Each step runs as `dev` holds it, against a gh
  * that answers from the events and comments the test writes. Beside it, the factory's App, whose release alone passes.
  */
 
@@ -37,6 +37,26 @@ const OWNER = "bengous";
 type App = { readonly slug: string } | null;
 
 const APP: App = { slug: "bengous-local-agents" };
+
+/** An identity of the owner's agents: its login, its account's id, and the app its writes come through. */
+interface Identity {
+  readonly login: string;
+  readonly id: string;
+  readonly app: App;
+}
+
+const CLOUD_AGENT_ID = "372393282";
+
+const LOCAL: Identity = { login: AGENT, id: "1", app: APP };
+
+/** The account of his cloud sessions writes through Claude's App, or through none when a browser is signed in to it. */
+const CLOUD: Identity = {
+  login: "bengous-cloud-agents",
+  id: CLOUD_AGENT_ID,
+  app: { slug: "claude" },
+};
+
+const IDENTITIES: readonly Identity[] = [LOCAL, CLOUD, { ...CLOUD, app: null }];
 
 async function jobOf(file: string, job: string): Promise<Job> {
   const workflow: Workflow = parse(
@@ -142,11 +162,16 @@ function events(
   );
 }
 
-const byAgent = (event: string, label: string) => ({ event, label, login: AGENT, app: APP });
+const by = ({ login, app }: Identity, event: string, label: string) => ({
+  event,
+  label,
+  login,
+  app,
+});
 
 const byOwner = (event: string, label: string) => ({ event, label, login: OWNER, app: null });
 
-test("the gate and the review name the agents' identity, its own bot", async () => {
+test("the gate and the review name the agents' identities, the bot and the cloud account's id", async () => {
   const [gate, read] = await Promise.all([
     jobOf("owner-gate.yml", "owner-gate"),
     jobOf("review.yml", "read"),
@@ -154,6 +179,8 @@ test("the gate and the review name the agents' identity, its own bot", async () 
 
   expect(gate.env?.["AGENT"]).toBe(AGENT);
   expect(read.env?.["AGENT"]).toBe(AGENT);
+  expect(gate.env?.["CLOUD_AGENT_ID"]).toBe(CLOUD_AGENT_ID);
+  expect(read.env?.["CLOUD_AGENT_ID"]).toBe(CLOUD_AGENT_ID);
 });
 
 test("the review action takes the agents' pull request, which it refuses from a bot it is not told of", async () => {
@@ -178,8 +205,10 @@ test("the agents' pull request starts the classifier and the review, as the owne
 
   events();
 
-  for (const author of [OWNER, AGENT]) {
-    const env = { AUTHOR: author, OWNER, AGENT };
+  const renamed = { ...CLOUD, login: "another-name" };
+
+  for (const { login, id } of [{ login: OWNER, id: "2" }, LOCAL, CLOUD, renamed]) {
+    const env = { AUTHOR: login, AUTHOR_ID: id, OWNER, AGENT };
 
     expect(
       run(
@@ -202,21 +231,25 @@ test("the agents' ready label starts no review of a pull request nobody of the o
     jobOf("review.yml", "read"),
   ]);
 
-  events(byAgent("labeled", "ready"));
-  const env = { AUTHOR: "someone", OWNER, AGENT };
+  // Someone who took the cloud account's name is not it: the id says who wrote.
+  const env = { AUTHOR: CLOUD.login, AUTHOR_ID: "3", OWNER, AGENT };
 
-  expect(
-    run(
-      stepOf(gate, (step) => step.id === "start"),
-      { ...gate.env, ...env },
-    ).outputs,
-  ).toEqual({ by: "" });
-  expect(
-    run(
-      stepOf(read, (step) => step.id === "start"),
-      { ...read.env, ...env },
-    ).outputs["started"],
-  ).toBe("false");
+  for (const identity of IDENTITIES) {
+    events(by(identity, "labeled", "ready"));
+
+    expect(
+      run(
+        stepOf(gate, (step) => step.id === "start"),
+        { ...gate.env, ...env },
+      ).outputs,
+    ).toEqual({ by: "" });
+    expect(
+      run(
+        stepOf(read, (step) => step.id === "start"),
+        { ...read.env, ...env },
+      ).outputs["started"],
+    ).toBe("false");
+  }
 
   events(byOwner("labeled", "ready"));
 
@@ -243,11 +276,13 @@ test("the agents' human-approved approves nothing, the owner's does", async () =
 
   writeFileSync(join(dir, "labels.json"), JSON.stringify([{ name: "human-approved" }]));
 
-  events(byAgent("labeled", "human-approved"));
-  const agent = run(hold, env);
+  for (const identity of IDENTITIES) {
+    events(by(identity, "labeled", "human-approved"));
+    const agent = run(hold, env);
 
-  expect(agent.code).toBe(1);
-  expect(agent.out).toContain(`::error::Tier human: ${OWNER} adds the human-approved label`);
+    expect(agent.code).toBe(1);
+    expect(agent.out).toContain(`::error::Tier human: ${OWNER} adds the human-approved label`);
+  }
 
   events(byOwner("labeled", "human-approved"));
   const owner = run(hold, env);
@@ -293,10 +328,6 @@ test("the agents' comment and label removal restart no pull request the factory 
   const review = await jobOf("review.yml", "review");
   const hold = stepOf(review, (step) => step.name === "Hold a pull request the factory stopped");
   writeFileSync(join(dir, "labels.json"), "[]");
-  events(
-    { event: "labeled", label: "needs-human", login: "github-actions[bot]", app: null },
-    byAgent("unlabeled", "needs-human"),
-  );
 
   const comment = (login: string, app: App) =>
     writeFileSync(
@@ -306,11 +337,17 @@ test("the agents' comment and label removal restart no pull request the factory 
       ]),
     );
 
-  comment(AGENT, APP);
-  const agent = run(hold, { ...review.env });
+  for (const identity of IDENTITIES) {
+    events(
+      { event: "labeled", label: "needs-human", login: "github-actions[bot]", app: null },
+      by(identity, "unlabeled", "needs-human"),
+    );
+    comment(identity.login, identity.app);
+    const agent = run(hold, { ...review.env });
 
-  expect(agent.code).toBe(1);
-  expect(agent.out).toContain("::error::needs-human: the factory stopped this pull request.");
+    expect(agent.code).toBe(1);
+    expect(agent.out).toContain("::error::needs-human: the factory stopped this pull request.");
+  }
 
   comment(OWNER, null);
 
@@ -325,14 +362,16 @@ test("the agents' ready label starts no Worker; the owner's starts one on the ag
   // The job runs only on a label the owner's login added, on an issue he or his agents opened.
   expect(dispatch.if).toContain("github.event.sender.login == 'bengous' &&");
   expect(dispatch.if).toContain(
-    `(github.event.issue.user.login == 'bengous' || github.event.issue.user.login == '${AGENT}')`,
+    `(github.event.issue.user.login == 'bengous' || github.event.issue.user.login == '${AGENT}' || github.event.issue.user.id == ${CLOUD_AGENT_ID})`,
   );
 
-  events(byAgent("labeled", "ready"));
-  const agent = run(ready, env);
+  for (const identity of IDENTITIES) {
+    events(by(identity, "labeled", "ready"));
+    const agent = run(ready, env);
 
-  expect(agent.code).toBe(1);
-  expect(agent.out).toContain(`::error::The ready label on #7 was not added by ${OWNER}.`);
+    expect(agent.code).toBe(1);
+    expect(agent.out).toContain(`::error::The ready label on #7 was not added by ${OWNER}.`);
+  }
 
   events(byOwner("labeled", "ready"));
 

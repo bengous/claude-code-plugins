@@ -17,7 +17,7 @@
   | Who opened it | Review | Classifier | To merge |
   |---|---|---|---|
   | The owner, by his own session or the cloud session his `ready` label started | yes | yes | alone when `tier:low`, else his `human-approved` |
-  | The owner's agents, under their own identity (`AGENT`) | yes | yes | alone when `tier:low`, else his `human-approved` |
+  | The owner's agents, under an identity of theirs: the bot of his machines (`AGENT`), or the account of his cloud sessions, `bengous-cloud-agents`, by its id (`CLOUD_AGENT_ID`) | yes | yes | alone when `tier:low`, else his `human-approved` |
   | Renovate, every commit its own | when the gate holds it for him | a `major` or a `replacement` alone: past the floor, any other update is `tier:low` | alone when `tier:low`, else his `human-approved` |
   | The factory's App, the daily release | no | no: `release-tier.ts` gives its reason | his `human-approved`, then `release.ts --app` merges it |
   | Anyone else, no move of the owner | no | no | his `human-approved`: the gate makes it `tier:human` |
