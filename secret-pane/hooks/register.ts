@@ -2,7 +2,15 @@ import type { EngineInterface, Register, ToolCallInput, ToolCallResult } from "c
 
 import { shellQuote } from "../lib/platform/pure.ts";
 import { hideInRequests } from "./request.ts";
-import { type Found, type Host, needlesOf, scanChanges, scanTargets } from "./scan.ts";
+import {
+  type Found,
+  type Host,
+  inWindowsSpelling,
+  needlesOf,
+  scanChanges,
+  scanTargets,
+  type ScanTarget,
+} from "./scan.ts";
 import { filled, FIXES, restoreCommand } from "./shell.ts";
 import {
   createVault,
@@ -182,6 +190,22 @@ function hostOf($: EngineInterface): Host {
   };
 }
 
+async function isWindows($: EngineInterface): Promise<boolean> {
+  return (await $.env.get("OS")) === "Windows_NT";
+}
+
+/** scanTargets, its paths as this machine's git and file system read them. */
+async function targetsOf($: EngineInterface, command: string): Promise<readonly ScanTarget[]> {
+  const home = await $.env.get("HOME");
+
+  return (await isWindows($))
+    ? await inWindowsSpelling(
+        hostOf($),
+        scanTargets(command, home ?? (await $.env.get("USERPROFILE"))),
+      )
+    : scanTargets(command, home);
+}
+
 function fixOf({ path, where }: Found): string {
   if (where === "handed")
     return `${path} (read by the command: leave it out, or take the value out of it)`;
@@ -193,7 +217,7 @@ function fixOf({ path, where }: Found): string {
 
 /** Why a command that may commit or publish may not run while a change it could carry holds a kept value, or nothing. */
 async function changesRefusal($: EngineInterface, command: string): Promise<string | undefined> {
-  const targets = scanTargets(command, await $.env.get("HOME"));
+  const targets = await targetsOf($, command);
 
   if (targets.length === 0) return undefined;
   const needles = needlesOf(vault.values());
@@ -391,7 +415,7 @@ export const register: Register = (on) => {
         );
       }
 
-      const poll = (await $.env.get("OS")) === "Windows_NT" ? POLL_WINDOWS : POLL;
+      const poll = (await isWindows($)) ? POLL_WINDOWS : POLL;
       const deadline = (await $.clock.now()) + WAIT_MS;
 
       while (

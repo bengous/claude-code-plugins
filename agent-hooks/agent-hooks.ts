@@ -11,6 +11,7 @@ import type { Handler, HookKind, HookOptions, Input } from "./hook.ts";
 import { encode, isHookKind, parseInput, readPayload } from "./hook.ts";
 import { messageOf } from "./lib/platform/pure.ts";
 import { formatNoise, measureNoise } from "./noise.ts";
+import { runPostBash } from "./post-bash.ts";
 import { runPreEdit } from "./pre-edit.ts";
 import { runSessionStart } from "./session-start.ts";
 import { runStop } from "./stop.ts";
@@ -18,7 +19,7 @@ import { runVerify } from "./verify.ts";
 
 const USAGE = [
   "usage:",
-  "  agent-hooks <session-start|pre-edit|stop>   (payload on stdin)",
+  "  agent-hooks <session-start|pre-edit|post-bash|stop>   (payload on stdin)",
   "  agent-hooks verify [--all] [files...]",
   "  agent-hooks doctor [--config <file>]",
   "  agent-hooks noise [--days N]",
@@ -32,6 +33,7 @@ const USAGE_ERROR = 1;
 const HANDLERS: Readonly<Record<HookKind, Handler>> = {
   "session-start": runSessionStart,
   "pre-edit": runPreEdit,
+  "post-bash": runPostBash,
   stop: runStop,
 };
 

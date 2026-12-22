@@ -115,7 +115,7 @@ export const REGISTRY: Registry = {
       quote: "`tools/claude-code-types/` - the Claude Code plugin API, the",
       prose: "a fact about the directory, no rule to hold",
     },
-    "52eb8ab2": {
+    e6015e58: {
       quote: "`scripts/` - the repo's own tooling, one directory per",
       prose: "a fact about the layout",
     },
@@ -131,7 +131,7 @@ export const REGISTRY: Registry = {
       quote: "`tools/oxlint/local/` - the repo's own lint plugin, edited",
       held: ["gate lint-config"],
     },
-    "8bd6a4f4": {
+    "5f0b5b81": {
       quote: "`dev` is the trunk and the repository's default branch;",
       prose:
         "lefthook's `block-commit-to-main` refuses a commit to `main` and the owner's global `guard-git-push` hook a push to it from his machine, but the pull request, its required checks, the fast-forward, the linear history and the signed commits are the GitHub rulesets', which no gate of this repo reads; `factory/scripts/check.ts` reports the required checks, the resolved threads, a bypass actor and the merge settings, not those rules",
@@ -160,7 +160,7 @@ export const REGISTRY: Registry = {
       prose:
         "when to bring the trunk in is a judgement of scope; `review.yml` is what stops a branch that was force-pushed",
     },
-    "66801dd9": {
+    "8a2ef0ec": {
       quote: "Review: `review.yml` reviews each push of each pull request",
       prose:
         "the review, the gate and the label run on GitHub, where no gate of this repo reaches; `factory/scripts/tier.test.ts` holds the tier's computation on the template `.github/factory/tier.ts` was rendered from",
@@ -260,10 +260,9 @@ export const REGISTRY: Registry = {
       quote: '`description` ends with a "Use when ..." clause naming the',
       held: ["gate validate-frontmatter"],
     },
-    "1f0dedd2": {
+    f46e61f7: {
       quote: "A skill whose effect leaves the machine or rewrites history",
-      prose:
-        "whether an effect can be undone is a judgement; the leads skills' writes are scripts/leads/'s, to which scripts/leads/guard.test.ts holds their hook",
+      prose: "whether an effect can be undone is a judgement",
     },
   },
   ".claude/rules/test-tiers.md": {

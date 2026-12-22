@@ -15,7 +15,7 @@ flowchart LR
     O2["2 Dispatch: labels his issue ready"]
     O6["6 Gate: human-approved, ok on his brief, merge-report, floor-lifted"]
     O7["Stop: comments what to do, removes needs-human"]
-    O8["8 Release: runs release.ts by hand, or switches the daily one on"]
+    O8["8 Release: starts it, approves its pull request once"]
   end
   subgraph CO["Coordinator"]
     C1["1 Issue: writes it from the owner's words"]
@@ -44,7 +44,7 @@ flowchart LR
   subgraph TR["Trunk"]
     T7["7 Merge: auto-merge.yml arms it, GitHub squashes it into dev, merge-net.yml merges it when GitHub leaves it open; unclaim.yml takes in-progress off"]
     TX["trunk-red.yml opens a trunk-red issue, renovate-red.yml a renovate-red one"]
-    T8["8 Release: daily-release.yml, once a day when switched on, has release.ts bump the versions in a release pull request, merge it, move main and tag"]
+    T8["8 Release: daily-release.yml, once a day when switched on, has release.ts bump the versions in a release pull request, wait for the owner's approval, merge it, move main and tag"]
   end
   O1 --> C1 --> O2 --> K2 --> W2 --> W3 --> H3 --> H4 --> K4
   C1 -.-> C3 -.-> K4
@@ -142,13 +142,13 @@ Who acts, what the factory does, and where it runs. A label row names the label 
 | `needs-human` | the factory, then the owner | stops a pull request at a force-push or a third conflict, an issue after two failed repairs; nothing moves until he comments and removes it | `review.yml`, `conflict.yml`, `trunk-red.yml`, `renovate-red.yml` |
 | `trunk-red` | the factory | the repair issue of a red `dev`; a green run closes it if no Worker claimed it | `trunk-red.yml` |
 | `renovate-red` | the factory | the repair issue of a Renovate update that turned `test` red, one attempt per update | `renovate-red.yml` |
-| `tier:low` | the factory | the head lands once `test` and `review` are green | `owner-gate.yml`, the floor then the classifier |
+| `tier:low` | the factory | the head lands once `test` and `review` are green | `owner-gate.yml`, the floor then the classifier, which holds no change that ships with a release |
 | `tier:human` | the factory, then the owner | the head waits for his approval; `owner-mention.yml` or the brief tells him | `owner-gate.yml` |
 | `human-approved` | the owner, no app | approves this head; any push removes it | his GitHub page, read by `owner-gate.yml` |
 | `floor-lifted` | the owner, no app | lets the kind of a reverted `tier:low` pull request past the floor again | his GitHub page, read by `.github/factory/tier.ts` |
 | `exploratory` | the owner on the issue, the factory on its pull request | holds the report before any tier; the brief lists it under reports to read | `owner-gate.yml` through `scripts/ci/report-hold.ts` |
 | `merge-report` | the owner, no app | lets a held report be judged and merged from its tier | his GitHub page, read by `report-hold.ts` |
-| `brief` | the factory | the owner's brief, once a batch waits on him and at his hours; his one comment decides what it lists | `owner-brief.yml`, `dispatch.yml` |
+| `brief` | the factory | the owner's brief, once a day at his hour and when he asks for one; his one comment decides what it lists | `owner-brief.yml`, `dispatch.yml` |
 | `proposed` | an agent, then the owner | marks an issue an agent proposes he start: his brief lists it, his `go` on the brief starts it | `owner-brief.yml`, `dispatch.yml` through `scripts/ci/owner-decision.ts` |
 | `brief-approved` | the factory's App | restarts `owner-gate.yml` on a pull request his brief approved | `dispatch.yml` through `scripts/ci/owner-decision.ts` |
 | `major` | Renovate | marks a major update: the classifier judges it, the owner merges it himself, and a red one gets no repair session | `owner-gate.yml`, `renovate-red.yml`, `owner-brief.ts` |

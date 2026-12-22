@@ -231,10 +231,15 @@ function spawnSync<Out>(
     return { kind: "timedOut", timeoutMs: options.timeoutMs, stdout, stderr };
   }
 
-  const code =
-    result.signalCode === undefined ? result.exitCode : signalExitCode(result.signalCode);
+  if (result.signalCode !== undefined) {
+    return { kind: "exited", code: signalExitCode(result.signalCode), stdout, stderr };
+  }
 
-  return { kind: "exited", code, stdout, stderr };
+  // Bun leaves the exit code null only for a process a signal ended, which carries its signal.
+  if (result.exitCode === null)
+    throw new Error(`${argv[0]}: Bun gave neither an exit code nor a signal`);
+
+  return { kind: "exited", code: result.exitCode, stdout, stderr };
 }
 
 /** Windows reads a variable's name whatever its case: `Path` and `PATH` are one variable there. */

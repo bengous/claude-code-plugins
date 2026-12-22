@@ -49,6 +49,7 @@ import {
   sealPlan,
 } from "./releasing/release-plan.ts";
 import { decideMerge, type PullCheck, type PullView } from "./releasing/release-pull.ts";
+import type { ApiGateRun, ApiShipped } from "./releasing/release-review.ts";
 import { OWNER, type Writer } from "./releasing/release-writer.ts";
 import { VERSION_BUMP } from "./reports/sample-review.ts";
 
@@ -202,6 +203,8 @@ interface FakeGitHub {
   /** What `gh pr merge` fails with once GitHub merged. */
   mergeError: Error | null;
   ci: "success" | "failure" | Error;
+  /** What GitHub answers of the pull requests the release ships, by the end of the path asked. */
+  readonly shipped: Map<string, ApiShipped | readonly { check_runs: readonly ApiGateRun[] }[]>;
 }
 
 function urlOf(number: number): string {
@@ -229,10 +232,15 @@ function github(act: (pull: FakePull) => void = () => {}): FakeGitHub {
     beforeMerge: () => {},
     mergeError: null,
     ci: "success",
+    shipped: new Map(),
     gh: (args) => {
       fake.asked.push(args.join(" "));
 
       const [command, sub, number] = args;
+
+      const read = [...fake.shipped].find(([path]) => args.at(-1)?.endsWith(path));
+
+      if (read !== undefined) return Promise.resolve(JSON.stringify(read[1]));
 
       if (command === "api") {
         return fake.ci instanceof Error
@@ -1642,7 +1650,7 @@ describe("a release with bumps", () => {
         wait: { kind: "timeout", status: "BLOCKED" },
       });
       expect(reportOf(outcome).text).toBe(
-        `The release pull request #1 (${urlOf(1)}) is not mergeable after 60 min (BLOCKED); nothing merged, main unmoved. Once human-approved is on it and its required checks are green, the same bun ./scripts/release.ts --plan <digest> applies again and resumes the wait.`,
+        `The release pull request #1 (${urlOf(1)}) was not mergeable by the end of the wait (BLOCKED); nothing merged, main unmoved. Once human-approved is on it and its required checks are green, the same bun ./scripts/release.ts --plan <digest> applies again and resumes the wait.`,
       );
       expect(git(origin, "rev-parse", "refs/heads/dev")).toBe(target);
 
@@ -2319,9 +2327,19 @@ describe("a release the factory's App writes", () => {
   );
 
   test(
-    "has GitHub sign the bumps' commit, waits on no label, and makes each write with the App's token",
+    "names on its page a pull request of a plugin it does not bump, new since the last release",
     async () => {
-      installSyncVersions();
+      catalog(
+        { name: "vellum", source: "./vellum" },
+        { name: "other", source: "./other" },
+        { name: "fresh", source: "./fresh" },
+      );
+      manifest("fresh", "0.1.0");
+      commit("feat(fresh): a plugin");
+      write("fresh/a.ts", "a\n");
+      commit("feat(fresh): a (#42)");
+      write("docs/a.md", "a\n");
+      commit("docs: a page no plugin holds (#43)");
       write("vellum/a.ts", "a\n");
       const target = commit("fix(vellum): a");
 
@@ -2329,6 +2347,68 @@ describe("a release the factory's App writes", () => {
       answerVellumMinor();
 
       const hub = github(approve);
+      const sha = "d".repeat(40);
+
+      hub.shipped
+        .set("/pulls/42", {
+          number: 42,
+          title: "Fresh",
+          html_url: urlOf(42),
+          body: "- Owner's call: on by default",
+          head: { sha },
+          labels: [{ name: "tier:low" }],
+        })
+        .set(`/commits/${sha}/check-runs?per_page=100`, [{ check_runs: [] }]);
+
+      const plan = await sealedPlan(target);
+
+      expect(plan.bumps.map(({ name }) => String(name))).toEqual(["vellum"]);
+      expect(await ship(repo, plan, context(hub.gh))).toHaveProperty("kind", "released");
+      expect(hub.pulls[0]?.body).toContain(
+        `## Look at first (1)\n\n- [#42](${urlOf(42)}) Fresh\n  - Your call: on by default\n`,
+      );
+    },
+    SLOW,
+  );
+
+  test(
+    "has GitHub sign the bumps' commit, shows the owner what merged without him, and makes each write with the App's token",
+    async () => {
+      installSyncVersions();
+      write("vellum/a.ts", "a\n");
+      const target = commit("fix(vellum): a (#41)");
+
+      pushDev();
+      answerVellumMinor();
+
+      const hub = github(approve);
+
+      hub.shipped
+        .set("/pulls/41", {
+          number: 41,
+          title: "A pane",
+          html_url: urlOf(41),
+          body: "- Not played: the live session",
+          head: { sha: "e".repeat(40) },
+          labels: [{ name: "tier:low" }],
+        })
+        .set(`/commits/${"e".repeat(40)}/check-runs?per_page=100`, [
+          {
+            check_runs: [
+              {
+                id: 1,
+                name: "tier",
+                status: "completed",
+                conclusion: "neutral",
+                app: { slug: "github-actions" },
+                check_suite: { id: 1 },
+                external_id: "human p m d",
+                output: { summary: "a new default for its users" },
+              },
+            ],
+          },
+        ]);
+
       const wrote: string[] = [];
       const said: string[] = [];
       const pushes = join(root, "pushes.log");
@@ -2376,7 +2456,11 @@ describe("a release the factory's App writes", () => {
       expect(readFileSync(join(root, "gh-tokens.log"), "utf8")).toStartWith(
         "app-token release create vellum-v0.2.0 ",
       );
-      expect([hub.pulls[0]?.body, ...said].join("\n")).not.toContain("human-approved");
+      expect(hub.pulls[0]?.body).toContain(
+        "- [#41](https://github.example/o/r/pull/41) A pane\n  - The gate's classifier: a new default for its users\n  - Not played: the live session\n",
+      );
+      expect(hub.pulls[0]?.body).toContain("or his `ok` on the brief that lists this pull request");
+      expect(said.filter((line) => line.includes("human-approved"))).toHaveLength(1);
       expect(worktreeCount()).toBe(1);
     },
     SLOW,

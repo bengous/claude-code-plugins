@@ -11,8 +11,7 @@ Choose the procedure for the task. `AGENTS.md` owns the branch model, `CLAUDE.md
 | Read a `flaky` issue, or a test CI passed on its retry | [Flaky tests](repo-ops/checks.md#flaky-tests) |
 | Diagnose a server rejection or recover a ruleset | [GitHub branch protections](repo-ops/protections.md) |
 | Inspect plugin synchronization after a merge | [Managed catalog](plugin-testing/catalog.md) |
-| Set up, run or pause the leads pipeline; sort the leads it files | [Leads pipeline](repo-ops/leads.md) |
 | Change what a cloud session can reach, or the tools it runs | [Cloud environment](repo-ops/cloud.md) |
 
 Code reaches `dev` through a pull request alone. Read the Git procedure before any push or release.
-`main` is the release channel: the human moves it, or the daily release once he switched it on ([Release](repo-ops/git.md#release)).
+`main` is the release channel: a release the owner approved moves it, his own or the daily one ([Release](repo-ops/git.md#release)).

@@ -134,18 +134,18 @@ export function itemsOf(body: string): Item[] {
 export type BriefState = "off" | { readonly newest: ApiBriefIssue | null };
 
 /**
- * How long a pull request green on its head is left to others before the owner hears of it: `owner-brief.ts` gives
- * its batch that long to settle, and its author that long to answer its open review threads. Of the last 20 pull
- * requests that turned green with a thread open, 18 had their answers within 4 minutes, and the other 2 waited 17
- * hours or for ever.
+ * How long the author of a pull request green on its head has to answer its open review threads before the owner
+ * hears of them. Of the last 20 pull requests that turned green with a thread open, 18 had their answers within 4
+ * minutes, and the other 2 waited 17 hours or for ever.
  */
-export const SETTLE_MS = 30 * 60 * 1000;
+const SETTLE_MS = 30 * 60 * 1000;
 
 /**
- * How long a pull request green on its head waits for a brief that lists it before its own mention stands in: past
- * the half hour `owner-brief.ts` lets a batch settle, and the one a run ahead of it may take.
+ * How long a pull request green on its head waits for a brief that lists it before its own mention stands in: a
+ * brief comes once a day, and one that turned green just after it waits a whole day for the next, plus the time GitHub
+ * takes to serve a run.
  */
-const LATE_MS = 2 * 60 * 60 * 1000;
+const LATE_MS = 26 * 60 * 60 * 1000;
 
 /** Whether the brief lists the pull request at this head. */
 export function listsPull(brief: ApiBriefIssue | null, number: number, head: string): boolean {

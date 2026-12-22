@@ -9,6 +9,7 @@ import { DEADLINES_MS, PROBE_TIMEOUT_MS, SCRATCH_STALE_MS } from "../hook.ts";
 const DEADLINES: ReadonlyMap<string, number> = new Map([
   ["session-start", DEADLINES_MS["session-start"]],
   ["pre-edit", DEADLINES_MS["pre-edit"]],
+  ["post-bash", DEADLINES_MS["post-bash"]],
   ["stop", DEADLINES_MS.stop],
 ]);
 
@@ -47,6 +48,7 @@ describe("hooks/hooks.json", () => {
       new Set([
         "SessionStart session-start",
         "PreToolUse pre-edit",
+        "PostToolUse post-bash",
         "Stop stop",
         "SubagentStop stop",
       ]),

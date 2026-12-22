@@ -2,9 +2,9 @@
  * What a release bumps, judged before anything moves. Each marketplace plugin changed since `main`
  * with its `plugin.json` version unchanged (`unbumped`) gets the level its commit subjects propose,
  * then the level, commit summary and `CHANGELOG.md` section a headless `claude -p` judges from its
- * commits; the level applied is Claude's. A plugin with no `CHANGELOG.md` gets one, its first
- * section this bump's. The plan is sealed in a file under the git directory named for the commit it
- * releases, and the release applies only the plan whose digest the person read.
+ * commits and its diff; the level applied is Claude's. A plugin with no `CHANGELOG.md` gets one, its
+ * first section this bump's. The plan is sealed in a file under the git directory named for the
+ * commit it releases, and the release applies only the plan whose digest the person read.
  */
 
 import { createHash } from "node:crypto";
@@ -29,6 +29,7 @@ import {
   semverOf,
 } from "./changelog.ts";
 import {
+  catalogAt,
   type CommitId,
   isUnreadWhenInstalled,
   type MarketplaceName,
@@ -60,9 +61,20 @@ export const JUDGE_MODEL = "opus";
 
 const EXAMPLES = 3;
 
-const SYSTEM_PROMPT = `You prepare one plugin's release in a Claude Code plugin marketplace. From the commits since its last release, judge the semver bump level, write the commit summary and the CHANGELOG section body.
+/** In characters, about 35,000 tokens. */
+const DIFF_LIMIT = 120_000;
 
-"level": "major" for a breaking change to what a user of the plugin types, configures or relies on; "minor" for a new capability a user can see; "patch" for fixes and internal changes. Under 0.x, shift down one step: a breaking change is "minor", a new capability "patch". The level the commit subjects propose is given; depart from it when the commits say otherwise.
+/** Covers `</diff_not_shown` too. */
+const CLOSING_DIFF = /<\/(diff)/giu;
+
+const TEST_OR_LOCKFILE = /(?:\.(?:test|spec)\.tsx?|\/bun\.lock)$/u;
+
+const SYSTEM_PROMPT = `You prepare one plugin's release in a Claude Code plugin marketplace. From the commits and the diff since its last release, judge the semver bump level, write the commit summary and the CHANGELOG section body.
+
+The diff decides what changed. It holds this plugin's files alone, while a commit may also change other plugins or the repository around them, and its message speaks of all of it: leave out what a message says and the diff does not show. The plugin's users get its files and nothing of the repository's own workflows, checks and hooks: a document of the plugin that describes those changes nothing for them. Say what a changed line does, not that it was "reworded", when it is a command, a permission, a setting or an instruction Claude follows. The diff does not show how the old line behaved: a permission rule or a command it replaces may never have worked. Give the line as it was and as it is, and claim that something worked before, or no longer does, only when the diff or a commit message shows it.
+A file listed under <diff_not_shown> changed too, and you have not seen how: state nothing about what changed in it, and do not guess from its name or from a commit message. Its weight on the level alone comes from the commits. Unless it is a test, a lockfile or a document, the body ends with a bullet that says it changed and that this changelog does not describe how, and is never "Internal changes only:".
+
+"level": "major" for a breaking change to what a user of the plugin types, configures or relies on; "minor" for a new capability a user can see; "patch" for fixes and internal changes. Under 0.x, shift down one step: a breaking change is "minor", a new capability "patch". The level the commit subjects propose is given; depart from it when the diff says otherwise.
 "reason": one or two sentences saying why this level, and why it departs from the proposed one when it does.
 "summary": one lowercase clause, under 80 characters, with no final period, used after the version in the line "chore(<plugin>): x.y.z, <summary>" that the release's pull request lists.
 "body": the CHANGELOG section body, without the "## x.y.z - date" heading and with no heading of level 1 or 2, written for the plugin's users in the style of the examples given, or, when there is none, as bullets under "### Added", "### Changed", "### Removed" and "### Fixed", the headings that apply. When no change reaches the plugin's users, it is one sentence that starts "Internal changes only:".
@@ -74,6 +86,13 @@ export interface PluginCommit {
   readonly body: string;
 }
 
+export interface PluginDiff {
+  /** Each file's diff whole, the files the installed plugin runs or reads first. */
+  readonly shown: string;
+  /** The changed files left out so that `shown` stays under the limit. */
+  readonly hidden: readonly string[];
+}
+
 export interface PluginChange {
   readonly name: MarketplaceName;
   readonly source: SourceDir;
@@ -81,6 +100,7 @@ export interface PluginChange {
   /** Newest first, a commit that changes only paths the installed plugin never reads left out. */
   readonly commits: readonly PluginCommit[];
   readonly diffstat: string;
+  readonly diff: PluginDiff;
   /** The plugin's changelog at the target, `newChangelog` when it has none yet. */
   readonly changelog: string;
 }
@@ -200,13 +220,99 @@ function commitOf(repo: PluginDir, commit: string): PluginCommit {
   return { subject, body: body.trim() };
 }
 
+function headerOf(text: string): string {
+  return text.split("\n", 1)[0] ?? "";
+}
+
+/**
+ * What changed in the plugin's files, a deleted file by its header alone. `released` is the
+ * directory `shipped` has the plugin in, so that a moved file is compared with where it was. Past `limit`
+ * characters whole files are left out, never a part of one: a cut diff reads as a complete one.
+ * The room goes to what the installed plugin runs or reads, then to tests, lockfiles and the rest,
+ * the smallest file first in each.
+ */
+export function diffOf(
+  repo: PluginDir,
+  shipped: CommitId,
+  target: CommitId,
+  { source, released }: { readonly source: SourceDir; readonly released: SourceDir },
+  limit = DIFF_LIMIT,
+): PluginDiff {
+  const manifestTypes = typesAt(repo, target, source);
+  const range = ["-M", shipped, target, "--", source, released];
+
+  const paths = git(repo, ["diff", "--name-only", "-z", ...range])
+    .split("\0")
+    .filter(Boolean);
+
+  const texts: string[] = [];
+
+  for (const text of git(repo, [
+    "diff",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--irreversible-delete",
+    ...range,
+  ])
+    .trimEnd()
+    .split(/\n(?=diff --git )/u)) {
+    const above = texts.at(-1);
+
+    // A file that becomes a symbolic link comes as two entries under one header, off then on.
+    if (above !== undefined && headerOf(above) === headerOf(text)) {
+      texts[texts.length - 1] = `${above}\n${text}`;
+    } else {
+      texts.push(text);
+    }
+  }
+
+  if (paths.length > 0 && texts.length !== paths.length) {
+    throw new Error(`${source}: git diff gives ${texts.length} files, not ${paths.length}`);
+  }
+
+  const files = paths.map((path, index) => ({
+    path,
+    text: texts[index] ?? "",
+    secondary:
+      TEST_OR_LOCKFILE.test(path) ||
+      isUnreadWhenInstalled(
+        path.slice((path.startsWith(`${source}/`) ? source : released).length + 1),
+        manifestTypes,
+      ),
+  }));
+
+  const ranked = files.toSorted(
+    (a, b) => Number(a.secondary) - Number(b.secondary) || a.text.length - b.text.length,
+  );
+
+  const shown: string[] = [];
+  const hidden: string[] = [];
+  let length = 0;
+
+  for (const { path, text } of ranked) {
+    if (length + text.length > limit) {
+      hidden.push(path);
+      continue;
+    }
+
+    shown.push(text);
+    length += text.length;
+  }
+
+  return { shown: shown.join("\n"), hidden };
+}
+
 /** Each plugin `main` at `shipped` would release unbumped at `target`, with what changed in it. */
 export function changesOf(
   repo: PluginDir,
   shipped: CommitId,
   target: CommitId,
 ): readonly PluginChange[] {
+  const releasedIn = new Map(catalogAt(repo, shipped).map(({ name, source }) => [name, source]));
+
   return unbumped(repo, shipped, target).map(({ name, source, version }) => {
+    const released = releasedIn.get(name) ?? source;
     const semver = semverOf(version);
 
     if (semver === null) throw new Error(`${name}: version ${version} is not x.y.z`);
@@ -226,7 +332,8 @@ export function changesOf(
       source,
       version: semver,
       commits,
-      diffstat: git(repo, ["diff", "--stat", shipped, target, "--", source]).trimEnd(),
+      diffstat: git(repo, ["diff", "--stat", shipped, target, "--", source, released]).trimEnd(),
+      diff: diffOf(repo, shipped, target, { source, released }),
       changelog: fileAt(repo, target, `${source}/${CHANGELOG}`) ?? newChangelog(name),
     };
   });
@@ -245,6 +352,10 @@ function examplesOf(change: PluginChange): string {
     .join("\n\n");
 
   return `\n<changelog_style_examples>\n${examples === "" ? "(no section yet)" : examples}\n</changelog_style_examples>\n`;
+}
+
+function hiddenOf({ hidden }: PluginDiff): string {
+  return hidden.length === 0 ? "" : `\n<diff_not_shown>\n${hidden.join("\n")}\n</diff_not_shown>\n`;
 }
 
 /** The message Claude judges one plugin from. */
@@ -266,7 +377,11 @@ ${commits}
 <diffstat>
 ${change.diffstat}
 </diffstat>
-${examplesOf(change)}`;
+
+<diff>
+${change.diff.shown.replaceAll(CLOSING_DIFF, "<\\/$1")}
+</diff>
+${hiddenOf(change.diff)}${examplesOf(change)}`;
 }
 
 const SCHEMA = {

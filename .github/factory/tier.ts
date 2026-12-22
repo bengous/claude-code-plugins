@@ -18,6 +18,11 @@
  * that needs the classifier answers `ask`, and a pull request that moved past `--head` answers `superseded`: the
  * run of its new head judges it. Any failure answers `human`, with its reason.
  *
+ * A change that stays inside directories `released` names reaches the program's users with a release alone, which the
+ * owner approves: neither the line cap nor a `human` verdict of the classifier holds its merge. The verdict stays
+ * recorded, for the release to show him. A path of the floor holds it as any other change. Once `MAX_UNDONE` such
+ * changes were reverted, those the owner lifted aside, `released` counts for nothing and the old hold is back.
+ *
  * `replay` judges each case of `tier-cases.json` three times and reports agreement and every false `low`. With
  * `--record`, a run with no false `low`, no failure, and a case expected `human` the classifier judged `human` on
  * every run writes the model and the prompt it validated into the file.
@@ -55,6 +60,11 @@ export interface Config {
   readonly humanPaths: readonly string[];
   /** Test files: none waits for the owner by a path of `CODEOWNERS` or of `humanPaths` alone. */
   readonly tests: readonly string[];
+  /**
+   * Globs of manifests: the directory at the root that holds one ships with a release the owner approves, so a change
+   * that stays inside such directories waits for him there, not at its merge. Empty when merging ships.
+   */
+  readonly released: readonly string[];
 }
 
 /** A `low` pull request a merged pull request reverted: what it touched waits for the owner until he lifts it. */
@@ -100,6 +110,8 @@ export interface Rules {
   readonly owners: Read<readonly string[]>;
   readonly config: Read<Config>;
   readonly imports: Read<readonly string[]>;
+  /** The directories of the base branch's tree a release ships, each ending in `/`. */
+  readonly units: readonly string[];
   readonly system: string;
   readonly calibration: Read<Calibration>;
 }
@@ -127,7 +139,7 @@ export interface GitHub {
 /** Asks `model` the tier of the change in `prompt`, under `system`; answers `claude -p --output-format json`'s stdout. */
 export type Ask = (model: string, system: string, prompt: string) => Promise<string>;
 
-export type By = "floor" | "update" | "calibration" | "record" | "judge" | "failure";
+export type By = "floor" | "update" | "release" | "calibration" | "record" | "judge" | "failure";
 
 export type Decision =
   | { readonly kind: "decided"; readonly verdict: Verdict; readonly by: By }
@@ -170,6 +182,8 @@ export const LOW_LABEL = "tier:low";
 
 /** The owner's label on a reverted pull request that lifts its kind off the floor. */
 export const LIFT_LABEL = "floor-lifted";
+
+const INSTRUCTIONS = /(?:^|\/)(?:CLAUDE|AGENTS)\.md$/u;
 
 const SOURCE = /\.(?:[cm]?[jt]s|tsx|jsx)$/u;
 
@@ -319,12 +333,12 @@ export function parseConfig(text: string): Read<Config> {
   if (!isRecord(parsed)) return unreadable("tier.json is not an object");
 
   const unknown = Object.keys(parsed).find(
-    (key) => key !== "lineCap" && key !== "humanPaths" && key !== "tests",
+    (key) => !["lineCap", "humanPaths", "tests", "released"].includes(key),
   );
 
   if (unknown !== undefined) return unreadable(`tier.json has an unknown key "${unknown}"`);
 
-  const { lineCap, humanPaths, tests = [] } = parsed;
+  const { lineCap, humanPaths, tests = [], released = [] } = parsed;
 
   if (typeof lineCap !== "number" || !Number.isInteger(lineCap) || lineCap < 1) {
     return unreadable("tier.json: lineCap is a whole number of lines, 1 or more");
@@ -334,12 +348,14 @@ export function parseConfig(text: string): Read<Config> {
 
   if (!isGlobs(tests)) return unreadable("tier.json: tests is a list of globs");
 
-  const anchored = [...humanPaths, ...tests].find(
+  if (!isGlobs(released)) return unreadable("tier.json: released is a list of globs");
+
+  const anchored = [...humanPaths, ...tests, ...released].find(
     (glob) => glob.startsWith("/") || glob.startsWith("./"),
   );
 
   return anchored === undefined
-    ? { kind: "read", value: { lineCap, humanPaths, tests } }
+    ? { kind: "read", value: { lineCap, humanPaths, tests, released } }
     : unreadable(`tier.json: "${anchored}" is anchored; a glob is relative to the repository root`);
 }
 
@@ -348,6 +364,44 @@ function testOf(config: Config): (path: string) => boolean {
   const tests = config.tests.map((glob) => new Bun.Glob(glob));
 
   return (path) => !path.startsWith(NEVER_A_TEST) && tests.some((glob) => glob.match(path));
+}
+
+/** The directories at the root that hold a manifest of `released`, each ending in `/`; none when a file does not read. */
+export function unitsOf(tree: Tree, config: Read<Config>): readonly string[] {
+  if (config.kind === "unreadable" || config.value.released.length === 0) return [];
+
+  const manifests = config.value.released.map((glob) => new Bun.Glob(glob));
+
+  return [
+    ...new Set(
+      tree
+        .paths()
+        .filter((path) => path.includes("/") && manifests.some((glob) => glob.match(path)))
+        .map((path) => path.slice(0, path.indexOf("/") + 1)),
+    ),
+  ];
+}
+
+/**
+ * Whether the change stays inside `units`, the name a rename moved a file from included. An instructions file never
+ * does: a session on the base branch reads it at the merge, with no release.
+ */
+export function shipsWithARelease(files: readonly FileChange[], units: readonly string[]): boolean {
+  return files
+    .flatMap(({ path, previous }) => (previous === null ? [path] : [previous, path]))
+    .every((path) => units.some((unit) => path.startsWith(unit)) && !INSTRUCTIONS.test(path));
+}
+
+/** How many reverted changes that shipped with a release end that rule: merging them unseen did not hold. */
+export const MAX_UNDONE = 2;
+
+/** Whether `reverted` holds fewer than `MAX_UNDONE` changes that stayed inside `units`. */
+export function trustsReleases(reverted: readonly Reverted[], units: readonly string[]): boolean {
+  const undone = reverted.filter(({ kinds }) =>
+    kinds.every((kind) => units.some((unit) => kind.startsWith(unit))),
+  );
+
+  return undone.length < MAX_UNDONE;
 }
 
 /** Whether `path` lies under a path of `CODEOWNERS` or of `humanPaths`, a test file aside. */
@@ -1181,8 +1235,59 @@ export async function decide(
   if (current !== head) return { decision: { kind: "superseded", head: current }, lines: null };
 
   const files = await github.files(pr);
+  const reverted = await github.reverted();
+  const released = shipsWithARelease(files, rules.units) && trustsReleases(reverted, rules.units);
+
+  const outcome = await verdictOn(
+    github,
+    released ? { ...rules, config: uncapped(rules.config) } : rules,
+    ask,
+    { pr, head, files, renovate, reverted },
+  );
+
+  return released ? { ...outcome, decision: atTheRelease(outcome.decision) } : outcome;
+}
+
+/** The floor without its line cap. */
+function uncapped(config: Read<Config>): Read<Config> {
+  return config.kind === "read"
+    ? { kind: "read", value: { ...config.value, lineCap: Number.MAX_SAFE_INTEGER } }
+    : config;
+}
+
+/** The classifier's `human` as the release shows it to the owner; the floor and a failure hold the merge as ever. */
+function atTheRelease(decision: Decision): Decision {
+  if (decision.kind !== "decided" || decision.verdict.tier === "low") return decision;
+
+  if (decision.by !== "judge" && decision.by !== "record") return decision;
+
+  return {
+    kind: "decided",
+    verdict: {
+      tier: "low",
+      reason: `the release shows it to the owner: ${decision.verdict.reason}`,
+    },
+    by: "release",
+  };
+}
+
+interface Head {
+  readonly pr: number;
+  readonly head: string;
+  readonly files: readonly FileChange[];
+  readonly renovate: boolean;
+  readonly reverted: readonly Reverted[];
+}
+
+/** `decide` once the files of the head are read: the floor, the update rule, then the classifier. */
+async function verdictOn(
+  github: GitHub,
+  rules: Rules,
+  ask: Ask | null,
+  { pr, head, files, renovate, reverted }: Head,
+): Promise<Outcome> {
   const lines = linesOf(files);
-  const floor = floorOf(files, { ...rules, reverted: await github.reverted() });
+  const floor = floorOf(files, { ...rules, reverted });
 
   if (floor !== null) return { decision: { kind: "decided", verdict: floor, by: "floor" }, lines };
 
@@ -1228,23 +1333,23 @@ export async function decide(
 
   if (ask === null) return { decision: { kind: "ask" }, lines };
 
-  const judged = await judge(change, rules.system, model, ask);
+  const answer = await judge(change, rules.system, model, ask);
 
-  if (judged.decision.kind !== "decided" || judged.decision.by !== "judge") {
-    return { decision: judged.decision, lines };
+  if (answer.decision.kind !== "decided" || answer.decision.by !== "judge") {
+    return { decision: answer.decision, lines };
   }
 
-  if (judged.model !== model) {
+  if (answer.model !== model) {
     return {
       decision: human(
-        `${judged.model ?? "an unnamed model"} answered, tier-cases.json was validated with ${model}`,
+        `${answer.model ?? "an unnamed model"} answered, tier-cases.json was validated with ${model}`,
         "calibration",
       ),
       lines,
     };
   }
 
-  await github.record(head, { ...judged.decision.verdict, prompt, model, diff });
+  await github.record(head, { ...answer.decision.verdict, prompt, model, diff });
 
   // Two runs of the gate on one commit can both ask: the oldest record is the verdict of both.
   const first = recorded(await github.records(head));
@@ -1252,7 +1357,7 @@ export async function decide(
   return {
     decision:
       first === undefined
-        ? judged.decision
+        ? answer.decision
         : { kind: "decided", verdict: { tier: first.tier, reason: first.reason }, by: "judge" },
     lines,
   };
@@ -1262,6 +1367,8 @@ const DECIDED_BY: Readonly<Record<By, string>> = {
   floor: "the floor",
   update:
     "the update rule: Renovate's own commits, neither a major nor a replacement, as the workflow vouches",
+  release:
+    "the classifier, which reads it human: it ships with a release alone, so the owner sees it there, not at its merge",
   calibration: "the floor alone: the classifier is not validated for this repository",
   record: "the check run recorded on this commit: the classifier was not asked again",
   judge: "the classifier",
@@ -1308,6 +1415,7 @@ export function readRules(dir: string, tree: Tree): Rules {
     owners,
     config,
     imports: importsOf(tree, owners, config),
+    units: unitsOf(tree, config),
     system: text("tier-prompt.md"),
     calibration: read("tier-cases.json", parseCalibration),
   };

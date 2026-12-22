@@ -61,6 +61,15 @@ function bashRecord(stdout: string) {
   return { stdout, stderr: "", interrupted: false };
 }
 
+/**
+ * The spelling the expectations use for a path a hook receives: the engine resolves a path for its
+ * platform first, so on Windows `/work/x` arrives as `D:\work\x`, and on Linux `D:/work/x` as a
+ * relative path, under the folder the kit runs in.
+ */
+function asWritten(path: string): string {
+  return path.replace(/^(?:.*\/)?[A-Za-z]:/u, "").replaceAll("\\", "/");
+}
+
 type Latch = { readonly wait: Promise<void>; readonly open: () => void };
 
 function latch(): Latch {
@@ -105,6 +114,8 @@ type WorldOptions = {
   readonly verdict?: (command: string) => Verdict;
   /** What the mod's own git answers, its arguments after `git`; none, a clean repository. */
   readonly git?: (args: readonly string[]) => ReturnType<typeof ran>;
+  /** The session's environment variables. */
+  readonly env?: Readonly<Record<string, string>>;
   /** What a `$.fs.read` of the mod finds, by path. */
   readonly files?: Readonly<Record<string, string>>;
   /** What a `$.fs.stat` answers for a path that is no small regular file, which a read of it rejects. */
@@ -128,6 +139,7 @@ function stubWorld(
     fileContent = "",
     verdict,
     git = cleanRepo,
+    env = {},
     files = {},
     stats = {},
     missing = [],
@@ -137,7 +149,7 @@ function stubWorld(
   }: WorldOptions = {},
 ): World {
   mock.clock(on, { now: NOW });
-  mock.env(on, {});
+  mock.env(on, env);
   const session = mock.session(on);
   const toasts: string[] = [];
   const registered: World["registered"] = [];
@@ -212,19 +224,21 @@ function stubWorld(
     return { value: ran("") };
   });
   on("fs.stat", (_$, e) => ({
-    value: stats[e.path] ?? {
+    value: stats[asWritten(e.path)] ?? {
       kind: "file",
-      size: files[e.path]?.length ?? 0,
+      size: files[asWritten(e.path)]?.length ?? 0,
       mtimeMs: 0,
       isLink: false,
     },
   }));
   on("fs.read", (_$, e) => {
-    if (unreadable.includes(e.path)) throw new Error(`${e.path}: EISDIR or over 4 MiB`);
+    const path = asWritten(e.path);
 
-    return { value: files[e.path] ?? "" };
+    if (unreadable.includes(path)) throw new Error(`${path}: EISDIR or over 4 MiB`);
+
+    return { value: files[path] ?? "" };
   });
-  on("fs.exists", (_$, e) => ({ value: !missing.includes(e.path) }));
+  on("fs.exists", (_$, e) => ({ value: !missing.includes(asWritten(e.path)) }));
   on("classic.PreToolUse", (_$, e, next) => {
     if (e.tool === "Bash") checked.push(e.command);
 
@@ -747,6 +761,42 @@ test("a message or body file that holds a kept value refuses the commit or the p
   expect(commit.deny).toContain("/tmp/msg (read by the command");
   expect(pr.deny).toContain("/tmp/pr-body.md (read by the command");
   expect(printed.deny).toContain("/tmp/msg (read by the command");
+  expect(world.commands).toEqual([]);
+});
+
+test("on Windows a message file is read where cygpath says its path leads", async ($, on) => {
+  const world = await started($, on, {
+    env: { OS: "Windows_NT" },
+    git: (args) => (args.includes("-m") ? ran("D:/notes/msg\r\n") : cleanRepo(args)),
+    files: { "/notes/msg": `see ${PAT}` },
+  });
+
+  await kept($, world);
+  const commit = await $.tool.call({ tool: "Bash", command: "git commit -F /d/notes/msg" });
+
+  expect(commit.deny).toContain("a kept value stands in D:/notes/msg (read by the command");
+  expect(world.gitRuns[0]).toEqual([
+    "-c",
+    "alias.spelled=!cygpath",
+    "spelled",
+    "-m",
+    "/d/notes/msg",
+  ]);
+  expect(world.commands).toEqual([]);
+});
+
+test("on Windows with no HOME, ~ is the profile folder", async ($, on) => {
+  const world = await started($, on, {
+    env: { OS: "Windows_NT", USERPROFILE: String.raw`D:\profile` },
+    files: { "/profile/msg": `see ${PAT}` },
+  });
+
+  await kept($, world);
+  const commit = await $.tool.call({ tool: "Bash", command: "git commit -F ~/msg" });
+
+  expect(commit.deny).toContain(
+    String.raw`a kept value stands in D:\profile/msg (read by the command`,
+  );
   expect(world.commands).toEqual([]);
 });
 

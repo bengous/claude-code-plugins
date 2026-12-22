@@ -24,7 +24,7 @@ const ENV = {
   NO_COLOR: "1",
 };
 
-type Run = { readonly code: number; readonly stdout: string; readonly stderr: string };
+type Run = { readonly code: number | null; readonly stdout: string; readonly stderr: string };
 
 function cli(...args: readonly string[]): Run {
   const run = Bun.spawnSync([process.execPath, CLI, ...args], { env: ENV });

@@ -217,7 +217,7 @@ async function turn(): Promise<string> {
 }
 
 /** The exit code of the verdict job's hold of a review workflow, run with the fake `gh`. */
-async function holdExit(file: string): Promise<number> {
+async function holdExit(file: string): Promise<number | null> {
   const workflow = await workflowOf(file);
 
   const script =

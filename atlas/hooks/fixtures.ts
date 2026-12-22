@@ -172,9 +172,31 @@ function reply(status: number, text = ""): HttpResponse {
   return { status, ok: status < 300, headers: {}, text };
 }
 
-/** `path` as the session's file system lands it: under its directory when relative, `..` folded, a link followed. */
+/** `CWD` as a session on Windows names it. */
+export const WINDOWS_CWD = "C:\\work\\repo";
+
+/** `path` with no drive and with `/`: the engine gives a hook `D:\work\x` for `/work/x` on Windows. */
+function asWritten(path: string): string {
+  return path.replace(/^\/?[A-Za-z]:/u, "").replaceAll("\\", "/");
+}
+
+/** `path` as `realPath` spells it in a session of `cwd`: with the drive and `\` in a Windows one. */
+function spelled(path: string, cwd: string): string {
+  return cwd.startsWith("/") ? path : `C:${path.replaceAll("/", "\\")}`;
+}
+
+/** Where `claude plugin test` runs, the plugin's folder: the engine puts a relative path under it. */
+const KIT = asWritten(decodeURIComponent(new URL("..", import.meta.url).pathname));
+
+/**
+ * `path` as the session's file system lands it: under its directory when relative, `..` folded, a link
+ * followed.
+ */
 export function landed(path: string, cwd = CWD): string {
-  const absolute = path.startsWith("/") ? path : `${cwd}/${path}`;
+  const seen = asWritten(path);
+  // On Linux the kit takes `C:\work` for a relative path too, so its drive goes once KIT is off.
+  const written = asWritten(seen.startsWith(KIT) ? seen.slice(KIT.length) : seen);
+  const absolute = written.startsWith("/") ? written : `${asWritten(cwd)}/${written}`;
   const parts: string[] = [];
 
   for (const part of absolute.split("/")) {
@@ -383,7 +405,13 @@ export function world(on: On, options: WorldOptions = {}): World {
       return { deny: `$.fs.stat(${e.path}) failed: ENOENT` };
 
     return {
-      value: { kind: isFile ? "file" : "dir", size: 0, mtimeMs: 0, isLink: false, realPath: path },
+      value: {
+        kind: isFile ? "file" : "dir",
+        size: 0,
+        mtimeMs: 0,
+        isLink: false,
+        realPath: spelled(path, built.cwd),
+      },
     };
   });
 

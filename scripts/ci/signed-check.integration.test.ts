@@ -28,7 +28,7 @@ afterEach(() => {
 async function openStep(
   printed: string,
   code: number,
-): Promise<{ readonly stdout: string; readonly exitCode: number; readonly output: string }> {
+): Promise<{ readonly stdout: string; readonly exitCode: number | null; readonly output: string }> {
   const text = await Bun.file(
     join(import.meta.dir, "../../.github/workflows/owner-gate.yml"),
   ).text();
@@ -68,7 +68,7 @@ test("an App that cannot sign has its refusal in the log, and leaves no id to cl
   const refusal = "::error::POST https://api.github.com/repos/o/r/check-runs: HTTP 403: no checks";
   const { stdout, exitCode, output } = await openStep(refusal, 1);
 
-  expect(exitCode).not.toBe(0);
+  expect(exitCode).toBe(1);
   expect(stdout).toContain(refusal);
   expect(output).toBe("");
 });

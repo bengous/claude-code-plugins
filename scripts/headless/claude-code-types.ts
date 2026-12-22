@@ -18,8 +18,9 @@
  * label is gone. The
  * run installs the
  * dependencies, regenerates and commits the types, hands the worktree to a
- * headless Claude that judges the update's impact on the hooks modules and
- * commits what the update calls for, then pushes the branch and opens its
+ * headless Claude that judges the update's impact on the hooks modules,
+ * commits what the update calls for and files an issue for each tool of the
+ * repository the release notes make redundant, then pushes the branch and opens its
  * pull request to `dev`, auto-merge on, or updates the open one. Its lock, log, last outcome and the
  * version it last settled live in `<git common dir>/claude-code-types/`,
  * where the hook reads them at session start: the run alone decides whether
@@ -82,6 +83,11 @@ const PROMPT = join(import.meta.dir, "claude-code-types.prompt.md");
 const HEADER_PATTERN = /^\/\/ Written by Claude Code (\S+)\.$/u;
 
 const VERSION_PATTERN = /^(\S+) \(Claude Code\)$/u;
+
+const RELEASE_NOTES_URL =
+  "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md";
+
+const RELEASE_HEADING = /^## (\d+\.\d+\.\d+)$/u;
 
 const REPORT_LINES = 60;
 
@@ -160,6 +166,7 @@ export interface StatePaths {
   settled: string;
   spawnLog: string;
   body: string;
+  releaseNotes: string;
 }
 
 /** From the agent on, a failure has spent the run's cost: retrying it at every session would spend it again. */
@@ -216,6 +223,7 @@ export function statePaths(commonDir: string): StatePaths {
     settled: join(dir, "settled"),
     spawnLog: join(dir, "spawn.log"),
     body: join(dir, "pr-body.md"),
+    releaseNotes: join(dir, "release-notes.md"),
   };
 }
 
@@ -559,6 +567,52 @@ function droppedNote(dropped: string): string {
   ].join("\n");
 }
 
+/**
+ * The changelog's sections from `from` to `to`, both included. Compared by
+ * version, since some versions have no section; `from` is read again because
+ * its section may have been published after the run that settled it.
+ */
+export function releaseNotes(changelog: string, from: string, to: string): string {
+  let kept = false;
+
+  return changelog
+    .split("\n")
+    .filter((line) => {
+      const version = RELEASE_HEADING.exec(line)?.[1];
+
+      if (version !== undefined) {
+        kept = Bun.semver.order(version, from) !== -1 && Bun.semver.order(version, to) !== 1;
+      }
+
+      return kept;
+    })
+    .join("\n")
+    .trim();
+}
+
+/** Writes the release notes of the range for the agent; answers what the prompt says of them. A run goes on without. */
+function releaseNotesNote(cwd: string, file: string, from: string, to: string): string {
+  rmSync(file, { force: true });
+  const fetched = command(["curl", "-fsSL", "--max-time", "30", RELEASE_NOTES_URL], cwd);
+
+  if (fetched.code !== 0) {
+    return `The release notes could not be fetched (${lastLine(fetched)}): say so in the pull request body.`;
+  }
+
+  const notes = releaseNotes(fetched.out, from, to);
+
+  if (notes === "") {
+    return `The changelog has no section from ${from} to ${to}: say so in the pull request body.`;
+  }
+
+  writeWhole(file, `${notes}\n`);
+  const read = `\`${file}\` holds the release notes from ${from} to ${to}: read it whole.`;
+
+  return notes.split("\n").includes(`## ${to}`)
+    ? read
+    : `${read} It has no section for ${to} yet: say so in the pull request body.`;
+}
+
 function verify(worktree: string, to: string, body: string): void {
   const branch = command(["git", "symbolic-ref", "--quiet", "HEAD"], worktree).out.trim();
 
@@ -717,6 +771,7 @@ async function pipeline(run: Run): Promise<Outcome> {
       types,
       dropped: droppedNote(dropped),
       previous: previousNote(open),
+      releaseNotes: releaseNotesNote(cwd, state.releaseNotes, devHeader, installed),
     },
     PROMPT,
   );

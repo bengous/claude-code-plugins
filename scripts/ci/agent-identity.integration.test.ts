@@ -90,7 +90,7 @@ afterEach(() => {
 });
 
 interface Run {
-  readonly code: number;
+  readonly code: number | null;
   readonly out: string;
   readonly outputs: Readonly<Record<string, string>>;
 }
@@ -256,39 +256,37 @@ test("the agents' human-approved approves nothing, the owner's does", async () =
   expect(owner.out).toContain(`Approved by ${OWNER}.`);
 });
 
-test("a pull request no move of the owner started passes as the daily release alone, low by its own tier", async () => {
+test("a pull request no move of the owner started waits for him, a release with what it publishes", async () => {
   const gate = await jobOf("owner-gate.yml", "owner-gate");
   const hold = stepOf(gate, (step) => step.name?.startsWith("Hold a human change") === true);
 
-  const verdict = (by: string, release: string) =>
+  const verdict = (release: string) =>
     run(hold, {
       ...gate.env,
       TIER: "low",
       REASON: "past the floor",
       SUPERSEDED: "false",
-      BY: by,
-      RELEASE_TIER: release,
-      RELEASE_REASON: release === "" ? "" : "the release's own reason",
+      BY: "",
+      RELEASE_REASON: release,
       VOUCHED: "0",
     });
 
   writeFileSync(join(dir, "labels.json"), "[]");
   events();
 
-  expect(verdict("", "low")).toMatchObject({
-    code: 0,
-    out: expect.stringContaining("Tier low: the release's own reason"),
-  });
-  expect(verdict("", "human")).toMatchObject({
+  expect(verdict("a release, which publishes atlas 0.2.4")).toMatchObject({
     code: 1,
-    out: expect.stringContaining("the release's own reason"),
+    out: expect.stringContaining("::notice title=Tier human::a release, which publishes atlas"),
   });
-  expect(verdict("", "")).toMatchObject({
+  expect(verdict("")).toMatchObject({
     code: 1,
     out: expect.stringContaining(`no move of ${OWNER} started this pull request`),
   });
-  // Nor does a release's tier lift the hold of a pull request his ready label alone vouches for.
-  expect(verdict("label", "low").code).toBe(1);
+
+  writeFileSync(join(dir, "labels.json"), JSON.stringify([{ name: "human-approved" }]));
+  events(byOwner("labeled", "human-approved"));
+
+  expect(verdict("a release, which publishes atlas 0.2.4").code).toBe(0);
 });
 
 test("the agents' comment and label removal restart no pull request the factory stopped", async () => {

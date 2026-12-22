@@ -7,6 +7,7 @@ import { join } from "node:path";
 import {
   addedHits,
   type Host,
+  inWindowsSpelling,
   MAX_UNTRACKED,
   needlesOf,
   type RunResult,
@@ -269,6 +270,85 @@ describe("scanTargets", () => {
     expect(scanTargets("cd - && git push", HOME)).toEqual([
       { kind: "unknown", label: "git push", spelling: "cd -" },
     ]);
+  });
+});
+
+describe("inWindowsSpelling", () => {
+  /** Answers as `cygpath -m` writes them. */
+  const SPELLED = new Map([
+    ["/c/x", "C:/x"],
+    ["/d/r", "D:/r"],
+    ["/d/r/msg", "D:/r/msg"],
+    ["/tmp/y", "D:/temp/y"],
+    ["/usr/share/z", "C:/Program Files/Git/usr/share/z"],
+  ]);
+
+  function windows(answer?: Partial<RunResult>) {
+    const runs: (readonly string[])[] = [];
+
+    const host: Host = {
+      run: (argv) => {
+        runs.push(argv);
+        const paths = argv.slice(argv.indexOf("-m") + 1);
+
+        const stdout = `${paths.map((path) => SPELLED.get(path)).join("\r\n")}\r\n`;
+
+        return Promise.resolve({ ...ok(stdout), ...answer });
+      },
+      read: () => Promise.resolve(null),
+      exists: () => Promise.resolve(false),
+    };
+
+    const spelled = (command: string) =>
+      inWindowsSpelling(host, scanTargets(command, String.raw`C:\Users\me`));
+
+    return { runs, spelled };
+  }
+
+  test("each path from / is the one cygpath gives, asked once through git", async () => {
+    const { runs, spelled } = windows();
+
+    expect(await spelled("cd /d/r && git commit -F msg && git -C /c/x push")).toEqual([
+      { ...HERE, dir: "D:/r", files: ["D:/r/msg"] },
+      { ...HERE, label: "git push", dir: "D:/r", options: ["-C", "C:/x"] },
+    ]);
+    expect(await spelled('git commit -F /tmp/y -m "$(cat /usr/share/z)"')).toEqual([
+      { ...HERE, files: ["D:/temp/y", "C:/Program Files/Git/usr/share/z"] },
+    ]);
+    expect(runs).toEqual([
+      ["git", "-c", "alias.spelled=!cygpath", "spelled", "-m", "/d/r", "/d/r/msg", "/c/x"],
+      ["git", "-c", "alias.spelled=!cygpath", "spelled", "-m", "/tmp/y", "/usr/share/z"],
+    ]);
+  });
+
+  test("a relative path, one with a drive and a text of several lines ask nothing", async () => {
+    const { runs, spelled } = windows();
+
+    expect(await spelled("cd D:/r && git commit -F C:/notes/msg")).toEqual([
+      { ...HERE, dir: "D:/r", files: ["C:/notes/msg"] },
+    ]);
+    expect(await spelled("git commit -F ~/msg")).toEqual([
+      { ...HERE, files: [String.raw`C:\Users\me/msg`] },
+    ]);
+    expect(await spelled("gh pr create -b '/a\nb'")).toEqual([{ ...GH, files: ["/a\nb"] }]);
+    expect(runs).toEqual([]);
+  });
+
+  // Git for Windows alone has the tool: this one plays on a Windows machine, against the real git.
+  test.skipIf(process.platform !== "win32")("the git of this machine translates", async () => {
+    const targets = scanTargets("cd /c/x && git commit -F /tmp/msg", HOME);
+
+    expect(await inWindowsSpelling(realHost(tmpdir()), targets)).toEqual([
+      { ...HERE, dir: "C:/x", files: [expect.stringMatching(/^[A-Z]:\/.+\/msg$/u)] },
+    ]);
+  });
+
+  test("a path cygpath does not answer for is unknown", async () => {
+    const lost: ScanTarget[] = [{ kind: "unknown", label: "git commit", spelling: "/c/x" }];
+
+    expect(await windows({ exitCode: 1, stdout: "" }).spelled("git commit -F /c/x")).toEqual(lost);
+    expect(await windows({ stdout: "" }).spelled("git commit -F /c/x")).toEqual(lost);
+    expect(await windows({ stdout: "a\nb\n" }).spelled("git commit -F /c/x")).toEqual(lost);
   });
 });
 

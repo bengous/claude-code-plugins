@@ -38,7 +38,4 @@ recipes in [Skill permissions and prompts](../../docs/plugin-testing/skills.md).
 - A skill whose effect leaves the machine or rewrites history without an
   undo (close, merge, push to a shared branch) carries
   `disable-model-invocation: true`: a natural-language request must not
-  trigger it by accident. This repository's `leads-gate` and `leads-scan` are
-  the exception, since a scheduled fire invokes only a model-invocable skill:
-  they push nothing, and write to GitHub only through `scripts/leads/`, to
-  which their PreToolUse hook (`scripts/leads/guard.ts`) holds them.
+  trigger it by accident.

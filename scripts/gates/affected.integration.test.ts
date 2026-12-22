@@ -23,21 +23,38 @@ const NO_ACTIONS = {};
 describe("classify", () => {
   const rows: [string, PathClass][] = [
     ["archive/claude-orchestration/old.test.ts", { kind: "none" }],
-    [".claude/hooks/guard-git-push.ts", { kind: "unit", unit: ".claude/hooks" }],
+    [".claude/hooks/guard-git-push.ts", { kind: "units", units: [".claude/hooks"] }],
     ["README.md", { kind: "gates" }],
     ["docs/repo-ops/checks.md", { kind: "gates" }],
     [".claude-plugin/marketplace.json", { kind: "gates" }],
     [".claude/rules/hook-ladder.md", { kind: "gates" }],
-    ["scripts/gates/run-gates.ts", { kind: "all" }],
+    ["scripts/gates/run-gates.ts", { kind: "units", units: [".claude/hooks"] }],
+    ["scripts/gates/affected.ts", { kind: "all" }],
+    ["scripts/ci/flaky-report.ts", { kind: "all" }],
     ["tools/oxlint/lint-contract.json", { kind: "all" }],
     [".github/workflows/ci.yml", { kind: "all" }],
-    [".lefthook/pre-push/gates-and-tests.sh", { kind: "all" }],
+    [".github/workflows/review.yml", { kind: "units", units: [".claude/hooks", "factory"] }],
+    [".lefthook/pre-push/gates-and-tests.sh", { kind: "gates" }],
     [".claude/settings.json", { kind: "all" }],
+    [".claude/__settings.jsonc", { kind: "gates" }],
+    [".claude/rule-registry.ts", { kind: "gates" }],
+    [".claude/hooks/cloud-tools.sh", { kind: "units", units: [".claude/hooks", "factory"] }],
+    ["docs/repo-ops/git.md", { kind: "units", units: ["github-flow"] }],
+    ["git-sweep/scripts/proofs.ts", { kind: "units", units: ["git-sweep", ".claude/hooks"] }],
+    ["agent-hooks/core/util/json.ts", { kind: "units", units: ["agent-hooks", ".claude/hooks"] }],
+    ["agent-hooks/hooks/hooks.json", { kind: "units", units: ["agent-hooks"] }],
+    [
+      "factory/templates/repo/.claude/hooks/cloud-tools.sh",
+      { kind: "units", units: ["factory", ".claude/hooks"] },
+    ],
+    ["factory/README.md", { kind: "units", units: ["factory"] }],
+    ["github-flow/skills/pr/SKILL.md", { kind: "units", units: ["github-flow", ".claude/hooks"] }],
+    ["github-flow/skills/issue/SKILL.md", { kind: "units", units: ["github-flow"] }],
     [".gitattributes", { kind: "all" }],
     ["bunfig.toml", { kind: "all" }],
-    ["todos/hooks/scan.ts", { kind: "unit", unit: "todos" }],
-    ["session-archive/session-archive.ts", { kind: "unit", unit: "session-archive" }],
-    ["vellum/README.md", { kind: "unit", unit: "vellum" }],
+    ["todos/hooks/scan.ts", { kind: "units", units: ["todos"] }],
+    ["session-archive/session-archive.ts", { kind: "units", units: ["session-archive"] }],
+    ["vellum/README.md", { kind: "units", units: ["vellum"] }],
     ["tools/claude-code-types/claude-code.d.ts", { kind: "all" }],
     ["tools/claude-code-types/claude-code-tools.d.ts", { kind: "all" }],
   ];
@@ -49,9 +66,17 @@ describe("classify", () => {
 
 describe("scopeOf", () => {
   test("one path that reaches everything outweighs every unit, and says which", () => {
-    expect(scopeOf(["todos/hooks/scan.ts", "scripts/gates/run-gates.ts"])).toEqual({
+    expect(scopeOf(["todos/hooks/scan.ts", "tools/platform/fs.ts"])).toEqual({
       kind: "all",
-      reason: "scripts/gates/run-gates.ts reaches every suite",
+      reason: "tools/platform/fs.ts reaches every suite",
+    });
+  });
+
+  test("the settings run everything unless the change is known to spare the kits", () => {
+    expect(scopeOf([".claude/settings.json"]).kind).toBe("all");
+    expect(scopeOf([".claude/settings.json"], false)).toEqual({
+      kind: "units",
+      units: ["factory"],
     });
   });
 
@@ -59,6 +84,13 @@ describe("scopeOf", () => {
     expect(scopeOf(["vellum/a.ts", "todos/b.ts", "todos/c.ts", "README.md"])).toEqual({
       kind: "units",
       units: ["todos", "vellum"],
+    });
+  });
+
+  test("a unit a path belongs to and one that reads it both run, each once", () => {
+    expect(scopeOf([".github/CODEOWNERS", "factory/README.md", "scripts/release.ts"])).toEqual({
+      kind: "units",
+      units: [".claude/hooks", "factory"],
     });
   });
 
@@ -222,11 +254,11 @@ describe("currentScope", () => {
     write("todos/scan.ts", "committed\n");
     commit("Change todos");
     write("vellum/serve.ts", "changed\n");
-    write("git-sweep/new.ts", "untracked\n");
+    write("goalify/new.ts", "untracked\n");
 
     expect(await currentScope(root, "dev", NO_ACTIONS)).toEqual({
       kind: "units",
-      units: ["git-sweep", "todos", "vellum"],
+      units: ["goalify", "todos", "vellum"],
     });
   });
 
@@ -239,6 +271,71 @@ describe("currentScope", () => {
     expect(await currentScope(root, "dev", NO_ACTIONS, "commits")).toEqual({
       kind: "units",
       units: ["todos"],
+    });
+  });
+
+  describe("an edit of .claude/settings.json", () => {
+    const SETTINGS = ".claude/settings.json";
+    const settings = { model: "opus", hooks: {}, permissions: { allow: ["Bash(ls:*)"] } };
+
+    const everything = {
+      kind: "all",
+      reason: ".claude/settings.json reaches every suite",
+    } as const;
+
+    beforeEach(() => {
+      git("switch", "-q", "dev");
+      write(SETTINGS, JSON.stringify(settings));
+      commit("Settings");
+      git("switch", "-q", "-C", "feature");
+    });
+
+    test.each(["working-tree", "commits"] as const)(
+      "of its permissions and hooks alone runs factory, which reads them, and no kit: %s",
+      async (measured) => {
+        write(SETTINGS, JSON.stringify({ ...settings, hooks: { Stop: [] }, permissions: {} }));
+        write(".claude/__settings.jsonc", "{}\n");
+        commit("Allow a command");
+
+        expect(await currentScope(root, "dev", NO_ACTIONS, measured)).toEqual({
+          kind: "units",
+          units: ["factory"],
+        });
+      },
+    );
+
+    test("measured on its commits is judged on HEAD, not on an uncommitted key", async () => {
+      write(SETTINGS, JSON.stringify({ ...settings, permissions: {} }));
+      commit("Allow a command");
+      write(SETTINGS, JSON.stringify({ ...settings, permissions: {}, disableAllHooks: true }));
+
+      expect(await currentScope(root, "dev", NO_ACTIONS, "commits")).toEqual({
+        kind: "units",
+        units: ["factory"],
+      });
+      expect(await currentScope(root, "dev", NO_ACTIONS)).toEqual(everything);
+    });
+
+    test.each(["working-tree", "commits"] as const)(
+      "of a key a kit reads, committed beside its permissions, runs everything: %s",
+      async (measured) => {
+        write(SETTINGS, JSON.stringify({ ...settings, permissions: {}, disableAllHooks: true }));
+        commit("Turn the hooks off");
+
+        expect(await currentScope(root, "dev", NO_ACTIONS, measured)).toEqual(everything);
+      },
+    );
+
+    test.each(["{ not json", "null"])("that leaves %s runs everything", async (text) => {
+      write(SETTINGS, text);
+
+      expect(await currentScope(root, "dev", NO_ACTIONS)).toEqual(everything);
+    });
+
+    test("that removes it runs everything", async () => {
+      rmSync(join(root, SETTINGS));
+
+      expect(await currentScope(root, "dev", NO_ACTIONS)).toEqual(everything);
     });
   });
 
