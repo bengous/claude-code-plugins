@@ -26,8 +26,6 @@ Code reaches `dev` through a pull request alone, merged by GitHub once its check
 
 On the owner's machine, the `pr` skill of `github-flow` writes it; in a cloud session, the end-of-turn hook asks a fork of the session for it, in the skill's shape. The skill's `scripts/check-pr.ts` checks both: `github-flow/skills/pr/`.
 
-The skill's footer, `<sub>Written by <model></sub>`, is the body's one signature: leave out Claude Code's own `Generated with` line and its link to the session, which the hidden `opened_by` line names already.
-
 A pull request that adds a hook, a script or a plugin carries a line `Native checked:` naming the Claude Code doc page or the Claude Code version you read to verify that Claude Code does not already ship it; the review sends it back without one.
 
 A pull request that changes how this repository's factory is assembled, its workflows, `.github/factory/`, the review, the hooks of its loop or the sections of this file from *The factory* to *Waiting*, carries the lesson into the install in the same change, in `factory/ARCHITECTURE.md`, `factory/templates/` or the install's scripts; or a line `Stays here:` in its body, giving the reason the piece belongs to this repository alone. The review sends it back without one.
