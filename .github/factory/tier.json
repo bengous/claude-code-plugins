@@ -25,7 +25,6 @@
     "tools/oxlint/**",
     "tsconfig.json",
     "bunfig.toml",
-    "stryker.config.ts",
     "mise.toml",
     "renovate.json"
   ],

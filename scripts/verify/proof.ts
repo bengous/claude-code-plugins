@@ -17,12 +17,14 @@
  */
 
 import { existsSync, statSync } from "node:fs";
-import { rm, symlink } from "node:fs/promises";
+import { mkdtemp, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { $ } from "bun";
 
 import { writeAtomicSync } from "../../tools/platform/fs.ts";
 import { gitRead } from "../../tools/platform/git.ts";
-import { snapshotAt } from "../ci/mutation.ts";
 import { DEFAULT_BASE, mergeBaseWith } from "../gates/affected.ts";
 import { runRaw } from "../lib/run.ts";
 
@@ -154,6 +156,15 @@ async function filesOf(root: string, paths: readonly string[]): Promise<string[]
   }
 
   return files;
+}
+
+/** The tree at `sha`, written to a directory of its own, which the caller removes. */
+async function snapshotAt(repoRoot: string, sha: string): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "proof-base-"));
+  // oxlint-disable-next-line local/no-raw-git-spawn -- a pipe from git archive into tar, which no argv runner expresses
+  await $`git archive --format=tar ${sha} | tar -x -C ${dir}`.cwd(repoRoot).quiet();
+
+  return dir;
 }
 
 async function redGreen(root: string, sha: string, args: Args): Promise<number> {
