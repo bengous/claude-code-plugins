@@ -447,8 +447,6 @@ jobs:
                 | length' <<<"$pages")
             if [ "$red" -gt 0 ]; then rounds=$((rounds + 1)); fi
           done <<<"$commits"
-          # The round's number: the failed rounds before it, plus this one.
-          round=$((rounds + 1))
           this=0
           if [ "$findings" -gt 0 ]; then
             this=1
@@ -487,9 +485,13 @@ jobs:
           # too, posts its own.
           rethink="<!-- factory:rethink -->"
           reviews=$(gh api --paginate "repos/$REPO/pulls/$PR/reviews?per_page=100" \
-            --jq '.[] | select(.user.login == "github-actions[bot]") | "\(.submitted_at) \(.body | contains("<!-- factory:round '"$GITHUB_RUN_ID"' -->")) \(.body | contains("'"$rethink"'"))"')
+            --jq '.[] | select(.user.login == "github-actions[bot]") | "\(.submitted_at) \(.body | contains("<!-- factory:round '"$GITHUB_RUN_ID"' -->")) \(.body | contains("'"$rethink"'")) \(.body | contains("<!-- factory:round "))"')
           posted=$(awk '$2 == "true"' <<<"$reviews" | wc -l)
           asked=$(awk -v since="$since" '$3 == "true" && $1 > since' <<<"$reviews" | wc -l)
+          # The recap gives two numbers: the round's own, which each recap raises, and the failed rounds out of the
+          # three allowed, which a clean round leaves where they are.
+          tour=$(($(awk '$4 == "true"' <<<"$reviews" | wc -l) + 1))
+          failed="failed rounds: $rounds/3"
           state=clean
           if [ "$rounds" -ge 4 ]; then
             state=stopped
@@ -505,10 +507,10 @@ jobs:
             ready="$nits Nit(s): reply in each thread in one line and resolve it. GitHub merges only once every thread is resolved."
           fi
           case "$state" in
-            clean) text="Tour $round/3: no blocking finding. $ready" ;;
-            blocked) text="Tour $round/3: $findings Important finding(s), $nits Nit(s). Fix the Important ones, answer every thread, then mark it ready: that starts round $((round + 1))." ;;
-            rethink) text="$rethink Tour $round/3: $findings Important finding(s), $nits Nit(s), and fixing finding after finding has not converged. Rethink the approach once: say on this pull request what you change and why, push it, then mark it ready. The next failed round goes to the owner." ;;
-            stopped) text="<!-- factory:stopped --> Tour $round/3: \`review\` or \`test\` failed on $rounds commits of this pull request, after the new approach the third round asked for; $findings Important finding(s) in this one. The factory stops here: a ready of the worker's is refused. @$OWNER: comment on this pull request what to do; a ready after your comment runs a round with a fresh count of three." ;;
+            clean) text="Tour $tour ($failed): no blocking finding. $ready" ;;
+            blocked) text="Tour $tour ($failed): $findings Important finding(s), $nits Nit(s). Fix the Important ones, answer every thread, then mark it ready: that starts Tour $((tour + 1))." ;;
+            rethink) text="$rethink Tour $tour ($failed): $findings Important finding(s), $nits Nit(s), and fixing finding after finding has not converged. Rethink the approach once: say on this pull request what you change and why, push it, then mark it ready. The next failed round goes to the owner." ;;
+            stopped) text="<!-- factory:stopped --> Tour $tour: \`review\` or \`test\` failed on $rounds commits of this pull request, after the new approach the third round asked for; $findings Important finding(s) in this one. The factory stops here: a ready of the worker's is refused. @$OWNER: comment on this pull request what to do; a ready after your comment runs a round with a fresh count of three." ;;
           esac
           if [ "$posted" -eq 0 ]; then
             # The reviewer's comments are text an agent's pull request can steer: jq takes them from the

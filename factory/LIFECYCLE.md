@@ -39,7 +39,7 @@ flowchart LR
     KM["6 Gate: owner-mention.yml; owner-brief.yml opens the brief, lists the proposed issues, brief-approved on his ok"]
   end
   subgraph RV["Review"]
-    R5["5 Rounds: review.yml, Tour n/3, needs-human on a force-push; review-relaunch.yml restarts a review that failed before its verdict"]
+    R5["5 Rounds: review.yml, Tour n, needs-human on a force-push; review-relaunch.yml restarts a review that failed before its verdict"]
   end
   subgraph TR["Trunk"]
     T7["7 Merge: auto-merge.yml arms it, GitHub squashes it into dev, merge-net.yml merges it when GitHub leaves it open; unclaim.yml takes in-progress off"]
@@ -65,7 +65,7 @@ Each transition is named by what triggers it. `test`, `review`, `owner-gate` and
 stateDiagram-v2
   state "Draft: the author's turn" as Draft
   state "Ready: the factory's turn" as Ready
-  state "Round: review.yml, Tour n/3" as Round
+  state "Round: review.yml, Tour n" as Round
   state "Green: no Important finding" as Green
   state "Waits on the owner" as WaitsOwner
   state "Report held" as Held
@@ -112,12 +112,12 @@ sequenceDiagram
   C->>T: starts a direct thread, no issue
   T->>T: codes the fix, runs verify
   T->>G: opens the pull request, marks it ready
-  G->>R: review.yml starts Tour 1/3
+  G->>R: review.yml starts Tour 1
   R-->>T: one Important finding, the test does not pin the gate
   R->>G: review red, back to draft
   T->>T: fixes the test, runs verify, resolves the thread
   T->>G: pushes, marks it ready
-  G->>R: Tour 2/3
+  G->>R: Tour 2
   R-->>G: no blocking finding, review green
   G->>G: test green, owner-gate gives tier human
   C->>O: asks for his label, with a diagram

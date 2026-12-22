@@ -55,7 +55,7 @@ flowchart LR
   I[owner's issue] -->|ready, his login| D[dispatch.yml]
   D -->|fires| W[Worker]
   W -->|verify, then end of turn| P[pull request, ready]
-  P --> RV[review.yml: Tour n/3]
+  P --> RV[review.yml: Tour n]
   P --> T[test]
   P --> G[owner-gate.yml: floor, then Haiku]
   RV -->|Important finding| W
@@ -118,7 +118,7 @@ The failure each piece answers. Where the reason is a measure, the measure is gi
 | Tiers: the floor, then a classifier (#442, #533, #661) | Every pull request waited for the owner's merge. Without a floor in code, a pull request edited `CLAUDE.md` and merged with no human in a trial. Without the classifier, 41 of 43 pull requests waited on him, a lone test among them; tests under a sensitive path and plain text now pass the floor, while a file a sensitive file imports and a path a reverted `tier:low` change touched do not. Any failure answers `human`. |
 | The floor owned by `CODEOWNERS` | The judge and the rights under `.github/` and `.claude/`: a pull request that loosens its own gate waits for the owner. |
 | Review on `pull_request_target` from the default branch (#638, #641) | A pull request that changed `review.yml` ran its own copy, which the action refused: it went green unread or had to be split, hours of waiting and two approvals per pair. Anthropic's token exchange refuses that event's OIDC token, so the action gets the job's token. Cost: a broken review on the default branch judges its own fix. |
-| Important and Nit, `Tour n/3`, draft and ready as the turn (#612, #614) | One pull request took 33 findings over ten rounds and never converged, and paid rounds ran on stopped pull requests. The page showed neither whose turn it was nor where a round ended. |
+| Important and Nit, `Tour n` with its failed rounds out of three, draft and ready as the turn (#612, #614) | One pull request took 33 findings over ten rounds and never converged, and paid rounds ran on stopped pull requests. The page showed neither whose turn it was nor where a round ended. |
 | A round with Nits names their threads, and an open thread holds the owner's label (#716) | A round with Nits alone said "Ready to merge" while GitHub held the merge until every thread was resolved, and the owner was asked for his label on a pull request that could not merge: one sat 3 h 34 green and approved, another took his label and stayed open. |
 | `.claude/hooks/review-threads.ts`, a Stop hook with `asyncRewake` | Nothing made the author answer a thread, which GitHub's ruleset requires resolved: 710's Nit was never answered, and 711's three Nits waited eight hours, until the owner saw them. Its session on his machine had ended its turn before the review landed, and an idle session wakes on nothing else. A rule in `CLAUDE.md` alone went unfollowed. |
 | The round cap and `needs-human` (#533) | A trial pull request went through four failed rounds with nothing stopping it. |
@@ -160,7 +160,7 @@ What this repository runs and `factory/templates` does not ship yet, so an insta
 | The brief's decision in `dispatch.yml` and `owner-gate.yml` | the owner's `ok` on his brief approves the pull requests it lists, and his `go` starts at most two of its proposed issues | the label `ready` and `human-approved` alone |
 | The report hold: `report-hold.ts` in `owner-gate.yml` and `unclaim.yml`, `worker.md`, `CLAUDE.md` *Owner gate* | holds the pull request of an `exploratory` issue until the owner's `merge-report`; his unmerged close, with a comment of his on it, closes the issue | none: such a pull request merges from its tier |
 | *Whose move* in `owner-gate.yml` | review and classifier on the owner's move; `--renovate` | `tier.ts` takes `--renovate`, no workflow passes it |
-| The `turn` job of `review.yml` | draft and ready carry the turn, `Tour n/3`, the fourth failure names the owner | a `live` job that reads the draft state |
+| The `turn` job of `review.yml` | draft and ready carry the turn, `Tour n` counts the rounds and beside it the failed ones out of three, the fourth failure names the owner | a `live` job that reads the draft state |
 | `.claude/hooks/stop-publish.ts` | the end of turn opens the pull request | the Worker opens it, per `worker.md` |
 | `.claude/hooks/thread-hook.sh`, and the user settings `setup.sh` writes | a project's threads run the tools and verify hooks, with no co-author line and no "Generated with" | no: an install starts Workers, which read `.claude/settings.json` |
 | `.claude/hooks/guard-owner-labels.ts` | refuses an owner move from a session on his machine, read as text past the usual spellings the deny rules stop | the deny rules of `settings.json` alone, which stop the usual spellings of `gh` and `gh api` |
