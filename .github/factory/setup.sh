@@ -9,6 +9,9 @@
 # plugin, which a cloud session does not install from .claude/settings.json as a local one does. The tools of the
 # mise.toml beside this file need the clone: .claude/hooks/cloud-tools.sh installs them when a session starts.
 #
+# It also writes the user settings of the sessions: the hooks a project's thread runs, since it reads none of
+# .claude/settings.json, and neither a co-author line on commits nor a "Generated with" on pull requests.
+#
 # A non-zero exit keeps every session of the environment from starting, so a failure is logged to
 # ~/.cloud-env-setup.log and the script exits 0.
 set -uo pipefail
@@ -65,6 +68,35 @@ disable_tools = ["claude"]
 EOF
 }
 
+# `attribution` spelled out, not `false`, which would also drop the `Claude-Session` trailer of the commits:
+# conflict.yml knows a pull request of the factory by it.
+# The environment's cache also starts sessions on other repositories, which hold no thread-hook.sh to run.
+write_claude_settings() {
+  local hook settings="${HOME}/.claude/settings.json"
+  hook="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.claude/hooks" && pwd)/thread-hook.sh" || return 1
+  hook="[ ! -f '${hook}' ] || bash '${hook}'"
+
+  cat >"${WORKDIR}/ours.json" <<EOF
+{
+  "attribution": { "commit": "", "pr": "" },
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "${hook} cloud-tools.sh", "timeout": 240 }] },
+      { "hooks": [{ "type": "command", "command": "${hook} require-verify.sh start" }] }
+    ],
+    "PostToolUse": [
+      { "matcher": "Skill", "hooks": [{ "type": "command", "command": "${hook} require-verify.sh record" }] }
+    ]
+  }
+}
+EOF
+
+  mkdir -p "${HOME}/.claude"
+  [[ -s ${settings} ]] || printf '{}\n' >"${settings}"
+  jq --slurp '.[0] * .[1]' "${settings}" "${WORKDIR}/ours.json" >"${WORKDIR}/settings.json" &&
+    cp "${WORKDIR}/settings.json" "${settings}"
+}
+
 # What .claude/hooks/cloud-tools.sh compares with the file in the clone. Both sides digest the text without its final
 # newline, which a copy loaded on claude.ai drops.
 write_revision() {
@@ -81,6 +113,7 @@ main() {
   install_packages || log "FAILED  apt-get install ${PACKAGES[*]}"
   install_mise || log "FAILED  mise ${MISE_VERSION}: download or checksum"
   install_plugin || log "FAILED  plugin ${PLUGIN} from ${MARKETPLACE}"
+  write_claude_settings || log "FAILED  writing ${HOME}/.claude/settings.json"
   write_mise_settings || log "FAILED  writing ${MISE_CONFIG}/config.toml"
   write_revision || log "FAILED  recording the script's revision: it does not run from a file"
   log "done"

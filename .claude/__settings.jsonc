@@ -4,7 +4,9 @@
   // ─────────────────────────────────────────────────────────────────────────
   // Git & Output
   // ─────────────────────────────────────────────────────────────────────────
-  "includeCoAuthoredBy": false,  // Don't add "Co-authored-by: Claude" to commits
+  // No signature on commits and pull requests. Not `false`, which would also drop
+  // the Claude-Session trailer: conflict.yml knows a factory pull request by it.
+  "attribution": { "commit": "", "pr": "" },
 
   // ─────────────────────────────────────────────────────────────────────────
   // Model & Thinking
