@@ -8,7 +8,8 @@ A cloud session of this repository, the factory's Worker among them, runs in the
 | System packages, mise | `.github/factory/setup.sh` | through the clone: claude.ai runs `.github/factory/bootstrap.sh`, which runs the clone's `setup.sh`, when it builds the environment's cache; until the cache is rebuilt, `.claude/hooks/cloud-tools.sh` runs the new `setup.sh` at each session start |
 | Tools and their versions | `.github/factory/mise.toml`, locked by the `mise.lock` beside it | at each session start: `.claude/hooks/cloud-tools.sh` runs `mise install --locked` there and links their executables into `~/.local/bin` |
 | Instructions, skills, hooks, MCP servers | `CLAUDE.md`, `.claude/`, `.mcp.json` | with the clone; a project's thread reads no hook, permission rule or `env` of `.claude/settings.json`, and no `.mcp.json` |
-| The hooks a project's thread runs, the clone's git `pre-push` among them, no co-author line on commits, no "Generated with" on pull requests | `write_claude_settings` in `.github/factory/setup.sh` | through the user settings of the environment, `~/.claude/settings.json`, with the environment's cache |
+| The hooks a project's thread runs, no co-author line on commits, no "Generated with" on pull requests | `write_claude_settings` in `.github/factory/setup.sh` | through the user settings of the environment, `~/.claude/settings.json`, with the environment's cache |
+| The git `pre-push` hook of the clone, in a project's thread: it runs `require-verify.sh stop` | `write_pre_push` in `.claude/hooks/thread-hook.sh` | with the clone: written when the thread starts, unless the clone has a `pre-push` hook |
 
 Nothing of the owner's machine reaches a session: no user `CLAUDE.md`, skill, plugin or MCP server. What a session needs is committed here.
 
