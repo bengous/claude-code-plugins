@@ -28,14 +28,14 @@ const DAY_MS = 86_400_000;
 const REPO = "{owner}/{repo}";
 
 /** A merged pull request, with what no one has seen run of it. */
-export interface Unplayed {
+interface Unplayed {
   readonly title: string;
   readonly url: string;
   readonly parts: readonly string[];
 }
 
 /** The pull requests merged into `dev` after `since` that hold an unplayed part, in the order they merged. */
-export async function unplayedSince(gh: Gh, since: Date): Promise<readonly Unplayed[]> {
+async function unplayedSince(gh: Gh, since: Date): Promise<readonly Unplayed[]> {
   const merged = (await closedSince(gh, REPO, "dev", since))
     .flatMap((pull) => (pull.merged_at === null ? [] : [{ pull, at: new Date(pull.merged_at) }]))
     .filter(({ pull, at }) => at > since && !VERSION_BUMP.test(pull.title))
@@ -52,7 +52,7 @@ export async function unplayedSince(gh: Gh, since: Date): Promise<readonly Unpla
   return read.filter(({ parts }) => parts.length > 0);
 }
 
-export function render(listed: readonly Unplayed[], days: number): string {
+function render(listed: readonly Unplayed[], days: number): string {
   return [
     `${listed.length} pull request(s) merged in the last ${days} days hold a part no one has seen run.`,
     ...listed.flatMap(({ title, url, parts }) => [
@@ -82,26 +82,30 @@ function parseCli(argv: readonly string[]): Cli {
   }
 }
 
-async function main(argv: readonly string[]): Promise<number> {
+/** The report the arguments ask for at `now`, or why there is none, with the exit code. */
+export async function report(
+  argv: readonly string[],
+  gh: Gh,
+  now: Date,
+): Promise<{ readonly code: number; readonly text: string }> {
   const cli = parseCli(argv);
 
-  if (cli.kind === "usage") {
-    console.error(`${cli.why}\n${USAGE}`);
-
-    return 2;
-  }
-
-  const since = new Date(Date.now() - cli.days * DAY_MS);
+  if (cli.kind === "usage") return { code: 2, text: `${cli.why}\n${USAGE}` };
 
   try {
-    console.log(render(await unplayedSince(ghCli, since), cli.days));
+    const listed = await unplayedSince(gh, new Date(now.getTime() - cli.days * DAY_MS));
 
-    return 0;
+    return { code: 0, text: render(listed, cli.days) };
   } catch (error) {
-    console.error(`unplayed: ${messageOf(error)}`);
-
-    return 1;
+    return { code: 1, text: `unplayed: ${messageOf(error)}` };
   }
 }
 
-if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
+if (import.meta.main) {
+  const { code, text } = await report(process.argv.slice(2), ghCli, new Date());
+
+  if (code === 0) console.log(text);
+  else console.error(text);
+
+  process.exitCode = code;
+}

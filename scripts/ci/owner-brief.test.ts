@@ -26,8 +26,8 @@ import {
   notPlayedOf,
   ownersCallsOf,
   reportsOf,
-  unplayedOf,
   unreadyOf,
+  unplayedOf,
   untilNextHour,
 } from "./owner-brief.ts";
 import {
@@ -257,15 +257,24 @@ const comment = (body: string, author_association = "OWNER", login = "someone") 
 });
 
 describe("unplayedOf", () => {
+  const RUN = "https://run/1";
+
   test.each<[string, ReturnType<typeof comment>[], string[]]>([
     ["no comment", [], ["the workflow"]],
-    ["a comment on something else", [comment("It was played well: thanks")], ["the workflow"]],
-    ["the run that shows it", [comment("**Played:** https://run/1\n\nThe brief came.")], []],
-    ["the word with no run", [comment("Played:")], ["the workflow"]],
-    ["someone who does not write here", [comment("Played: u", "NONE")], ["the workflow"]],
-    ["the bot of the owner's agents", [comment("Played: u", "NONE", "agents[bot]")], []],
-    ["one part of two", [comment("Played: u\nNot played: Windows")], ["Windows"]],
-    ["the rest later", [comment("Played: u\nNot played: Windows"), comment("Played: v")], []],
+    ["the run that shows it", [comment(`Played: ${RUN}`)], []],
+    ["a run in bold, in a list", [comment(`Seen.\n\n- **Played:** [run](${RUN})`)], []],
+    ["a word with no run", [comment("Played: yes")], ["the workflow"]],
+    ["a run quoted in a sentence", [comment(`Not yet Played: ${RUN}`)], ["the workflow"]],
+    ["a collaborator", [comment(`Played: ${RUN}`, "COLLABORATOR")], []],
+    ["the bot of the owner's agents", [comment(`Played: ${RUN}`, "NONE", "agents[bot]")], []],
+    ["someone who only contributed", [comment(`Played: ${RUN}`, "CONTRIBUTOR")], ["the workflow"]],
+    ["one part of two", [comment(`Played: ${RUN}\nNot played: Windows`)], ["Windows"]],
+    ["a sentence on the rest", [comment(`Played: ${RUN}\n\nNothing is left not played.`)], []],
+    [
+      "the rest, later",
+      [comment(`Played: ${RUN}\nNot played: Windows`), comment(`Played: ${RUN}`)],
+      [],
+    ],
   ])("what is left after %s", (_, comments, expected) => {
     expect(unplayedOf("Not played: the workflow", comments)).toEqual(expected);
   });

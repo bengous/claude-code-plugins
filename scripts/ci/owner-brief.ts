@@ -218,11 +218,15 @@ export function ownersCallsOf(body: string | null): string[] {
   return linesOf(body).flatMap((line) => OWNERS_CALL.exec(line)?.[1] ?? []);
 }
 
-/** What the body says no one saw run: `Not played: <what>`, or that it says so in a form this does not read. */
-export function notPlayedOf(body: string | null): string[] {
-  const named = linesOf(body)
+/** The `Not played: <what>` lines of a text, each by its `<what>`. */
+const partsNamedIn = (text: string | null): string[] =>
+  linesOf(text)
     .filter((line) => !line.startsWith("|"))
     .flatMap((line) => NOT_PLAYED.exec(line)?.[1]?.trim() ?? []);
+
+/** What the body says no one saw run: `Not played: <what>`, or that it says so in a form this does not read. */
+export function notPlayedOf(body: string | null): string[] {
+  const named = partsNamedIn(body);
 
   return named.length === 0 && /\bnot played\b/iu.test(body ?? "")
     ? ["what its page names under Proof"]
@@ -230,10 +234,10 @@ export function notPlayedOf(body: string | null): string[] {
 }
 
 /** A line of a comment that says a part was seen since, with the run that shows it: `Played: <link>`. */
-const PLAYED = /^(?:[-*]\s+)?(?:\*\*)?Played(?:\*\*)?:(?:\*\*)?\s+\S/iu;
+const PLAYED = /^[-*\s]*Played:.*https:\/\//u;
 
 /** The accounts that write to the repository, as GitHub names them on a comment. */
-const WRITERS = ["OWNER", "MEMBER", "COLLABORATOR"];
+const WRITERS = ["OWNER", "COLLABORATOR"];
 
 /** GitHub gives an app none of these names. One comments here only where the owner installed it, his agents' bot too. */
 const byWriter = ({ user, author_association }: ApiComment): boolean =>
@@ -248,7 +252,7 @@ export function unplayedOf(body: string | null, comments: readonly ApiComment[])
     (comment) => byWriter(comment) && linesOf(comment.body).some((line) => PLAYED.test(line)),
   );
 
-  return notPlayedOf(played === undefined ? body : played.body);
+  return played === undefined ? notPlayedOf(body) : partsNamedIn(played.body);
 }
 
 /** `unplayedOf` a pull request on GitHub. Its comments are read only when its body names a part. */

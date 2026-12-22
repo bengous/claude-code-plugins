@@ -164,8 +164,11 @@ describe("the release's page", () => {
     ]);
   });
 
-  test("says so when nothing is left to see", () => {
-    expect(reviewOf([shipped(1), shipped(2)]).at(-1)).toBe(
+  test.each([
+    ["nothing at all", shipped(1)],
+    ["what he approved", shipped(1, { approved: true, notPlayed: ["the live session"] })],
+  ])("says there is nothing to look at first when what is left is %s", (_, pull) => {
+    expect(reviewOf([pull, shipped(2)])).toContain(
       "Nothing: of the 2 pull request(s) it ships, none that merged without you left you anything to see.",
     );
   });
