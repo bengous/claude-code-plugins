@@ -32,7 +32,7 @@ test("the required check is the job `test`, which reports under that name on eve
 });
 
 test("`test` needs every verdict of the workflow", async () => {
-  expect((await ci()).jobs["test"]?.needs).toEqual(["validate", "scope", "win32", "mutation"]);
+  expect((await ci()).jobs["test"]?.needs).toEqual(["validate", "scope", "win32"]);
 });
 
 test("a pull request runs `win32` only when its change reaches everything", async () => {

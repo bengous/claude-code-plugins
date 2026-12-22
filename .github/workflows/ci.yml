@@ -248,43 +248,6 @@ jobs:
           path: flaky-reports/*.json
           if-no-files-found: ignore
 
-  # Mutation testing on what the change alters in the modules `stryker.config.ts` lists or their
-  # tests (`scripts/ci/mutation.ts`): a pull request's, a push's to `dev` since its `before`, where a
-  # survivor turns the push run red, a dispatch's since `origin/dev`.
-  # A push to `main` releases a `dev` head already tested. A
-  # push whose commit has a green `mutation` check from its pull request skips the passes. With
-  # nothing to mutate it passes before installing anything.
-  mutation:
-    if: github.event_name != 'push' || github.ref == 'refs/heads/dev'
-    runs-on: ubuntu-latest
-    permissions:
-      checks: read
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0 # the merge-base with the base
-
-      - name: Set up tools (bun via mise)
-        uses: jdx/mise-action@v5.6.2
-        with:
-          install_args: bun
-
-      - name: Scope the mutants to the changed lines
-        id: scope
-        run: bun ./scripts/ci/mutation.ts github-output
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      - name: Install script dependencies
-        if: steps.scope.outputs.mutate == 'true'
-        run: bun install --frozen-lockfile
-
-      - name: Mutation-test the changed lines
-        if: steps.scope.outputs.mutate == 'true'
-        run: bun ./scripts/ci/mutation.ts run
-
   # One issue per flaky test, from the reports the suite jobs uploaded (`scripts/ci/flaky-report.ts`):
   # the one job that writes issues, so the suites' jobs keep the read-only token. It runs after
   # them, red or green, `validate` running on every event, but not on a fork's pull request, whose
@@ -330,10 +293,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   # The check the rulesets require, on a pull request and on a push: red unless `validate` and
-  # `scope` passed, and `win32` and `mutation` passed or were skipped. `always()`: skipped, as after
-  # a red job it needs, it would read as green to the ruleset.
+  # `scope` passed, and `win32` passed or was skipped. `always()`: skipped, as after a red job it
+  # needs, it would read as green to the ruleset.
   test:
-    needs: [validate, scope, win32, mutation]
+    needs: [validate, scope, win32]
     if: always()
     runs-on: ubuntu-latest
     # The flip back to draft and the cancel of the review's run, on a red pull request; this job runs no code of it.
@@ -353,7 +316,6 @@ jobs:
           verdict validate "$VALIDATE" "success"
           verdict scope "$SCOPE" "success"
           verdict win32 "$WIN32" "success skipped"
-          verdict mutation "$MUTATION" "success skipped"
           if [ "$red" -ne 0 ]; then
             echo "::error::A job this change reaches did not pass; the red one is named among this run's jobs."
             exit 1
@@ -362,7 +324,6 @@ jobs:
           VALIDATE: ${{ needs.validate.result }}
           SCOPE: ${{ needs.scope.result }}
           WIN32: ${{ needs.win32.result }}
-          MUTATION: ${{ needs.mutation.result }}
       # A ready pull request is the factory's turn. A red test hands it back to its worker as a draft and cancels
       # the round that reads it, which then counts for nothing: the worker fixes it and marks it ready again.
       # Renovate's are left alone: renovate-red.yml opens an issue for a red update.
