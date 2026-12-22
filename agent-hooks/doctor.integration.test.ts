@@ -246,25 +246,37 @@ describe("doctor", () => {
     });
   });
 
-  test("the plugin enabled and a settings file declaring a kit hook run each hook twice", async () => {
-    writeConfig(temp.repo, "{}");
-    writeRepoFile(
-      home,
-      ".claude/settings.json",
-      '{ "enabledPlugins": { "agent-hooks@market": true } }',
-    );
-    writeRepoFile(
-      temp.repo,
-      ".claude/settings.json",
-      JSON.stringify({
-        hooks: { Stop: [{ hooks: [{ type: "command", command: "bun /x/agent-hooks.ts stop" }] }] },
-      }),
-    );
+  test.each([
+    ["SessionStart", "session-start"],
+    ["PreToolUse", "pre-edit"],
+    ["PostToolUse", "post-bash"],
+    ["Stop", "stop"],
+  ])(
+    "the plugin enabled and a settings file declaring the kit's %s hook run each hook twice",
+    async (event, subcommand) => {
+      writeConfig(temp.repo, "{}");
+      writeRepoFile(
+        home,
+        ".claude/settings.json",
+        '{ "enabledPlugins": { "agent-hooks@market": true } }',
+      );
+      writeRepoFile(
+        temp.repo,
+        ".claude/settings.json",
+        JSON.stringify({
+          hooks: {
+            [event]: [
+              { hooks: [{ type: "command", command: `bun /x/agent-hooks.ts ${subcommand}` }] },
+            ],
+          },
+        }),
+      );
 
-    expect((await doctor()).lines).toContain(
-      `WARN    claude wiring: plugin agent-hooks@market and a hook in ${path.join(temp.repo, ".claude/settings.json")} both run the kit, so each hook runs twice: remove the one in ${path.join(temp.repo, ".claude/settings.json")}`,
-    );
-  });
+      expect((await doctor()).lines).toContain(
+        `WARN    claude wiring: plugin agent-hooks@market and a hook in ${path.join(temp.repo, ".claude/settings.json")} both run the kit, so each hook runs twice: remove the one in ${path.join(temp.repo, ".claude/settings.json")}`,
+      );
+    },
+  );
 
   test("resolves a fixer's program from the package of the file it fixes, as the hooks do", async () => {
     commitFiles(temp.repo, { "packages/a/package.json": "{}\n", "packages/a/x.md": "# x\n" });

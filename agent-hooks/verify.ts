@@ -19,6 +19,7 @@ import { DELETED } from "./core/util/hash.ts";
 import { fixScope } from "./fixers.ts";
 import { describe, isFailure, runLanes } from "./lanes.ts";
 import { latestMainState } from "./state.ts";
+import { withoutOthersFiles } from "./writes.ts";
 
 export type VerifyOptions = {
   readonly place: Place;
@@ -64,14 +65,16 @@ export async function runVerify(options: VerifyOptions): Promise<number> {
     return 1;
   }
 
-  const photo = options.all ? null : (latestMainState(checkout)?.photo ?? null);
+  const state = options.all ? null : latestMainState(checkout);
+  const photo = state?.photo ?? null;
+  const changed = photo === null ? wholeDirtyTree(tree) : sessionFiles(tree, photo);
 
   const scope =
     named.length > 0
       ? named.flatMap((absolute) => underCheckout(checkout, absolute) ?? []).toSorted()
-      : photo === null
-        ? wholeDirtyTree(tree)
-        : sessionFiles(tree, photo);
+      : state === null
+        ? changed
+        : withoutOthersFiles(changed, tree, state.key, checkout);
 
   print(`scope: ${scope.length === 0 ? "(empty)" : scope.join(" ")}`);
   const fixOptions = { root: checkout, runner: options.runner ?? run, deadline };

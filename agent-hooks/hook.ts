@@ -6,13 +6,14 @@ import type { Deadline, Runner } from "./core/util/exec.ts";
 import { OUTPUT_GRACE_MS, deadlineIn } from "./core/util/exec.ts";
 import { isRecord, recordField, stringField } from "./core/util/json.ts";
 
-export const HOOK_KINDS = ["session-start", "pre-edit", "stop"] as const;
+export const HOOK_KINDS = ["session-start", "pre-edit", "post-bash", "stop"] as const;
 
 export type HookKind = (typeof HOOK_KINDS)[number];
 
 export const DEADLINES_MS: Readonly<Record<HookKind, number>> = {
   "session-start": 4000,
   "pre-edit": 25_000,
+  "post-bash": 4000,
   stop: 200_000,
 };
 
@@ -43,7 +44,10 @@ export type Verdict =
 
 export const ALLOW: Verdict = { kind: "allow" };
 
-/** The fields of a hook payload the kit reads, checked by hand: `tool_input` is `unknown` in the SDK. */
+/**
+ * The fields of a hook payload the kit reads, checked by hand: `tool_input` and `tool_response` are `unknown` in the
+ * SDK.
+ */
 export type Input = {
   readonly sessionId: string;
   /** Set only when the hook fires inside a subagent, its tool calls and its SubagentStop alike. */
@@ -55,6 +59,7 @@ export type Input = {
   readonly backgroundTasks: readonly BackgroundTaskSummary[];
   readonly toolName: string | undefined;
   readonly toolInput: Record<string, unknown>;
+  readonly toolResponse: Record<string, unknown>;
 };
 
 /** What a hook runs with besides its payload; the tests set the runner, the clock and a shorter deadline. */
@@ -105,6 +110,7 @@ export function parseInput(payload: unknown): Input | null {
     backgroundTasks: Array.isArray(tasks) ? tasks.filter((task) => isBackgroundTask(task)) : [],
     toolName: stringField(payload, "tool_name"),
     toolInput: recordField(payload, "tool_input") ?? {},
+    toolResponse: recordField(payload, "tool_response") ?? {},
   };
 }
 

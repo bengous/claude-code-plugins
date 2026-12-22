@@ -13,12 +13,14 @@ import {
 import type { Config } from "./config.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 import type { Deadline } from "./core/util/exec.ts";
+import { sha256 } from "./core/util/hash.ts";
 import { stringField } from "./core/util/json.ts";
 import { fixersFor, runFixers } from "./fixers.ts";
 import type { HookOptions, Input, Verdict } from "./hook.ts";
 import { ALLOW, raced } from "./hook.ts";
 import { messageOf } from "./lib/platform/pure.ts";
 import { loadState, persist, stateKey } from "./state.ts";
+import { recordWrites } from "./writes.ts";
 
 type PendingWrite =
   | { readonly kind: "write"; readonly content: string }
@@ -27,8 +29,9 @@ type PendingWrite =
 /**
  * Before an Edit or a Write: hands the tool the content the fixers would leave, so the file is written once and the
  * agent has no rewrite to re-read. The first edit in a checkout the agent has no photo of photographs it first: the
- * tree before that write is the agent's baseline there, and its Stop measures that checkout too. It never blocks and
- * reports nothing of a fixer: on any failure the tool runs as asked.
+ * tree before that write is the agent's baseline there, and its Stop measures that checkout too. The write is recorded
+ * as the session's before it happens, with the content it leaves: a tool then refused leaves a record that matches
+ * nothing on disk. It never blocks and reports nothing of a fixer: on any failure the tool runs as asked.
  */
 export async function runPreEdit(input: Input, options: HookOptions): Promise<Verdict | null> {
   const filePath = stringField(input.toolInput, "file_path");
@@ -112,6 +115,14 @@ async function fixedWrite(
   const fixers = fixersFor(config, "edit", target.relativePath);
   const pending = pendingWrite(input.toolName, input.toolInput, target.absolute);
 
+  const record = (content: string | undefined): void => {
+    recordWrites(input.sessionId, target.place.checkout, "tool", [
+      { file: target.relativePath, hash: content === undefined ? null : sha256(content) },
+    ]);
+  };
+
+  record(pending?.content);
+
   if (fixers.length === 0 || pending === null) {
     return ALLOW;
   }
@@ -133,7 +144,14 @@ async function fixedWrite(
       { root: target.place.checkout, runner: options.runner, deadline },
     );
 
-    return rewriteOf(pending, readFileSync(scratch, "utf8"), target, input.toolInput);
+    const fixed = readFileSync(scratch, "utf8");
+    const verdict = rewriteOf(pending, fixed, target, input.toolInput);
+
+    if (verdict.kind === "rewrite") {
+      record(fixed);
+    }
+
+    return verdict;
   } finally {
     rmSync(scratchDir, { recursive: true, force: true });
   }

@@ -50,19 +50,18 @@ function payload(name: string, fields: Readonly<Json> = {}): string {
 }
 
 describe("agent-hooks <hook>", () => {
-  test.each(["session-start", "pre-edit", "stop"])(
-    "%s in a checkout without the config exits 0 in silence",
-    async (hook) => {
-      writeRepoFile(temp.repo, "src/a.ts", "x\n");
+  test.each([
+    ["session-start", "session-start-startup"],
+    ["pre-edit", "pre-edit-write"],
+    ["post-bash", "post-bash"],
+    ["stop", "stop"],
+  ])("%s in a checkout without the config exits 0 in silence", async (hook, name) => {
+    writeRepoFile(temp.repo, "src/a.ts", "x\n");
 
-      const name =
-        hook === "pre-edit" ? "pre-edit-write" : hook === "stop" ? "stop" : "session-start-startup";
+    const tool = { tool_input: { file_path: path.join(temp.repo, "src/a.ts"), content: "x\n" } };
 
-      const tool = { tool_input: { file_path: path.join(temp.repo, "src/a.ts"), content: "x\n" } };
-
-      expect(await cli([hook], payload(name, tool))).toEqual({ code: 0, stdout: "", stderr: "" });
-    },
-  );
+    expect(await cli([hook], payload(name, tool))).toEqual({ code: 0, stdout: "", stderr: "" });
+  });
 
   test("a Stop that blocks prints its decision on stdout", async () => {
     fakeTool(temp.repo, "lint", 'grep -Hn bad "$@" && exit 1; exit 0');
@@ -96,7 +95,9 @@ describe("agent-hooks <hook>", () => {
       const ran = await cli(args);
 
       expect(ran.code).toBe(1);
-      expect(ran.stderr).toStartWith("usage:\n  agent-hooks <session-start|pre-edit|stop>");
+      expect(ran.stderr).toStartWith(
+        "usage:\n  agent-hooks <session-start|pre-edit|post-bash|stop>",
+      );
     },
   );
 
