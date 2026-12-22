@@ -10,7 +10,7 @@
 # mise.toml beside this file need the clone: .claude/hooks/cloud-tools.sh installs them when a session starts.
 #
 # It also writes the user settings of the sessions: the hooks a project's thread runs, since it reads none of
-# .claude/settings.json, and no signature on commits and pull requests.
+# .claude/settings.json, and neither a co-author line on commits nor a "Generated with" on pull requests.
 #
 # A non-zero exit keeps every session of the environment from starting, so a failure is logged to
 # ~/.cloud-env-setup.log and the script exits 0.
@@ -68,7 +68,8 @@ disable_tools = ["claude"]
 EOF
 }
 
-# `attribution` spelled out, not `false`: a Claude Code before 2.1.281 skips a whole settings file that holds `false`.
+# `attribution` spelled out, not `false`, which would also drop the `Claude-Session` trailer of the commits:
+# conflict.yml knows a pull request of the factory by it.
 # The environment's cache also starts sessions on other repositories, which hold no thread-hook.sh to run.
 write_claude_settings() {
   local hook settings="${HOME}/.claude/settings.json"
@@ -77,7 +78,7 @@ write_claude_settings() {
 
   cat >"${WORKDIR}/ours.json" <<EOF
 {
-  "attribution": { "commit": "", "pr": "", "sessionUrl": false },
+  "attribution": { "commit": "", "pr": "" },
   "hooks": {
     "SessionStart": [
       { "hooks": [{ "type": "command", "command": "${hook} cloud-tools.sh", "timeout": 240 }] },

@@ -19,28 +19,45 @@ if [[ ${CLAUDE_PROJECT_DIR:-} == "${clone}" && ${CLAUDE_CODE_PROJECTS_SESSION:-}
 fi
 cd "${clone}" || exit 0
 
-readonly PUSH='(^|[[:space:];&|(])git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?push([[:space:];&|)]|$)'
+readonly DIRECTORY='["'\'']?([^[:space:];&|()"'\'']+)["'\'']?'
+readonly PUSH="(^|[[:space:];&|(])git[[:blank:]]+(-C[[:blank:]]+${DIRECTORY}[[:blank:]]+)?push([[:space:];&|)]|$)"
+readonly CD="(^|[[:space:];&|(])cd[[:blank:]]+${DIRECTORY}"
 
-# Whether a Bash call pushes this clone. The `if` of the user settings lets through every git command, and any command
-# Claude Code cannot split. The clone the command names comes before the directory it starts in; with neither, the push
-# counts as this clone's.
-pushes_this_clone() {
-  local command cwd where other
-  command=$(jq -r '.tool_input.command // empty' <<<"$1" 2>/dev/null)
-  cwd=$(jq -r '.cwd // empty' <<<"$1" 2>/dev/null)
-  [[ ${command} =~ ${PUSH} ]] || return 1
-  for where in "${command}" "${cwd}"; do
-    [[ ${where} == *"${clone##*/}"* ]] && return 0
-    for other in "${clone%/*}"/*/.git; do
-      other=${other%/.git}
-      [[ ${where} == *"${other##*/}"* ]] && return 1
-    done
-  done
-  return 0
+input=$(cat)
+command=$(jq -r '.tool_input.command // empty' <<<"${input}" 2>/dev/null)
+directory=$(jq -r '.cwd // empty' <<<"${input}" 2>/dev/null)
+
+enter() {
+  case $1 in
+    "") ;;
+    /*) directory=$1 ;;
+    *) directory+=/$1 ;;
+  esac
 }
 
+repository_of() {
+  git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null
+}
+
+# Holds a push alone: the `if` of the user settings lets through every git command, and any command Claude Code cannot
+# split. `directory` becomes the one the command's first push runs in.
 if [[ "$*" == "require-verify.sh stop" ]]; then
-  pushes_this_clone "$(cat)" || exit 0
+  [[ ${command} =~ ${PUSH} ]] || exit 0
+  pushed_from=${BASH_REMATCH[3]}
+  before=${command%%"${BASH_REMATCH[0]}"*}
+  while [[ ${before} =~ ${CD} ]]; do
+    before=${before#*"${BASH_REMATCH[0]}"}
+    enter "${BASH_REMATCH[2]}"
+  done
+  enter "${pushed_from}"
 fi
 
-CLAUDE_PROJECT_DIR=${clone} exec bash "${clone}/.claude/hooks/$1" "${@:2}"
+# verify answers for the checkout the call works in, the clone or a worktree of it, and never for another repository. A
+# directory that is in none, or that only the shell can name, counts as the clone.
+if [[ "$*" == "require-verify.sh stop" || "$*" == "require-verify.sh record" ]]; then
+  repository=$(repository_of "${directory}") || directory=${clone}
+  [[ -z ${repository} || ${repository} == "$(repository_of "${clone}")" ]] || exit 0
+  cd "$(git -C "${directory}" rev-parse --show-toplevel)" || exit 0
+fi
+
+CLAUDE_PROJECT_DIR=${clone} exec bash "${clone}/.claude/hooks/$1" "${@:2}" <<<"${input}"

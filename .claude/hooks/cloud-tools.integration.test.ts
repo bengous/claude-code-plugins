@@ -364,7 +364,7 @@ describe("setup.sh", () => {
 
     expect(written).toEqual({
       enabledPlugins,
-      attribution: { commit: "", pr: "", sessionUrl: false },
+      attribution: { commit: "", pr: "" },
       hooks: {
         SessionStart: [
           { hooks: [{ ...threadHook("cloud-tools.sh"), timeout: 240 }] },

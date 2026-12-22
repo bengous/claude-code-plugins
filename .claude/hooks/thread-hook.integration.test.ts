@@ -3,8 +3,6 @@ import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const VERIFY = JSON.stringify({ tool_name: "Skill", tool_input: { skill: "verify" } });
-
 /** What git exports to a hook it runs, which would send these commands to the repository under test's caller. */
 const NO_GIT_ENV = { GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined };
 
@@ -59,6 +57,14 @@ async function push(command = "git push", cwd = root): Promise<number> {
 
   return (await hook(["require-verify.sh", "stop"], {}, call)).code;
 }
+
+/** The hook once the verify skill ran in a session whose directory is `cwd`. */
+const verified = (cwd: string) =>
+  hook(
+    ["require-verify.sh", "record"],
+    {},
+    JSON.stringify({ tool_name: "Skill", tool_input: { skill: "verify" }, cwd }),
+  );
 
 function edit(content: string): void {
   writeFileSync(join(clone, "file.ts"), content);
@@ -129,7 +135,7 @@ describe("thread-hook.sh require-verify.sh stop", () => {
 
     expect(await push()).toBe(2);
 
-    await hook(["require-verify.sh", "record"], {}, VERIFY);
+    await verified(root);
 
     expect(await push()).toBe(0);
   });
@@ -155,14 +161,46 @@ describe("thread-hook.sh require-verify.sh stop", () => {
     },
   );
 
-  test("lets another clone's push through, named by the command or by its directory", async () => {
-    const other = join(root, "other");
+  describe("beside other repositories, one named as a directory of the clone, one as the start of its name", () => {
+    beforeEach(async () => {
+      for (const name of ["docs", "clone-fork"]) {
+        await run(["git", "init", "--quiet", join(root, name)], root);
+      }
 
-    mkdirSync(join(other, ".git"), { recursive: true });
-    edit("export const a = 1;\n");
+      edit("export const a = 1;\n");
+    });
 
-    expect(await push(`cd ${other} && git push`, clone)).toBe(0);
-    expect(await push("git push", other)).toBe(0);
-    expect(await push(`cd ${clone} && git push`, other)).toBe(2);
+    test.each([
+      ["cd ../docs && git push", "clone"],
+      ['git -C "../clone-fork" push', "clone"],
+      ["cd .. && cd docs && git -C . push", "clone"],
+      ["git push", "docs"],
+    ])("lets %j through from %s", async (command, from) => {
+      expect(await push(command, join(root, from))).toBe(0);
+    });
+
+    test.each([
+      ["git add docs/a.md && git push", "clone"],
+      ["git -C ../docs status && git push", "clone"],
+      ["cd ../clone && git push", "docs"],
+      ["cd $SOMEWHERE && git push", "docs"],
+    ])("holds %j from %s", async (command, from) => {
+      expect(await push(command, join(root, from))).toBe(2);
+    });
+  });
+
+  test("holds a worktree's push until verify ran in that worktree", async () => {
+    const worktree = join(root, "worktree");
+
+    await git("worktree", "add", "--quiet", "-b", "side", worktree);
+    writeFileSync(join(worktree, "file.ts"), "export const side = 1;\n");
+
+    await verified(clone);
+
+    expect(await push(`cd ${worktree} && git push`)).toBe(2);
+
+    await verified(worktree);
+
+    expect(await push(`cd ${worktree} && git push`)).toBe(0);
   });
 });
