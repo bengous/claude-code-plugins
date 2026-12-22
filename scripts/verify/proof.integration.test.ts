@@ -46,7 +46,7 @@ function testImporting(from: string, sum = "./sum.ts"): string {
 }
 
 interface Ran {
-  readonly code: number;
+  readonly code: number | null;
   readonly out: string;
 }
 

@@ -28,7 +28,7 @@ afterEach(() => {
 async function openStep(
   printed: string,
   code: number,
-): Promise<{ readonly stdout: string; readonly exitCode: number; readonly output: string }> {
+): Promise<{ readonly stdout: string; readonly exitCode: number | null; readonly output: string }> {
   const text = await Bun.file(
     join(import.meta.dir, "../../.github/workflows/owner-gate.yml"),
   ).text();

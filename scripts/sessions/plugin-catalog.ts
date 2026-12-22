@@ -48,7 +48,8 @@ interface InstalledEntry {
 }
 
 interface Result {
-  code: number;
+  /** `null` when a signal ended the process. */
+  code: number | null;
   out: string;
   err: string;
 }
@@ -207,7 +208,7 @@ function rawOutput(result: Result): string {
 
   if (output) console.log(output);
 
-  return output || `exit ${result.code}`;
+  return output || (result.code === null ? "killed by a signal" : `exit ${result.code}`);
 }
 
 function installPlugin(catalog: string, plugin: CatalogEntry): PluginChange["install"] {

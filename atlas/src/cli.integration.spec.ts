@@ -40,7 +40,7 @@ afterAll(() => {
   rmSync(TMP, { recursive: true });
 });
 
-type Run = { readonly code: number; readonly stdout: string; readonly stderr: string };
+type Run = { readonly code: number | null; readonly stdout: string; readonly stderr: string };
 
 // The suite reads the command line's words, not the colours a parent terminal asks of Bun.
 const ENV = {
