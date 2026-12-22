@@ -21,8 +21,10 @@ cd "${clone}" || exit 0
 
 readonly DIRECTORY='["'\'']?([^[:space:];&|()"'\'']+)["'\'']?'
 readonly PUSH="(^|[[:space:];&|(])git[[:blank:]]+(-C[[:blank:]]+${DIRECTORY}[[:blank:]]+)?push([[:space:];&|)]|$)"
-# A `cd` that starts a command: one inside a commit message moves nothing.
-readonly CD=$'(^|[;&|(\n])[[:blank:]]*cd[[:blank:]]+'"${DIRECTORY}"
+# A `cd` the call starts with, or that follows one: what the shell runs there needs no guess.
+readonly LEADING_CD="^([[:space:];]|&&)*cd[[:blank:]]+${DIRECTORY}"
+# Any other: a command, or words of a commit message.
+readonly ANY_CD='(^|[^[:alnum:]_./-])(cd|pushd|popd)([^[:alnum:]_./-]|$)'
 
 input=$(cat)
 command=$(jq -r '.tool_input.command // empty' <<<"${input}" 2>/dev/null)
@@ -41,23 +43,33 @@ repository_of() {
 }
 
 # Holds a push alone: the `if` of the user settings lets through every git command, and any command Claude Code cannot
-# split. `directory` becomes the one the command's first push runs in.
+# split. `directory` becomes the one the push runs in. This reads no shell grammar: past a second push, or a `cd` in the
+# middle of the call, that directory is a guess, and a guess never lets a push through as another repository's.
+guessed=false
 if [[ "$*" == "require-verify.sh stop" ]]; then
   [[ ${command} =~ ${PUSH} ]] || exit 0
   pushed_from=${BASH_REMATCH[3]}
   before=${command%%"${BASH_REMATCH[0]}"*}
-  while [[ ${before} =~ ${CD} ]]; do
-    before=${before#*"${BASH_REMATCH[0]}"}
+  after=${command#*"${BASH_REMATCH[0]}"}
+  while [[ ${before} =~ ${LEADING_CD} ]]; do
+    before=${before#"${BASH_REMATCH[0]}"}
     enter "${BASH_REMATCH[2]}"
   done
   enter "${pushed_from}"
+  if [[ ${before} =~ ${ANY_CD} || ${after} =~ ${PUSH} ]]; then
+    guessed=true
+    echo "To push another repository than ${clone}, make the push a call of its own: git -C <directory> push." >&2
+  fi
 fi
 
 # verify answers for the checkout the call works in, the clone or a worktree of it, and never for another repository. A
 # directory that is in none, or that only the shell can name, counts as the clone.
 if [[ "$*" == "require-verify.sh stop" || "$*" == "require-verify.sh record" ]]; then
   repository=$(repository_of "${directory}") || directory=${clone}
-  [[ -z ${repository} || ${repository} == "$(repository_of "${clone}")" ]] || exit 0
+  if [[ -n ${repository} && ${repository} != "$(repository_of "${clone}")" ]]; then
+    [[ ${guessed} == true ]] || exit 0
+    directory=${clone}
+  fi
   cd "$(git -C "${directory}" rev-parse --show-toplevel)" || exit 0
 fi
 

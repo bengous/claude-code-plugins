@@ -174,8 +174,7 @@ describe("thread-hook.sh require-verify.sh stop", () => {
       ["cd ../docs && git push", "clone"],
       ['git -C "../clone-fork" push', "clone"],
       ["cd .. && cd docs && git -C . push", "clone"],
-      ["(cd ../docs && git push)", "clone"],
-      ["git status\n  cd ../docs\ngit push", "clone"],
+      ["cd ../docs || exit 1\ngit push", "clone"],
       ["git push", "docs"],
     ])("lets %j through from %s", async (command, from) => {
       expect(await push(command, join(root, from))).toBe(0);
@@ -189,9 +188,28 @@ describe("thread-hook.sh require-verify.sh stop", () => {
       ["git push && cd ../docs", "clone"],
       ['git commit -m "cd ../docs" && git push', "clone"],
       ['git commit -m "then cd ../docs" && git push', "clone"],
+      ['git commit -m "fix; cd ../docs" && git push', "clone"],
+      ["git commit -F - <<'E'\ncd ../docs\nE\ngit push", "clone"],
+      ["(cd ../docs && git status) && git push", "clone"],
+      ["git status && cd ../clone && git push", "docs"],
+      ["git -C ../docs push && git push", "clone"],
     ])("holds %j from %s", async (command, from) => {
       expect(await push(command, join(root, from))).toBe(2);
     });
+
+    test.each(["{ cd ../docs; git push; }", "if cd ../docs; then git push; fi"])(
+      "holds %j, whose directory it does not read, and says how to push",
+      async (command) => {
+        const { code, stderr } = await hook(
+          ["require-verify.sh", "stop"],
+          {},
+          JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd: clone }),
+        );
+
+        expect(code).toBe(2);
+        expect(stderr).toContain("git -C <directory> push");
+      },
+    );
 
     test("verify run in another one says nothing of the clone", async () => {
       await verified(join(root, "docs"));
