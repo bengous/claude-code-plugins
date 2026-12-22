@@ -153,7 +153,7 @@ What this repository runs and `factory/templates` does not ship yet, so an insta
 |---|---|---|
 | `auto-merge.yml` | the factory's App arms each pull request to the default branch | no |
 | `merge-net.yml` | the factory's App merges an armed pull request GitHub left open though it can merge it | no |
-| `owner-mention.yml` | mentions the owner on a pull request that waits on him alone, or whose review threads are still open at the first run half an hour after its checks turned green; the end of `Owner brief`, which a schedule starts, starts it too | no |
+| `owner-mention.yml` | mentions the owner on a pull request that waits on him alone, or whose review threads are still open at the first run half an hour after its checks turned green; the end of `Owner brief`, which a schedule starts, starts it too; closes the open brief once no pull request it lists is open any more | no |
 | `owner-brief.yml` | the brief, once a day at the owner's hour, or by the first run after it, and when he asks for one | no |
 | `renovate-red.yml` | a repair issue per red Renovate update | no |
 | `daily-release.yml`, `release-tier.ts` in `owner-gate.yml` | releases the plugins changed since `main`, started by hand or, once switched on, once a day; its pull request waits for the owner's approval, and the gate's reason names what it publishes | no, and none planned: how a repository releases is its own |

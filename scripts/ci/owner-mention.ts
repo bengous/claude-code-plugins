@@ -29,6 +29,9 @@
  * posts no mention for it; the mention of a merge nothing armed stays. Unless the brief did not come: when the newest
  * one does not list a pull request green for `LATE_MS`, the label's mention comes back and says so, so a pull request
  * that waits on him never goes silent while the brief does not run. `--brief off`, the default, mentions both.
+ *
+ * With `--brief on`, it also closes the newest brief once it asks nothing more of him (`isAnswered`): the merge of the
+ * last pull request it lists has CI run on the base, whose end starts this.
  */
 
 import { $ } from "bun";
@@ -151,6 +154,28 @@ const LATE_MS = 26 * 60 * 60 * 1000;
 export function listsPull(brief: ApiBriefIssue | null, number: number, head: string): boolean {
   return itemsOf(brief?.body ?? "").some(
     (item) => item.kind === "pull" && item.number === number && item.sha === head,
+  );
+}
+
+/**
+ * Whether the open brief asks nothing more of the owner: it lists pull requests, and none is among the `open` ones of
+ * its base any more. One that also proposes issues or lists a report to read stays until the next brief, since he can
+ * still answer it; so does one that only tells him what merged, which he may not have read.
+ */
+export function isAnswered(
+  brief: ApiBriefIssue,
+  open: readonly Pick<ApiPull, "number">[],
+): boolean {
+  const body = brief.body ?? "";
+  const items = itemsOf(body);
+  const pulls = items.filter((item) => item.kind === "pull");
+
+  return (
+    brief.state === "open" &&
+    pulls.length > 0 &&
+    !pulls.some((item) => open.some((pull) => pull.number === item.number)) &&
+    !items.some((item) => item.kind === "issue") &&
+    !body.includes("<!-- brief:report ")
   );
 }
 
@@ -516,7 +541,7 @@ export async function previousBriefOf(gh: Gh, repo: string): Promise<ApiBriefIss
   return issues.find((issue) => issue.user?.login === BOT) ?? null;
 }
 
-/** Mentions the owner on each pull request that waits on him alone, and says what it did with each. */
+/** Mentions the owner on each pull request that waits on him alone, closes his brief once answered, and says what it did. */
 export async function mention(
   gh: Gh,
   repo: string,
@@ -568,6 +593,20 @@ export async function mention(
     } else {
       lines.push(`#${pull.number}: ${decision.why}`);
     }
+  }
+
+  if (state !== "off" && state.newest !== null && isAnswered(state.newest, pulls)) {
+    await gh([
+      "api",
+      "-X",
+      "PATCH",
+      `repos/${repo}/issues/${state.newest.number}`,
+      "--silent",
+      "-f",
+      "state=closed",
+    ]);
+
+    lines.push(`#${state.newest.number}: closed, no pull request the brief lists is open any more`);
   }
 
   return lines;
