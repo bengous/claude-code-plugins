@@ -68,7 +68,7 @@ test("an App that cannot sign has its refusal in the log, and leaves no id to cl
   const refusal = "::error::POST https://api.github.com/repos/o/r/check-runs: HTTP 403: no checks";
   const { stdout, exitCode, output } = await openStep(refusal, 1);
 
-  expect(exitCode).not.toBe(0);
+  expect(exitCode).toBe(1);
   expect(stdout).toContain(refusal);
   expect(output).toBe("");
 });
