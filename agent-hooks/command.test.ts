@@ -3,8 +3,15 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { expandCommand, isExcluded, matchesFilter, pkgOf, splitCommand } from "./command.ts";
-import { writeRepoFile } from "./test-support.ts";
+import {
+  expandCommand,
+  isExcluded,
+  matchesFilter,
+  pkgOf,
+  resolveArgv,
+  splitCommand,
+} from "./command.ts";
+import { fakeTool, writeRepoFile } from "./test-support.ts";
 
 let root: string;
 
@@ -23,6 +30,11 @@ describe("splitCommand", () => {
 
   test("keeps single and double quoted arguments with their spaces", () => {
     expect(splitCommand(`tool 'a b' "c d" e`)).toEqual(["tool", "a b", "c d", "e"]);
+  });
+
+  test("keeps the other quote inside a quoted argument, as a script given to sh -c needs", () => {
+    expect(splitCommand(`sh -c 'grep "a b" x'`)).toEqual(["sh", "-c", 'grep "a b" x']);
+    expect(splitCommand(`sh -c "grep 'a b' x"`)).toEqual(["sh", "-c", "grep 'a b' x"]);
   });
 
   test("joins a quoted part to its word", () => {
@@ -52,6 +64,16 @@ describe("expandCommand", () => {
     ]);
   });
 
+  test("fills a placeholder each time a word holds it", () => {
+    expect(expandCommand("t {root}:{root} {pkg}:{pkg} {file}:{file} {path}:{path}", vars)).toEqual([
+      "t",
+      "/r:/r",
+      "/r/p:/r/p",
+      "/r/p/a.ts:/r/p/a.ts",
+      "p/a.ts:p/a.ts",
+    ]);
+  });
+
   test("{files} expands to one argument per file, a space in a name included", () => {
     expect(
       expandCommand("tool --x {files} --y", { root: "/r", pkg: "/r", files: ["a b.ts", "c.ts"] }),
@@ -72,6 +94,26 @@ describe("expandCommand", () => {
 
   test("an empty command is null", () => {
     expect(expandCommand("", vars)).toBeNull();
+  });
+});
+
+describe("resolveArgv", () => {
+  test("runs the package's own tool before the root's, with the command's arguments", () => {
+    const pkg = path.join(root, "apps/web");
+    fakeTool(root, "lint", "exit 0");
+    fakeTool(pkg, "lint", "exit 0");
+
+    expect(resolveArgv("lint --fix a.ts", { root, pkg })).toEqual({
+      kind: "ok",
+      argv: [path.join(pkg, "node_modules/.bin/lint"), "--fix", "a.ts"],
+    });
+  });
+
+  test("a command with nothing to run is missing, with no program to name", () => {
+    expect(resolveArgv("{files}", { root, pkg: root, files: [] })).toEqual({
+      kind: "missing",
+      program: "",
+    });
   });
 });
 

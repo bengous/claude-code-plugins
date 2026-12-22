@@ -678,6 +678,33 @@ describe("a release", () => {
     );
   });
 
+  test("across a major version, publishes the new section alone", () => {
+    manifest("vellum", "1.9.0");
+    changelog("vellum", "1.9.0", "0.1.0");
+    git(repo, "push", "--quiet", "origin", `${commit("feat(vellum): last 1.x")}:refs/heads/main`);
+    manifest("vellum", "2.0.0");
+    changelog("vellum", "2.0.0", "1.9.0", "0.1.0");
+    const head = commit("feat(vellum)!: two");
+
+    expect(release(repo, head, plannedTags(repo, shipped(), head)).kind).toBe("released");
+    expect(tagMessage("vellum-v2.0.0")).toBe(
+      "## 2.0.0 - 2026-09-26\n\n### Added\n\n- Change 2.0.0.",
+    );
+  });
+
+  test.each(["v0.2.0", "0.2.0-rc"])(
+    "is refused before the push when plugin.json reads %s",
+    (set) => {
+      manifest("vellum", set);
+      changelog("vellum", set, "0.1.0");
+      const head = commit("feat(vellum): two");
+
+      expect(() => plannedTags(repo, shipped(), head)).toThrow(
+        `vellum: version ${set} is not x.y.z`,
+      );
+    },
+  );
+
   test("tags the last commit that set a version that was set, reverted and set again", () => {
     manifest("vellum", "0.2.0");
     changelog("vellum", "0.2.0", "0.1.0");

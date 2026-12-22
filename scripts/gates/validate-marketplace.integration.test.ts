@@ -74,6 +74,29 @@ describe("validate-marketplace CLI", () => {
     expect(result.stdout).toContain("plugin=1.0.0");
   });
 
+  test("exits 1 for a version its changelog's headings cannot hold", async () => {
+    const tempDir = await setupTestRepo("valid");
+    tempDirs.push(tempDir);
+    await writeFile(join(tempDir, "plugin-a/CHANGELOG.md"), "## 1.0.0 - 2026-09-26\n\nFirst.\n");
+    await $`git add .`.cwd(tempDir).quiet();
+    await $`git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -m first`
+      .cwd(tempDir)
+      .quiet();
+
+    expect((await runValidation(tempDir)).exitCode).toBe(0);
+
+    await writeFile(
+      join(tempDir, "plugin-a/.claude-plugin/plugin.json"),
+      JSON.stringify({ name: "plugin-a", version: "1.0.0-rc", description: "A test plugin" }),
+    );
+    const result = await runValidation(tempDir);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain(
+      "version 1.0.0-rc is not x.y.z, as plugin-a/CHANGELOG.md's headings are",
+    );
+  });
+
   test("exits 1 for missing required fields", async () => {
     const tempDir = await setupTestRepo("missing-fields");
     tempDirs.push(tempDir);
