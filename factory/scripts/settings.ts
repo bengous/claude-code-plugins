@@ -135,6 +135,28 @@ export function mergeSettings(current: string | null, fragment: string): Setting
     : { kind: "identical" };
 }
 
+/** The scripts of `.claude/hooks/` that `current` runs on `event`, or on every event when none is given. */
+export function hookScripts(current: string, event?: string): string[] {
+  const settings = parseObject(current, ".claude/settings.json");
+  const hooks = typeof settings === "string" ? undefined : settings["hooks"];
+
+  if (!isRecord(hooks)) return [];
+
+  return Object.entries(hooks)
+    .filter(([name]) => event === undefined || name === event)
+    .flatMap(([, groups]) => (Array.isArray(groups) ? groups.flatMap((g) => commandsOf(g)) : []))
+    .flatMap((command) => /\.claude\/hooks\/[\w.-]+/u.exec(command) ?? []);
+}
+
+/** Whether a script runs the hook `command` itself: its code quotes the command's script and its argument. */
+function runsHook(script: string, command: string): boolean {
+  const [, name, argument] = /\/([\w.-]+)"\s+([\w-]+)$/u.exec(command) ?? [];
+
+  return (
+    name !== undefined && script.includes(`${name}"`) && script.includes(`"${String(argument)}"`)
+  );
+}
+
 /** What a settings file holds of the factory's settings. */
 export interface Installed {
   /** The hooks, with the deny rules: the install merges both, and the factory's guards stand on both. */
@@ -144,9 +166,14 @@ export interface Installed {
 
 /**
  * What `current` holds of `fragment`: all of its hooks and deny rules, and each of its plugins and marketplaces as
- * it gives them.
+ * it gives them. A hook also counts when a script `current` runs on the same event runs it, as a repository does that
+ * joins two Stop hooks in one: `scripts` holds the text of each, by its path.
  */
-export function installedIn(current: string, fragment: string): Installed {
+export function installedIn(
+  current: string,
+  fragment: string,
+  scripts: ReadonlyMap<string, string> = new Map(),
+): Installed {
   const wanted = parseObject(fragment, "the factory's settings");
 
   if (typeof wanted === "string") throw new Error(wanted);
@@ -166,9 +193,21 @@ export function installedIn(current: string, fragment: string): Installed {
     );
   });
 
+  const sought = isRecord(wanted["hooks"]) ? { ...wanted["hooks"] } : undefined;
+
+  for (const [event, groups] of Object.entries(sought ?? {})) {
+    const texts = hookScripts(current, event).map((path) => scripts.get(path) ?? "");
+
+    if (sought !== undefined && Array.isArray(groups)) {
+      sought[event] = groups.filter(
+        (group) => !commandsOf(group).every((cmd) => texts.some((text) => runsHook(text, cmd))),
+      );
+    }
+  }
+
   const hooks = mergeSettings(
     current,
-    JSON.stringify({ hooks: wanted["hooks"], permissions: { deny: denyOf(wanted) } }),
+    JSON.stringify({ hooks: sought, permissions: { deny: denyOf(wanted) } }),
   );
 
   return { hooks: hooks.kind === "identical", plugins };
