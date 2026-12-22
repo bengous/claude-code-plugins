@@ -136,7 +136,7 @@ beforeEach(() => {
     const path = join(root, "bin", name);
     write(
       path,
-      `#!/usr/bin/env bash\nset -euo pipefail\necho '${name}' "$@" >> '${root}/calls'\n${name === "claude" ? `if [[ -f '${root}/fail-update' ]]; then echo '{"updateOutcome":"error","message":"update refused"}'; else echo '{"updateOutcome":"updated","oldVersion":"1.0.0","newVersion":"2.0.0"}'; fi` : "exit 0"}\n`,
+      `#!/usr/bin/env bash\nset -euo pipefail\necho '${name}' "$@" >> '${root}/calls'\n${name === "claude" ? `if [[ -f '${root}/kill-update' ]]; then kill -TERM $$; elif [[ -f '${root}/fail-update' ]]; then echo '{"updateOutcome":"error","message":"update refused"}'; else echo '{"updateOutcome":"updated","oldVersion":"1.0.0","newVersion":"2.0.0"}'; fi` : "exit 0"}\n`,
     );
     chmodSync(path, 0o755);
   }
@@ -232,6 +232,16 @@ test("reports an update failure with a critical notification", () => {
   });
   expect(calls()).toContain("-u critical");
   expect(calls()).toContain("with failures");
+});
+
+test("reports an update a signal ended, silent, as killed by a signal", () => {
+  manifest("2.0.0");
+  land();
+  write(join(root, "kill-update"), "");
+
+  expect(run().code).toBe(0);
+  expect(report().plugins[0]?.entry).toEqual({ failed: "killed by a signal" });
+  expect(calls()).toContain("-u critical");
 });
 
 test("refuses sync without the catalog lock and preserves the main checkout", () => {
