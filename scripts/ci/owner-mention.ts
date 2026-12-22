@@ -89,6 +89,7 @@ export interface ApiCheckRunPage {
 /** A comment as `GET /repos/{repo}/issues/{n}/comments` returns it, the fields read here. */
 export interface ApiComment {
   readonly user: { readonly login: string } | null;
+  readonly author_association?: string;
   readonly body: string | null;
 }
 

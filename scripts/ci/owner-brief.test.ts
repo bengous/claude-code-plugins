@@ -26,6 +26,7 @@ import {
   notPlayedOf,
   ownersCallsOf,
   reportsOf,
+  unplayedOf,
   unreadyOf,
   untilNextHour,
 } from "./owner-brief.ts";
@@ -246,6 +247,27 @@ describe("ownersCallsOf and notPlayedOf", () => {
     ["no body", null, []],
   ])("what was not played, %s", (_, body, expected) => {
     expect(notPlayedOf(body)).toEqual(expected);
+  });
+});
+
+const comment = (body: string, author_association = "OWNER", login = "someone") => ({
+  user: { login },
+  author_association,
+  body,
+});
+
+describe("unplayedOf", () => {
+  test.each<[string, ReturnType<typeof comment>[], string[]]>([
+    ["no comment", [], ["the workflow"]],
+    ["a comment on something else", [comment("It was played well: thanks")], ["the workflow"]],
+    ["the run that shows it", [comment("**Played:** https://run/1\n\nThe brief came.")], []],
+    ["the word with no run", [comment("Played:")], ["the workflow"]],
+    ["someone who does not write here", [comment("Played: u", "NONE")], ["the workflow"]],
+    ["the bot of the owner's agents", [comment("Played: u", "NONE", "agents[bot]")], []],
+    ["one part of two", [comment("Played: u\nNot played: Windows")], ["Windows"]],
+    ["the rest later", [comment("Played: u\nNot played: Windows"), comment("Played: v")], []],
+  ])("what is left after %s", (_, comments, expected) => {
+    expect(unplayedOf("Not played: the workflow", comments)).toEqual(expected);
   });
 });
 

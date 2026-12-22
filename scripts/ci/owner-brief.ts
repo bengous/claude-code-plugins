@@ -39,6 +39,7 @@ import {
   type ApiBriefIssue,
   type ApiCheckRun,
   type ApiCheckRunPage,
+  type ApiComment,
   BRIEF_LABEL,
   type Gh,
   listsPull,
@@ -226,6 +227,44 @@ export function notPlayedOf(body: string | null): string[] {
   return named.length === 0 && /\bnot played\b/iu.test(body ?? "")
     ? ["what its page names under Proof"]
     : named;
+}
+
+/** A line of a comment that says a part was seen since, with the run that shows it: `Played: <link>`. */
+const PLAYED = /^(?:[-*]\s+)?(?:\*\*)?Played(?:\*\*)?:(?:\*\*)?\s+\S/iu;
+
+/** The accounts that write to the repository, as GitHub names them on a comment. */
+const WRITERS = ["OWNER", "MEMBER", "COLLABORATOR"];
+
+/** GitHub gives an app none of these names. One comments here only where the owner installed it, his agents' bot too. */
+const byWriter = ({ user, author_association }: ApiComment): boolean =>
+  WRITERS.includes(author_association ?? "") || user?.login.endsWith("[bot]") === true;
+
+/**
+ * What no one has seen run yet. The newest comment with a `Played: <link>` line takes the body's place: a part still
+ * unseen is a `Not played: <what>` line of that comment.
+ */
+export function unplayedOf(body: string | null, comments: readonly ApiComment[]): string[] {
+  const played = comments.findLast(
+    (comment) => byWriter(comment) && linesOf(comment.body).some((line) => PLAYED.test(line)),
+  );
+
+  return notPlayedOf(played === undefined ? body : played.body);
+}
+
+/** `unplayedOf` a pull request on GitHub. Its comments are read only when its body names a part. */
+export async function unplayedIn(
+  gh: Gh,
+  repo: string,
+  pull: { readonly number: number; readonly body: string | null },
+): Promise<string[]> {
+  if (notPlayedOf(pull.body).length === 0) return [];
+
+  const comments = await pagesOf<ApiComment[]>(
+    gh,
+    `repos/${repo}/issues/${pull.number}/comments?per_page=100`,
+  );
+
+  return unplayedOf(pull.body, comments.flat());
 }
 
 /**
@@ -501,7 +540,7 @@ async function json<T>(gh: Gh, path: string): Promise<T> {
 }
 
 /** The closed pull requests against the base updated after `since`, newest first, page by page. */
-async function closedSince(
+export async function closedSince(
   gh: Gh,
   repo: string,
   base: string,
