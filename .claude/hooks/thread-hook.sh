@@ -21,7 +21,8 @@ cd "${clone}" || exit 0
 
 readonly DIRECTORY='["'\'']?([^[:space:];&|()"'\'']+)["'\'']?'
 readonly PUSH="(^|[[:space:];&|(])git[[:blank:]]+(-C[[:blank:]]+${DIRECTORY}[[:blank:]]+)?push([[:space:];&|)]|$)"
-readonly CD="(^|[[:space:];&|(])cd[[:blank:]]+${DIRECTORY}"
+# A `cd` that starts a command: one inside a commit message moves nothing.
+readonly CD=$'(^|[;&|(\n])[[:blank:]]*cd[[:blank:]]+'"${DIRECTORY}"
 
 input=$(cat)
 command=$(jq -r '.tool_input.command // empty' <<<"${input}" 2>/dev/null)

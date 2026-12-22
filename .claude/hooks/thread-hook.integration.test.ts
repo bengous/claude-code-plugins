@@ -174,6 +174,8 @@ describe("thread-hook.sh require-verify.sh stop", () => {
       ["cd ../docs && git push", "clone"],
       ['git -C "../clone-fork" push', "clone"],
       ["cd .. && cd docs && git -C . push", "clone"],
+      ["(cd ../docs && git push)", "clone"],
+      ["git status\n  cd ../docs\ngit push", "clone"],
       ["git push", "docs"],
     ])("lets %j through from %s", async (command, from) => {
       expect(await push(command, join(root, from))).toBe(0);
@@ -184,8 +186,17 @@ describe("thread-hook.sh require-verify.sh stop", () => {
       ["git -C ../docs status && git push", "clone"],
       ["cd ../clone && git push", "docs"],
       ["cd $SOMEWHERE && git push", "docs"],
+      ["git push && cd ../docs", "clone"],
+      ['git commit -m "cd ../docs" && git push', "clone"],
+      ['git commit -m "then cd ../docs" && git push', "clone"],
     ])("holds %j from %s", async (command, from) => {
       expect(await push(command, join(root, from))).toBe(2);
+    });
+
+    test("verify run in another one says nothing of the clone", async () => {
+      await verified(join(root, "docs"));
+
+      expect(await push()).toBe(2);
     });
   });
 
