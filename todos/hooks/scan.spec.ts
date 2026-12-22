@@ -215,10 +215,10 @@ describe("scanRepo", () => {
     expect(calls.filter((argv) => argv[1] === "blame")).toEqual([]);
   });
 
-  test("throws when git grep fails", () => {
+  test("throws when git grep fails", async () => {
     const { host } = fakeHost({ grep: failed(128, "fatal: not a git repository") });
 
-    expect(scanRepo(host, ROOT, ["TODO"], NOW)).rejects.toThrow(
+    await expect(scanRepo(host, ROOT, ["TODO"], NOW)).rejects.toThrow(
       "git grep failed: fatal: not a git repository",
     );
   });
@@ -486,8 +486,8 @@ describe("isExcludedPath", () => {
     );
   });
 
-  test("throws when git check-attr fails", () => {
-    expect(
+  test("throws when git check-attr fails", async () => {
+    await expect(
       isExcludedPath(answering(failed(128, "fatal: not a git repository")), ROOT, "a.ts"),
     ).rejects.toThrow("git check-attr a.ts failed: fatal: not a git repository");
   });
