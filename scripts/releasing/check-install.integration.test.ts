@@ -3,13 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { gitReadSync } from "../../tools/platform/git.ts";
-import { pluginDirAt } from "../lib/plugin-sources.ts";
 import { checkInstall } from "./check-install.ts";
 
 const SCRIPT = join(import.meta.dir, "check-install.ts");
 
-/** `released` stands for the checkout of `main`, `served` for the marketplace a user adds. */
+/** A marketplace of two plugins, `guard` with a hook and `notes` with none, which the real `claude` installs. */
 let root: string;
 
 function write(path: string, content: string) {
@@ -17,12 +15,19 @@ function write(path: string, content: string) {
   writeFileSync(join(root, path), content);
 }
 
-/** A marketplace under `dir`: its catalog, and each plugin of `versions` at its version. */
-function marketplace(dir: string, versions: Readonly<Record<string, string>>) {
-  const names = Object.keys(versions);
+function hooks(type: string): string {
+  return JSON.stringify({
+    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type, command: "true" }] }] },
+  });
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "check-install-test-"));
+
+  const names = ["guard", "notes"];
 
   write(
-    `${dir}/.claude-plugin/marketplace.json`,
+    ".claude-plugin/marketplace.json",
     JSON.stringify({
       name: "m",
       owner: { name: "o" },
@@ -30,88 +35,46 @@ function marketplace(dir: string, versions: Readonly<Record<string, string>>) {
     }),
   );
 
-  for (const [name, version] of Object.entries(versions)) {
-    write(`${dir}/${name}/.claude-plugin/plugin.json`, JSON.stringify({ name, version }));
+  for (const name of names) {
+    write(`${name}/.claude-plugin/plugin.json`, JSON.stringify({ name, version: "1.0.0" }));
   }
-}
 
-function released(versions: Readonly<Record<string, string>>) {
-  marketplace("released", versions);
-
-  const repo = join(root, "released");
-
-  gitReadSync(["init", "-q", repo]);
-  // Signing is on globally on the owner's machine.
-  gitReadSync(["-C", repo, "config", "commit.gpgsign", "false"]);
-  gitReadSync(["-C", repo, "add", "-A"]);
-  gitReadSync([
-    "-C",
-    repo,
-    "-c",
-    "user.name=t",
-    "-c",
-    "user.email=t@t",
-    "commit",
-    "-qm",
-    "release",
-  ]);
-}
-
-function check() {
-  const repo = pluginDirAt(join(root, "released"));
-
-  if (repo === null) throw new Error("no released checkout");
-
-  return checkInstall(repo, join(root, "served"));
-}
-
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "check-install-test-"));
+  write("guard/hooks/hooks.json", hooks("command"));
 });
 
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-test("every plugin a user installs is at the version published", () => {
-  released({ atlas: "0.2.0", todos: "1.1.0" });
-  marketplace("served", { atlas: "0.2.0", todos: "1.1.0" });
-
-  expect(check()).toEqual({ right: ["atlas@0.2.0", "todos@1.1.0"], wrong: [] });
+test("plugins that install and load leave nothing to say", async () => {
+  expect(await checkInstall(root)).toEqual({ plugins: 2, wrong: [] });
 });
 
-test("a plugin at another version, and one that does not install, are named beside the right ones", () => {
-  released({ atlas: "0.2.0", griller: "0.1.0", todos: "1.1.0" });
-  marketplace("served", { atlas: "0.1.0", todos: "1.1.0" });
+test.each([
+  ["a hooks.json that is not JSON", "guard/hooks/hooks.json", "{", "guard@m does not load: "],
+  ["an unknown hook type", "guard/hooks/hooks.json", hooks("nope"), "guard@m does not load: "],
+  [
+    "a plugin.json that is not JSON",
+    "guard/.claude-plugin/plugin.json",
+    "{",
+    "guard does not install: ",
+  ],
+])("%s is the one plugin named", async (_case, path, content, says) => {
+  write(path, content);
 
-  const { right, wrong } = check();
+  const { wrong } = await checkInstall(root);
 
-  expect(right).toEqual(["todos@1.1.0"]);
-  expect(wrong).toHaveLength(2);
-  expect(wrong[0]).toBe("atlas installs at 0.1.0, and 0.2.0 was published");
-  expect(wrong[1]).toStartWith("griller does not install: ");
-  expect(wrong[1]).toContain('"griller" not found');
+  expect(wrong).toHaveLength(1);
+  expect(wrong[0]).toStartWith(says);
+  expect(wrong[0]?.length).toBeGreaterThan(says.length);
 });
 
-test("a marketplace no user can add is one error, not one per plugin", () => {
-  released({ atlas: "0.2.0", todos: "1.1.0" });
+test("the command fails on a broken plugin, which stops the release", () => {
+  write("guard/hooks/hooks.json", "{");
 
-  expect(check).toThrow("no user can add");
-});
-
-test("the command fails on a wrong version, and says what to do", () => {
-  released({ atlas: "0.2.0" });
-  marketplace("served", { atlas: "0.1.0" });
-
-  const { exitCode, stdout } = Bun.spawnSync([process.execPath, SCRIPT, join(root, "served")], {
-    cwd: join(root, "released"),
-  });
+  const { exitCode, stdout } = Bun.spawnSync([process.execPath, SCRIPT], { cwd: root });
 
   expect(exitCode).toBe(1);
-
-  expect(stdout.toString().split("\n")).toEqual([
-    "::error::atlas installs at 0.1.0, and 0.2.0 was published",
-    expect.stringContaining("Re-run this job alone first"),
-    "",
-  ]);
+  expect(stdout.toString()).toContain("::error::guard@m does not load: ");
+  expect(stdout.toString()).toContain("Nothing was published");
 });

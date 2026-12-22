@@ -1,13 +1,13 @@
 #!/usr/bin/env bun
 
 /**
- * Whether a user gets what a release published: each plugin of the catalog installed by Claude Code itself, in a config
- * directory made for the run, and its version against the one HEAD's `plugin.json` holds. `daily-release.yml` runs it on
- * a checkout of `main` once a release is published; by hand, from such a checkout:
+ * Whether Claude Code installs and loads every plugin of the checkout it runs in, in a config directory made for the
+ * run. `daily-release.yml` runs it before anything is published:
  *
- *   bun ./scripts/releasing/check-install.ts bengous/claude-code-plugins#main
+ *   bun ./scripts/releasing/check-install.ts
  *
- * It reads and undoes nothing on GitHub: a published version is corrected by a higher one alone.
+ * Both commands are needed: `claude plugin install` exits 0 on a plugin whose hooks do not load, which `claude plugin
+ * list` alone tells.
  */
 
 import { mkdtempSync, rmSync } from "node:fs";
@@ -15,25 +15,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { messageOf } from "../../tools/platform/pure.ts";
-import { type PluginDir, pluginDirAt } from "../lib/plugin-sources.ts";
 import { type Run, run } from "../lib/run.ts";
-import { catalogAt, commitAt, versionAt } from "./check-plugin-bumps.ts";
-
-export interface Installed {
-  /** The plugins at the version HEAD holds, `<plugin>@<version>`. */
-  readonly right: readonly string[];
-  /** One line per plugin a user does not get at that version. */
-  readonly wrong: readonly string[];
-}
 
 /** The first line of what a refused command said, the one that names the cause. */
 function whyOf({ err, out }: Run): string {
   return (err || out).split("\n")[0] ?? "";
 }
 
-/** Installs each plugin of HEAD's catalog from `marketplace`, a source as `claude plugin marketplace add` takes it. */
-export function checkInstall(repo: PluginDir, marketplace: string): Installed {
-  const head = commitAt(repo, "HEAD");
+export interface Checked {
+  readonly plugins: number;
+  /** One line per plugin that does not install, and per error of one that does not load. */
+  readonly wrong: readonly string[];
+}
+
+/** Installs each plugin of the marketplace at the directory `marketplace`, then reads what Claude Code says of each. */
+export async function checkInstall(marketplace: string): Promise<Checked> {
+  // SAFETY: the catalog of a marketplace, which `validate-marketplace` holds to this shape.
+  const { plugins } = (await Bun.file(
+    join(marketplace, ".claude-plugin", "marketplace.json"),
+  ).json()) as { plugins: readonly { name: string }[] };
+
   const scratch = mkdtempSync(join(tmpdir(), "check-install-"));
 
   const claude = (...args: string[]) =>
@@ -43,65 +44,41 @@ export function checkInstall(repo: PluginDir, marketplace: string): Installed {
     });
 
   try {
-    const added = claude("marketplace", "add", marketplace);
+    const refused = plugins.flatMap(({ name }) => {
+      const install = claude("install", name, "--marketplace", marketplace);
 
-    if (!added.ok) throw new Error(`no user can add ${marketplace}: ${whyOf(added)}`);
-
-    const plugins = catalogAt(repo, head).map(({ name, source }) => ({
-      name,
-      version: versionAt(repo, head, source),
-      install: claude("install", name, "--marketplace", marketplace),
-    }));
+      return install.ok ? [] : [`${name} does not install: ${whyOf(install)}`];
+    });
 
     const listed = claude("list", "--json");
 
     if (!listed.ok) throw new Error(`claude plugin list failed: ${whyOf(listed)}`);
 
-    // SAFETY: `claude plugin list --json` prints an array of the installed plugins, `id` being `<plugin>@<marketplace>`.
-    const rows = JSON.parse(listed.out) as readonly { id: string; version: string }[];
+    // SAFETY: `claude plugin list --json` prints an array of the installed plugins, with `errors` on one that does not load.
+    const rows = JSON.parse(listed.out) as readonly { id: string; errors?: readonly string[] }[];
 
-    const right: string[] = [];
-    const wrong: string[] = [];
+    const broken = rows.flatMap(({ id, errors = [] }) =>
+      errors.map((why) => `${id} does not load: ${why}`),
+    );
 
-    for (const { name, version, install } of plugins) {
-      const got = rows.find(({ id }) => id.startsWith(`${name}@`))?.version;
-
-      if (!install.ok) wrong.push(`${name} does not install: ${whyOf(install)}`);
-      else if (got === version) right.push(`${name}@${version}`);
-      else wrong.push(`${name} installs at ${got ?? "no version"}, and ${version} was published`);
-    }
-
-    return { right, wrong };
+    return { plugins: plugins.length, wrong: [...refused, ...broken] };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
 }
 
-const WHAT_TO_DO =
-  "The release stays published, and nothing was undone. Re-run this job alone first, which clears a network failure. Red again: fix the plugin on dev through a pull request, then release it again, since an installed plugin updates to a higher version alone.";
-
 if (import.meta.main) {
   try {
-    const [marketplace, ...extra] = process.argv.slice(2);
-
-    if (marketplace === undefined || extra.length > 0) {
-      throw new Error("usage: bun ./scripts/releasing/check-install.ts <marketplace>");
-    }
-
-    const repo = pluginDirAt(process.cwd());
-
-    if (repo === null) throw new Error(`not a directory: ${process.cwd()}`);
-
-    const { right, wrong } = checkInstall(repo, marketplace);
-
-    for (const plugin of right) console.log(`installs ${plugin}`);
+    const { plugins, wrong } = await checkInstall(process.cwd());
 
     for (const line of wrong) console.log(`::error::${line}`);
 
     if (wrong.length > 0) {
-      console.log(`::error::${WHAT_TO_DO}`);
+      console.log(
+        "::error::Nothing was published. Fix it on dev through a pull request, then start the release again.",
+      );
       process.exitCode = 1;
-    }
+    } else console.log(`check-install: ${plugins} plugins install and load`);
   } catch (error) {
     console.log(`::error::check-install: ${messageOf(error)}`);
     process.exitCode = 1;
