@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { TEMPLATES_DIR } from "./templates.ts";
+import { readTemplates, TEMPLATES_DIR } from "./templates.ts";
 
 const FACTORY = join(import.meta.dir, "..");
 
@@ -47,6 +47,17 @@ test("the drift table names no workflow the templates already ship as missing fr
     .filter((line) => line.startsWith("| `") && line.trimEnd().endsWith("| no |"));
 
   expect(rows.filter((row) => shipped.some((name) => row.includes(`\`${name}\``)))).toEqual([]);
+});
+
+test("the drift table says of no check or file the templates hold that they have none", () => {
+  const held = readTemplates().flatMap(({ path, content }) => [path, content]);
+
+  const lacking = section("Drift")
+    .split("\n")
+    .flatMap((row) => /^\| `([^`]+)` \|.*\| no\b[^|]*\|$/u.exec(row)?.[1] ?? []);
+
+  expect(lacking).toContain("auto-merge.yml");
+  expect(lacking.filter((name) => held.some((text) => text.includes(name)))).toEqual([]);
 });
 
 test("the document names no owner login, routine id or App id outside a labelled example", () => {

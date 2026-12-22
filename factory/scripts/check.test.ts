@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { digestOf } from "../templates/repo/.github/factory/tier.ts";
 import {
@@ -11,6 +13,7 @@ import {
   format,
   parseRepositoryLines,
   parseWorkflow,
+  placeOf,
   repoArgument,
   requiredFiles,
   SECRETS,
@@ -22,7 +25,7 @@ import {
 import { DECLARED_SETUP, ENVIRONMENT, SETUP_SCRIPT } from "./environment.ts";
 import { type GhAnswer, LABELS, parseRuleLines } from "./gh.ts";
 import { APP_SECRETS, type AppEnvironment, appEnvironmentOf, RENEWAL_DAYS } from "./github.ts";
-import { CLAUDE_MD_SECTIONS, readTemplates, REPO_PREFIX } from "./templates.ts";
+import { CLAUDE_MD_SECTIONS, readTemplates, REPO_PREFIX, TEMPLATES_DIR } from "./templates.ts";
 
 const CI_WORKFLOW = `name: CI
 on:
@@ -300,6 +303,46 @@ describe("evaluate", () => {
       format(evaluate({ ...COMPLETE, tierStale: "the floor runs alone: tier-prompt.md is a" })),
     ).toContain(
       "ok       tier cases not validated, every change waits for the owner: the floor runs alone: tier-prompt.md is a",
+    );
+  });
+});
+
+describe("the scripts a workflow runs", () => {
+  const GATE = ".github/workflows/owner-gate.yml";
+  const SIGNER = ".github/factory/signed-check.ts";
+  const MOVED = "scripts/ci/signed-check.ts";
+
+  const moved = new Map([
+    ...[...FILES].filter(([path]) => path !== SIGNER),
+    [GATE, textOf(GATE).replaceAll(`bun ${SIGNER}`, `bun ./${MOVED}`)],
+  ]);
+
+  test("one the repository keeps elsewhere is asked for where the workflow runs it", () => {
+    expect(missing({ ...COMPLETE, files: new Map([...moved, [MOVED, "// signs"]]) })).toEqual([]);
+
+    expect(format(evaluate({ ...COMPLETE, files: moved }))).toContain(
+      `missing  ${MOVED} on main: write the script ${GATE} runs, then land it on main`,
+    );
+  });
+
+  test("one no workflow runs yet is asked for where the template puts it", () => {
+    const older = new Map([...moved, [GATE, `# ${MOVED} signs it\njobs: {}\n`]]);
+
+    expect(placeOf(SIGNER, older)).toBe(SIGNER);
+    expect(placeOf(SIGNER, new Map())).toBe(SIGNER);
+  });
+
+  test("this repository's own are found in scripts/ci/", () => {
+    const here = new Map(
+      [GATE, ".github/workflows/review-relaunch.yml"].map((path) => [
+        path,
+        readFileSync(join(TEMPLATES_DIR, "../..", path), "utf8"),
+      ]),
+    );
+
+    expect(placeOf(SIGNER, here)).toBe(MOVED);
+    expect(placeOf(".github/factory/review-relaunch.ts", here)).toBe(
+      "scripts/ci/review-relaunch.ts",
     );
   });
 });

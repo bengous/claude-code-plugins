@@ -43,15 +43,16 @@ import {
   type Secrets,
 } from "./github.ts";
 import { isRepo } from "./render.ts";
-import { installedIn } from "./settings.ts";
+import { hookScripts, installedIn } from "./settings.ts";
 import { ENVIRONMENT_FILES, readTemplates, REPO_PREFIX, SETTINGS_FRAGMENT } from "./templates.ts";
 
 const USAGE = `Usage: check.ts --repo <owner/name>
 
   Reads, through gh, what the factory needs of a repository and prints one line per item:
-  ok, or missing with what fixes it. The labels, the files on the default branch, what the
-  gate, the review, CODEOWNERS, setup.sh, the verify skill and CLAUDE.md say, the hooks
-  and the github-flow plugin of its .claude/settings.json, the CI workflow trunk-red.yml
+  ok, or missing with what fixes it. The labels, the files on the default branch, a workflow's
+  script where that workflow runs it from, what the gate, the review, CODEOWNERS, setup.sh, the
+  verify skill and CLAUDE.md say, the hooks, run by the settings or by a script the settings run
+  on the same event, and the github-flow plugin of its .claude/settings.json, the CI workflow trunk-red.yml
   names, the default branch's rulesets and their bypass actors, the owner-gate (signed) check
   they require from the factory's App, the environment factory that holds the App's key and
   its deployment branches, the auto-merge and squash merge settings, on a public repository
@@ -93,6 +94,22 @@ export function requiredFiles(): readonly string[] {
     SETTINGS,
     "CLAUDE.md",
   ];
+}
+
+/** The scripts only a workflow runs, each with that workflow, which says where the repository keeps it. */
+const RUN_BY: ReadonlyMap<string, string> = new Map([
+  [".github/factory/review-relaunch.ts", ".github/workflows/review-relaunch.yml"],
+  [".github/factory/signed-check.ts", ".github/workflows/owner-gate.yml"],
+]);
+
+/** Where the repository keeps the required file `path`: a workflow's script is where that workflow runs it from. */
+export function placeOf(path: string, files: ReadonlyMap<string, string>): string {
+  const workflow = files.get(RUN_BY.get(path) ?? "") ?? "";
+  const name = path.slice(path.lastIndexOf("/") + 1).replaceAll(".", String.raw`\.`);
+
+  return (
+    new RegExp(String.raw`\bbun (?:\./)?([\w./-]+/${name})\b`, "u").exec(workflow)?.[1] ?? path
+  );
 }
 
 type ContentRule = {
@@ -202,7 +219,7 @@ export type Facts = {
   /** `null` on a private repository, which only its collaborators reach. */
   readonly interactionLimit: InteractionLimit | null;
   readonly labels: ReadonlySet<string>;
-  /** Each required file the default branch holds, with its text. */
+  /** Each file read on the default branch, with its text: the required ones, and the scripts they run. */
   readonly files: ReadonlyMap<string, string>;
   readonly hooksInstalled: boolean;
   readonly pluginOn: boolean;
@@ -586,11 +603,16 @@ export function evaluate(facts: Facts): Item[] {
   };
 
   const owner: Judged[] = [
-    ...requiredFiles().map((path) => ({
-      name: `${path} on ${branch}`,
-      ok: facts.files.has(path),
-      fix: `${fileFix(path)}, then land it on ${branch}`,
-    })),
+    ...requiredFiles().map((path) => {
+      const place = placeOf(path, facts.files);
+      const fix = place === path ? fileFix(path) : `write the script ${RUN_BY.get(path)} runs`;
+
+      return {
+        name: `${place} on ${branch}`,
+        ok: facts.files.has(place),
+        fix: `${fix}, then land it on ${branch}`,
+      };
+    }),
     ...CONTENT_RULES.flatMap(({ path, says, holds, fix }) => {
       const text = facts.files.get(path);
 
@@ -810,7 +832,17 @@ async function readFacts(repo: string): Promise<Facts> {
   const branch = repository.defaultBranch;
   const required = requiredFiles();
 
-  const [labels, ruleLines, secrets, token, actions, texts, environment, interactionLimit] =
+  const read = async (paths: readonly string[]): Promise<(readonly [string, string])[]> => {
+    const texts = await Promise.all(paths.map((path) => fileOf(repo, branch, path)));
+
+    return paths.flatMap((path, index) => {
+      const text = texts[index] ?? null;
+
+      return text === null ? [] : [[path, text] as const];
+    });
+  };
+
+  const [labels, ruleLines, secrets, token, actions, found, environment, interactionLimit] =
     await Promise.all([
       gh(["api", `repos/${repo}/labels`, "--paginate", "--jq", ".[].name"]),
       gh(["api", `repos/${repo}/rules/branches/${branch}`, "--paginate", "--jq", RULES_JQ]),
@@ -822,7 +854,7 @@ async function readFacts(repo: string): Promise<Facts> {
         ".default_workflow_permissions",
       ]),
       ghAnswer(["api", `repos/${repo}/actions/permissions`, "--jq", ACTIONS_JQ]),
-      Promise.all(required.map((path) => fileOf(repo, branch, path))),
+      read(required),
       environmentOf(repo, true),
       readInteractionLimit(repo, repository.isPrivate),
     ]);
@@ -836,17 +868,20 @@ async function readFacts(repo: string): Promise<Facts> {
     })),
   );
 
-  const files = new Map(
-    required.flatMap((path, index) => {
-      const text = texts[index] ?? null;
-
-      return text === null ? [] : [[path, text] as const];
-    }),
-  );
-
+  const files = new Map(found);
   const settings = files.get(SETTINGS) ?? null;
+
+  const scripts = new Set([
+    ...required.map((path) => placeOf(path, files)),
+    ...hookScripts(settings ?? "{}"),
+  ]);
+
+  const others = [...scripts].filter((path) => !required.includes(path));
+
+  for (const [path, text] of await read(others)) files.set(path, text);
+
   const fragment = readTemplates().find(({ path }) => path === SETTINGS_FRAGMENT)?.content ?? "{}";
-  const installed = settings === null ? null : installedIn(settings, fragment);
+  const installed = settings === null ? null : installedIn(settings, fragment, files);
 
   return {
     repo,

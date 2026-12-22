@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { installedIn, mergeSettings } from "./settings.ts";
+import { hookScripts, installedIn, mergeSettings } from "./settings.ts";
 import { SETTINGS_FRAGMENT, TEMPLATES_DIR } from "./templates.ts";
 
 const FRAGMENT = readFileSync(join(TEMPLATES_DIR, SETTINGS_FRAGMENT), "utf8");
@@ -224,6 +224,47 @@ describe("installedIn", () => {
     const { hooks: _, ...plugins } = JSON.parse(full()) as Settings;
 
     expect(installedIn(JSON.stringify(plugins), FRAGMENT)).toEqual({ hooks: false, plugins: true });
+  });
+
+  describe("a script on the same event that runs a hook", () => {
+    const PUBLISH = ".claude/hooks/publish.ts";
+
+    /** The full settings with their verify hook on Stop replaced by `PUBLISH`, on `event`. */
+    const joined = (event: string): string => {
+      // SAFETY: the merge of no file writes the fragment's own keys, which the test reads.
+      const { hooks, ...rest } = JSON.parse(full()) as Settings;
+      const { Stop: _, ...others } = hooks;
+      const publish = { type: "command", command: `bun "$CLAUDE_PROJECT_DIR/${PUBLISH}"` };
+
+      return JSON.stringify({ ...rest, hooks: { ...others, [event]: [{ hooks: [publish] }] } });
+    };
+
+    const running = (mode: string): ReadonlyMap<string, string> =>
+      new Map([[PUBLISH, `await run(["bash", join(root, "require-verify.sh"), "${mode}"]);`]]);
+
+    test("counts as that hook", () => {
+      expect(installedIn(joined("Stop"), FRAGMENT, running("stop")).hooks).toBe(true);
+    });
+
+    test("does not count when it runs it in another mode, on another event, or only names it", () => {
+      const named = new Map([[PUBLISH, "// `require-verify.sh stop` runs beside this hook\n"]]);
+
+      expect(installedIn(joined("Stop"), FRAGMENT, running("record")).hooks).toBe(false);
+      expect(installedIn(joined("PreToolUse"), FRAGMENT, running("stop")).hooks).toBe(false);
+      expect(installedIn(joined("Stop"), FRAGMENT, named).hooks).toBe(false);
+      expect(installedIn(joined("Stop"), FRAGMENT).hooks).toBe(false);
+    });
+  });
+
+  test("this repository's settings hold every hook, one through the script that runs it", () => {
+    const root = join(TEMPLATES_DIR, "../..");
+    const here = readFileSync(join(root, ".claude/settings.json"), "utf8");
+
+    const scripts = new Map(
+      hookScripts(here).map((path) => [path, readFileSync(join(root, path), "utf8")]),
+    );
+
+    expect(installedIn(here, FRAGMENT, scripts)).toEqual({ hooks: true, plugins: true });
   });
 
   test("a file that does not read holds nothing", () => {
