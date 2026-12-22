@@ -21,7 +21,6 @@
 import { $ } from "bun";
 
 import type { Gh } from "./owner-mention.ts";
-import { closingRefs } from "./report-hold.ts";
 
 /** The owner's Axiom, its EU edge deployment: the host `review.yml` sends the review rounds to. */
 export const AXIOM = "https://eu-central-1.aws.edge.axiom.co";
@@ -49,6 +48,15 @@ export type Args =
       readonly tier: string | null;
     }
   | { readonly step: "merge"; readonly repo: string; readonly pr: number };
+
+/** The issues of this repository a body closes on merge, by GitHub's closing keywords, each once. */
+export function closingRefs(body: string | null): number[] {
+  const refs = (body ?? "").matchAll(
+    /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)\b/giu,
+  );
+
+  return [...new Set([...refs].map((ref) => Number(ref[1])))];
+}
 
 const REPO = /^[\w.-]+\/[\w.-]+$/u;
 

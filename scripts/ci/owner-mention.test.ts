@@ -475,15 +475,6 @@ describe("decide with review threads open", () => {
     },
   );
 
-  test("a report held for merge-report gets no threads' mention: no resolution merges it", () => {
-    const report = pull(7, ["exploratory"], armed);
-
-    expect(decide(report, allGreen(), [], "bengous", "off", 1)).toEqual({
-      kind: "skip",
-      why: "1 thread(s) open on a report held for merge-report",
-    });
-  });
-
   test("with the brief on, an open thread still gets its mention: the brief lists label waits alone", () => {
     expect(decide(pull(7, ["tier:human"]), green(), [], "bengous", LISTED, 1).kind).toBe("mention");
   });
@@ -682,9 +673,7 @@ describe("mention", () => {
     expect(await patches(two, [8, 9])).toEqual([]);
     expect(await patches(two, [], { state: "closed" })).toEqual([]);
     expect(await patches(two, [], { brief: false })).toEqual([]);
-    // Something else he may still answer or read: a report, a proposed issue, what merged without him.
-    expect(await patches(`${two}\n<!-- brief:report 9 -->`, [])).toEqual([]);
-    expect(await patches(`${two}\n<!-- brief:issue 4 -->`, [])).toEqual([]);
+    // What merged without him, which he may not have read.
     expect(await patches(`<!-- brief:merged 5 ${HEAD} -->`, [])).toEqual([]);
   });
 

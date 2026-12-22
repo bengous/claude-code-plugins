@@ -357,7 +357,7 @@ test("the agents' comment and label removal restart no pull request the factory 
 test("the agents' ready label starts no Worker; the owner's starts one on the agents' issue", async () => {
   const dispatch = await jobOf("dispatch.yml", "dispatch");
   const ready = stepOf(dispatch, (step) => step.name === "The issue the owner labeled ready");
-  const env = { ...dispatch.env, RUNNER_TEMP: dir };
+  const env = { ...dispatch.env, STOPPED: "false" };
 
   // The job runs only on a label the owner's login added, on an issue he or his agents opened.
   expect(dispatch.if).toContain("github.event.sender.login == 'bengous' &&");

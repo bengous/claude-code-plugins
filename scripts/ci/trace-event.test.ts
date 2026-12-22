@@ -1,6 +1,14 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
-import { type ApiPull, marksOf, parseArgs, payload, send, sessionId } from "./trace-event.ts";
+import {
+  type ApiPull,
+  closingRefs,
+  marksOf,
+  parseArgs,
+  payload,
+  send,
+  sessionId,
+} from "./trace-event.ts";
 
 const RUN = { id: "555", attempt: "2" };
 
@@ -198,4 +206,17 @@ test("a send Axiom refuses or that cannot reach it says so in a line that holds 
 
   expect(refused).toEqual({ ok: false, line: "Axiom answered 403 to factory.gate" });
   expect(unreachable).toEqual({ ok: false, line: "factory.gate not sent: TypeError" });
+});
+
+describe("closingRefs", () => {
+  test("reads each issue a closing keyword names, once", () => {
+    expect(closingRefs("Closes #695.\n\nfixes #12, Resolved: #7 and see #3. closes #695")).toEqual([
+      695, 12, 7,
+    ]);
+  });
+
+  test("a body without one, or none, names nothing", () => {
+    expect(closingRefs("Part of #4")).toEqual([]);
+    expect(closingRefs(null)).toEqual([]);
+  });
 });

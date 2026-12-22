@@ -13,7 +13,7 @@ flowchart LR
   subgraph OW["Owner"]
     O1["1 Issue: asks for a change"]
     O2["2 Dispatch: labels his issue ready"]
-    O6["6 Gate: human-approved, ok on his brief, merge-report, floor-lifted"]
+    O6["6 Gate: human-approved, ok on his brief"]
     O7["Stop: comments what to do, removes needs-human"]
     O8["8 Release: starts it, approves its pull request once"]
   end
@@ -24,7 +24,7 @@ flowchart LR
   end
   subgraph WK["Worker session"]
     W2["2 Dispatch: claims it, ready off, in-progress on"]
-    W3["3 Work: implements, runs verify; blocked, or blocked-by-trunk"]
+    W3["3 Work: implements, runs verify; needs-human when something outside stops it"]
     W5["5 Rounds: fixes, answers each thread, marks ready"]
   end
   subgraph HK["Hooks"]
@@ -35,8 +35,8 @@ flowchart LR
     K2["2 Dispatch: dispatch.yml fires the routine"]
     K4["4 Pull request: test from ci.yml, a flaky issue for a test that passed on retry"]
     K5["5 Rounds: conflict.yml, needs-human at the third conflict"]
-    K6["6 Gate: owner-gate.yml gives tier:low or tier:human, sends a Renovate major or replacement to the classifier, holds an exploratory report, signs owner-gate (signed)"]
-    KM["6 Gate: owner-mention.yml; owner-brief.yml opens the brief, lists the proposed issues, brief-approved on his ok"]
+    K6["6 Gate: owner-gate.yml gives tier:low or tier:human, sends a Renovate major or replacement to the classifier, signs owner-gate (signed)"]
+    KM["6 Gate: owner-mention.yml; owner-brief.yml opens the brief, brief-approved on his ok"]
   end
   subgraph RV["Review"]
     R5["5 Rounds: review.yml, Tour n/3, needs-human on a force-push; review-relaunch.yml restarts a review that failed before its verdict"]
@@ -68,11 +68,9 @@ stateDiagram-v2
   state "Round: review.yml, Tour n/3" as Round
   state "Green: no Important finding" as Green
   state "Waits on the owner" as WaitsOwner
-  state "Report held" as Held
   state "Stopped: a draft naming the owner" as Stopped
   state "needs-human" as NeedsHuman
   state "Merged into dev" as Merged
-  state "Closed" as Closed
   [*] --> Draft: the session opens it
   Draft --> Ready: marked ready, every thread answered
   Ready --> Round: the ready starts a round
@@ -86,14 +84,10 @@ stateDiagram-v2
   Green --> WaitsOwner: tier human
   WaitsOwner --> Merged: human-approved or ok on his brief, on this head
   WaitsOwner --> Draft: a push removes the approval
-  Ready --> Held: it answers an exploratory issue
-  Held --> Green: the owner adds merge-report
-  Held --> Closed: the owner reads it and closes it
   Draft --> NeedsHuman: a force-push or a third conflict
   Ready --> NeedsHuman: a force-push or a third conflict
   NeedsHuman --> Draft: the owner comments, then removes the label
   Merged --> [*]
-  Closed --> [*]
 ```
 
 ## One change end to end
@@ -135,21 +129,15 @@ Who acts, what the factory does, and where it runs. A label row names the label 
 | **Ready** | the factory | `review`, `test`, `owner-gate` and `conflict` read the head | GitHub Actions, each workflow as `dev` holds it |
 | **Stopped** | the owner | the fourth failed round leaves a draft whose recap names him; a ready of the author's is refused until his comment | `review.yml` |
 | **Merged** | GitHub | squashes it once every required check is green and every thread resolved | the `dev` ruleset, `auto-merge.yml`, `merge-net.yml` |
-| `ready` | the owner, on his own issue or one his agents opened, no app | `dispatch.yml` fires the routine; the brief's ok and `trunk-red.yml` put it back too | GitHub Actions, then a claude.ai cloud session |
+| `ready` | the owner, on his own issue or one his agents opened, no app | `dispatch.yml` fires the routine, and takes `needs-human` off the issue; `trunk-red.yml` and `renovate-red.yml` put it on their own issues | GitHub Actions, then a claude.ai cloud session |
 | `in-progress` | the Worker | claims the issue so a second fire stops; `unclaim.yml` takes it off once the issue closes | the Worker's session, then GitHub Actions |
-| `blocked` | the Worker | marks an issue stopped by something outside it; the owner labels it `ready` again | the Worker's session |
-| `blocked-by-trunk` | the Worker | a test fails on the red trunk itself; `trunk-red.yml` restarts the issue once `dev` is green | the Worker's session, then GitHub Actions |
-| `needs-human` | the factory, then the owner | stops a pull request at a force-push or a third conflict, an issue after two failed repairs; nothing moves until he comments and removes it | `review.yml`, `conflict.yml`, `trunk-red.yml`, `renovate-red.yml` |
+| `needs-human` | the factory or the Worker, then the owner | stops a pull request at a force-push or a third conflict: nothing moves until he comments and removes it. Stops an issue after two failed repairs, or when something outside it stops its Worker: his `ready` starts it again | `review.yml`, `conflict.yml`, `trunk-red.yml`, `renovate-red.yml`, the Worker's session |
 | `trunk-red` | the factory | the repair issue of a red `dev`; a green run closes it if no Worker claimed it | `trunk-red.yml` |
 | `renovate-red` | the factory | the repair issue of a Renovate update that turned `test` red, one attempt per update | `renovate-red.yml` |
 | `tier:low` | the factory | the head lands once `test` and `review` are green | `owner-gate.yml`, the floor then the classifier, which holds no change that ships with a release |
 | `tier:human` | the factory, then the owner | the head waits for his approval; `owner-mention.yml` or the brief tells him | `owner-gate.yml` |
-| `human-approved` | the owner, no app | approves this head; any push removes it | his GitHub page, read by `owner-gate.yml` |
-| `floor-lifted` | the owner, no app | lets the kind of a reverted `tier:low` pull request past the floor again | his GitHub page, read by `.github/factory/tier.ts` |
-| `exploratory` | the owner on the issue, the factory on its pull request | holds the report before any tier; the brief lists it under reports to read | `owner-gate.yml` through `scripts/ci/report-hold.ts` |
-| `merge-report` | the owner, no app | lets a held report be judged and merged from its tier | his GitHub page, read by `report-hold.ts` |
+| `human-approved` | the owner, no app | approves this head; any push removes it. On a `tier:low` pull request already reverted, it lets its kind past the floor again | his GitHub page, read by `owner-gate.yml` and `.github/factory/tier.ts` |
 | `brief` | the factory | the owner's brief, once a day at his hour and when he asks for one; his one comment decides what it lists | `owner-brief.yml`, `dispatch.yml` |
-| `proposed` | an agent, then the owner | marks an issue an agent proposes he start: his brief lists it, his `go` on the brief starts it | `owner-brief.yml`, `dispatch.yml` through `scripts/ci/owner-decision.ts` |
 | `brief-approved` | the factory's App | restarts `owner-gate.yml` on a pull request his brief approved | `dispatch.yml` through `scripts/ci/owner-decision.ts` |
 | `major` | Renovate | marks a major update: the classifier judges it, the owner merges it himself, and a red one gets no repair session | `owner-gate.yml`, `renovate-red.yml`, `owner-brief.ts` |
 | `replacement` | Renovate | marks an update that swaps a dependency: past the floor it goes to the classifier, not straight to `tier:low` | `owner-gate.yml` |

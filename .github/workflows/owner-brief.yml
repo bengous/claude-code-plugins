@@ -1,6 +1,6 @@
 name: Owner brief
 # One issue from github-actions[bot] lists the pull requests ready to merge that wait on the owner's human-approved
-# label, what merged without him since the previous brief, and the issues proposed to start: he looks once per brief,
+# label and what merged without him since the previous brief: he looks once per brief,
 # and owner-mention.yml no longer mentions him on each pull request that waits on his label.
 # One brief a day, at his hour. GitHub serves a schedule a few times a day at hours it chooses, so the end of CI, the
 # review or the owner gate starts this too, and no run is counted on at the hour itself. The settle job: once his hour

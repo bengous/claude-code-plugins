@@ -36,14 +36,6 @@ interface Issue {
   readonly closed_by?: { readonly login: string };
 }
 
-interface IssueEvent {
-  readonly id: number;
-  readonly event: string;
-  readonly label: { readonly name: string };
-  readonly actor: { readonly login: string };
-  readonly performed_via_github_app: { readonly slug: string } | null;
-}
-
 interface Run {
   readonly conclusion: string;
   readonly id: number;
@@ -55,10 +47,6 @@ interface Fixtures {
   /** The newest completed CI run, as the runs endpoint answers. */
   readonly newest: Run;
   readonly open?: readonly Issue[];
-  /** The open issues labelled blocked-by-trunk, as the issues endpoint answers that label. */
-  readonly waiting?: readonly Issue[];
-  /** Each issue's events, by its number, as the events endpoint answers. */
-  readonly events?: Readonly<Record<number, readonly IssueEvent[]>>;
   readonly closed?: readonly Issue[];
 }
 
@@ -100,8 +88,7 @@ async function runStep(
     value:
       | { readonly workflow_runs: readonly Run[] }
       | readonly Issue[]
-      | { readonly number: number }
-      | readonly IssueEvent[],
+      | { readonly number: number },
   ): string => {
     const path = join(bin, `${name}.json`);
     writeFileSync(path, JSON.stringify(value));
@@ -112,12 +99,7 @@ async function runStep(
   const runs = data("runs", { workflow_runs: [fixtures.newest] });
   const open = data("open", fixtures.open ?? []);
   const closed = data("closed", fixtures.closed ?? []);
-  const waiting = data("waiting", fixtures.waiting ?? []);
   const created = data("created", { number: 9 });
-
-  for (const [number, events] of Object.entries(fixtures.events ?? {})) {
-    data(`events-${number}`, events);
-  }
 
   writeFileSync(
     join(bin, "gh"),
@@ -128,9 +110,7 @@ echo >> "${calls}"
 filter=.
 while [ $# -gt 0 ]; do [ "$1" = --jq ] && filter=$2; shift; done
 case "$line" in
-  *"/events?"*) n=\${line#*issues/}; file=${bin}/events-\${n%%/*}.json ;;
   *"status=completed"*) file=${runs} ;;
-  *"labels=blocked-by-trunk"*) file=${waiting} ;;
   *"state=open"*) file=${open} ;;
   *"state=closed"*) file=${closed} ;;
   *"status=success"*) echo '{"workflow_runs":[]}' > ${bin}/none.json; file=${bin}/none.json ;;
@@ -266,99 +246,10 @@ test.each(WORKFLOWS)(
   },
 );
 
-function ready(login: string, app: IssueEvent["performed_via_github_app"] = null): IssueEvent {
-  return {
-    id: 1,
-    event: "labeled",
-    label: { name: "ready" },
-    actor: { login },
-    performed_via_github_app: app,
-  };
-}
-
-function owners(number: number, labels: readonly string[]): Issue {
-  return { ...issue(number, labels), user: { login: "owner" } };
-}
-
-test("a green newest run puts an issue blocked by the red trunk back to work, once", async () => {
-  const { code, calls } = await runStep({
-    newest: GREEN,
-    waiting: [owners(7, ["blocked", "blocked-by-trunk"])],
-    events: { 7: [ready("owner")] },
-  });
-
-  expect(code).toBe(0);
-
-  // The writes and the fire, in order; the read of the issue's events is not one.
-  const seven = calls.filter(
-    (call) =>
-      (call.includes("repos/o/r/issues/7") && !call.includes("/events?")) || call === "curl",
-  );
-
-  expect(seven).toEqual([
-    "gh api -X POST repos/o/r/issues/7/labels -f labels[]=ready --silent",
-    "gh api -X POST repos/o/r/issues/7/comments --silent -f body=The CI workflow is green on dev at abcdef1: https://ci/11. This issue goes back to work.",
-    "curl",
-    "gh api -X DELETE repos/o/r/issues/7/labels/blocked-by-trunk --silent",
-    "gh api -X DELETE repos/o/r/issues/7/labels/blocked --silent",
-  ]);
-});
-
-test("a green newest run leaves an issue blocked for another reason blocked", async () => {
-  const { code, calls } = await runStep({
-    newest: GREEN,
-    // The endpoint filters by label; the step reads the label again.
-    waiting: [owners(8, ["blocked"])],
-  });
-
-  expect(code).toBe(0);
-  expect(calls.filter((call) => call.includes("repos/o/r/issues/8"))).toEqual([]);
-  expect(calls).not.toContain("curl");
-});
-
-test("a green newest run with no issue blocked by the trunk fires nothing", async () => {
+test("a green newest run with no repair issue open writes and fires nothing", async () => {
   const { code, calls } = await runStep({ newest: GREEN });
 
   expect(code).toBe(0);
   expect(calls).not.toContain("curl");
   expect(calls.filter((call) => call.includes("-X "))).toEqual([]);
-});
-
-test("a red newest run restarts no issue blocked by the trunk", async () => {
-  const { calls } = await runStep({
-    newest: { ...GREEN, conclusion: "failure" },
-    open: [issue(3, ["trunk-red", "in-progress"])],
-    waiting: [owners(7, ["blocked", "blocked-by-trunk"])],
-  });
-
-  expect(calls.filter((call) => call.includes("repos/o/r/issues/7"))).toEqual([]);
-});
-
-test("a green newest run leaves blocked an issue the owner never handed to the factory", async () => {
-  const { code, calls, out } = await runStep({
-    newest: GREEN,
-    waiting: [owners(7, ["blocked", "blocked-by-trunk"])],
-    // A ready added through an app under the owner's login, and one of another user: neither hands it over.
-    events: { 7: [ready("owner", { slug: "claude" }), ready("triager")] },
-  });
-
-  expect(code).toBe(0);
-  expect(
-    calls.filter((call) => call.includes("repos/o/r/issues/7") && !call.includes("/events?")),
-  ).toEqual([]);
-  expect(calls).not.toContain("curl");
-  expect(out).toContain("#7 carries blocked-by-trunk but owner never handed it to the factory");
-});
-
-test("a repair issue this repository's workflows labelled ready goes back to work", async () => {
-  const { calls } = await runStep({
-    newest: GREEN,
-    waiting: [issue(8, ["trunk-red", "in-progress", "blocked", "blocked-by-trunk"])],
-    events: { 8: [ready("github-actions[bot]")] },
-  });
-
-  expect(calls).toContainEqual(
-    "gh api -X POST repos/o/r/issues/8/labels -f labels[]=ready --silent",
-  );
-  expect(calls).toContain("curl");
 });

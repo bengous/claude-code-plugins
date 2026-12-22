@@ -135,14 +135,11 @@ describe("evaluate", () => {
     expect(missing({ ...COMPLETE, labels: new Set() })).toEqual([
       "label ready",
       "label in-progress",
-      "label blocked",
-      "label blocked-by-trunk",
       "label needs-human",
       "label trunk-red",
       "label tier:low",
       "label tier:human",
       "label human-approved",
-      "label floor-lifted",
     ]);
     expect(format(evaluate({ ...COMPLETE, labels: new Set() }))).toContain(
       "missing  label human-approved: github.ts apply --repo o/r",
@@ -842,7 +839,7 @@ describe("the environment factory", () => {
 describe("the report's count", () => {
   test("a repository set up counts every kind ok", () => {
     expect(tally(evaluate(COMPLETE))).toBe(
-      "gestures: automatic 20/20 ok, guided 5/5 ok, owner's 45/45 ok",
+      "gestures: automatic 17/17 ok, guided 5/5 ok, owner's 45/45 ok",
     );
   });
 
@@ -852,7 +849,7 @@ describe("the report's count", () => {
     );
 
     expect(report.split("\n").at(-1)).toBe(
-      "gestures: automatic 10/20 ok, guided 3/5 ok, owner's 45/45 ok",
+      "gestures: automatic 10/17 ok, guided 3/5 ok, owner's 45/45 ok",
     );
   });
 });

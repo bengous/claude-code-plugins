@@ -180,8 +180,8 @@ const REASON_MAX = 300;
 
 export const LOW_LABEL = "tier:low";
 
-/** The owner's label on a reverted pull request that lifts its kind off the floor. */
-export const LIFT_LABEL = "floor-lifted";
+/** The owner's label, his yes to a pull request: on a reverted one, since its revert, it lifts its kind off the floor. */
+export const LIFT_LABEL = "human-approved";
 
 const INSTRUCTIONS = /(?:^|\/)(?:CLAUDE|AGENTS)\.md$/u;
 
@@ -536,8 +536,11 @@ export function revertsOf(title: string, body: string, repo: string): Reverts {
   };
 }
 
-/** Whether the owner's own hand, no app behind it, put `LIFT_LABEL` on the pull request and it is still there. */
-export function liftedOf(events: unknown, owner: string | null): boolean {
+/**
+ * Whether the owner's own hand, no app behind it, put `LIFT_LABEL` on the pull request after `since`, when its revert
+ * merged, and it is still there: the same label given before it merged approved it then, and lifts nothing.
+ */
+export function liftedOf(events: unknown, owner: string | null, since: string): boolean {
   if (owner === null || !Array.isArray(events)) return false;
 
   const moves = events
@@ -555,6 +558,7 @@ export function liftedOf(events: unknown, owner: string | null): boolean {
   return (
     last !== undefined &&
     last["event"] === "labeled" &&
+    Date.parse(stringField(last, "created_at") ?? "") > Date.parse(since) &&
     last["performed_via_github_app"] === null &&
     isRecord(last["actor"]) &&
     last["actor"]["login"] === owner
@@ -615,7 +619,7 @@ export function floorOf(files: readonly FileChange[], floor: Floor): Verdict | n
 
     if (again.length > 0) {
       reasons.push(
-        `touches what #${pr}, a low change #${by} reverted, touched: ${named(again)}, until the owner labels #${pr} ${LIFT_LABEL}`,
+        `touches what #${pr}, a low change #${by} reverted, touched: ${named(again)}, until the owner puts ${LIFT_LABEL} on #${pr} itself`,
       );
     }
   }
@@ -924,14 +928,15 @@ export function recordsOf(listing: unknown): readonly Recorded[] {
     .map(({ recorded }) => recorded);
 }
 
-/** A merged pull request the search for reverts found. */
+/** A merged pull request the search for reverts found, with when it merged. */
 export interface Revert {
   readonly number: number;
+  readonly merged: string;
   readonly title: string;
   readonly body: string;
 }
 
-/** The pull requests of `GET /search/issues`, every page in one array of pages, with their title and body. */
+/** The pull requests of `GET /search/issues`, every page in one array of pages, with their title, body and merge. */
 export function searchedOf(pages: unknown): readonly Revert[] {
   if (!Array.isArray(pages)) throw new Error("the search for reverts did not read");
 
@@ -942,17 +947,23 @@ export function searchedOf(pages: unknown): readonly Revert[] {
 
     const items: unknown[] = page["items"];
 
-    return items.flatMap((item) =>
-      isRecord(item) && typeof item["number"] === "number"
-        ? [
-            {
-              number: item["number"],
-              title: stringField(item, "title") ?? "",
-              body: stringField(item, "body") ?? "",
-            },
-          ]
-        : [],
-    );
+    return items.flatMap((item) => {
+      if (!isRecord(item) || typeof item["number"] !== "number") return [];
+
+      const pull = item["pull_request"];
+      const merged = isRecord(pull) ? stringField(pull, "merged_at") : undefined;
+
+      if (merged === undefined) throw new Error(`the revert #${item["number"]} shows no merge`);
+
+      return [
+        {
+          number: item["number"],
+          merged,
+          title: stringField(item, "title") ?? "",
+          body: stringField(item, "body") ?? "",
+        },
+      ];
+    });
   });
 }
 
@@ -993,8 +1004,8 @@ export interface RevertReads {
   readonly pulls: (sha: string) => Promise<readonly number[]>;
   /** Whether a number is a pull request labelled `LOW_LABEL`. */
   readonly low: (pr: number) => Promise<boolean>;
-  /** Whether the owner lifted a pull request with `LIFT_LABEL`. */
-  readonly lifted: (pr: number) => Promise<boolean>;
+  /** Whether the owner lifted a pull request with `LIFT_LABEL` since its revert merged. */
+  readonly lifted: (pr: number, since: string) => Promise<boolean>;
   readonly files: (pr: number) => Promise<readonly FileChange[]>;
 }
 
@@ -1025,7 +1036,7 @@ export async function revertedOf(
       if (!(await heldOr(() => reads.low(pr), false))) continue;
 
       // oxlint-disable-next-line no-await-in-loop -- as above.
-      const [lifted, files] = await Promise.all([reads.lifted(pr), reads.files(pr)]);
+      const [lifted, files] = await Promise.all([reads.lifted(pr, revert.merged), reads.files(pr)]);
 
       if (lifted) continue;
 
@@ -1068,10 +1079,10 @@ async function revertedIn(repo: string, owner: string | null): Promise<readonly 
   return await revertedOf(reverts, repo, {
     pulls: (sha) => ghParsed(["api", `repos/${repo}/commits/${sha}/pulls`], pullsOf),
     low: (pr) => ghParsed(["api", `repos/${repo}/issues/${pr}`], wasLow),
-    lifted: (pr) =>
+    lifted: (pr, since) =>
       ghParsed(
         ["api", `repos/${repo}/issues/${pr}/events?per_page=100`, "--paginate", "--slurp"],
-        (events) => liftedOf(events, owner),
+        (events) => liftedOf(events, owner, since),
       ),
     files: (pr) =>
       ghParsed(

@@ -104,17 +104,8 @@ export interface ApiBriefIssue {
 /** The label of the owner's brief, an issue `owner-brief.ts` opens. */
 export const BRIEF_LABEL = "brief";
 
-/**
- * The label of a pull request that carries a report for the owner to read: `report-hold.ts` holds it, so it never waits
- * on his `human-approved`, and the brief lists it apart.
- */
-export const REPORT_LABEL = "exploratory";
-
-/** The owner's label that lifts a report's hold: it lands as any pull request, from its tier. */
-export const RELEASE_LABEL = "merge-report";
-
 export interface Item {
-  readonly kind: "pull" | "merged" | "issue";
+  readonly kind: "pull" | "merged";
   readonly number: number;
   readonly sha: string | null;
 }
@@ -123,9 +114,9 @@ export interface Item {
 export function itemsOf(body: string): Item[] {
   const outside = body.replaceAll(/^(`{3,})mermaid\n[\s\S]*?^\1$/gmu, "");
 
-  return [...outside.matchAll(/<!-- brief:(pull|merged|issue) (\d+)(?: ([0-9a-f]*))? -->/gu)].map(
+  return [...outside.matchAll(/<!-- brief:(pull|merged) (\d+)(?: ([0-9a-f]*))? -->/gu)].map(
     (match) => ({
-      // SAFETY: the pattern's first group is one of the three kinds.
+      // SAFETY: the pattern's first group is one of the two kinds.
       kind: match[1] as Item["kind"],
       number: Number(match[2]),
       sha: match[3] ?? null,
@@ -159,23 +150,18 @@ export function listsPull(brief: ApiBriefIssue | null, number: number, head: str
 
 /**
  * Whether the open brief asks nothing more of the owner: it lists pull requests, and none is among the `open` ones of
- * its base any more. One that also proposes issues or lists a report to read stays until the next brief, since he can
- * still answer it; so does one that only tells him what merged, which he may not have read.
+ * its base any more. One that only tells him what merged, which he may not have read, stays until the next brief.
  */
 export function isAnswered(
   brief: ApiBriefIssue,
   open: readonly Pick<ApiPull, "number">[],
 ): boolean {
-  const body = brief.body ?? "";
-  const items = itemsOf(body);
-  const pulls = items.filter((item) => item.kind === "pull");
+  const pulls = itemsOf(brief.body ?? "").filter((item) => item.kind === "pull");
 
   return (
     brief.state === "open" &&
     pulls.length > 0 &&
-    !pulls.some((item) => open.some((pull) => pull.number === item.number)) &&
-    !items.some((item) => item.kind === "issue") &&
-    !body.includes("<!-- brief:report ")
+    !pulls.some((item) => open.some((pull) => pull.number === item.number))
   );
 }
 
@@ -357,8 +343,6 @@ export function waitsOnLabel(
     labels.includes("tier:human") &&
     !labels.includes("human-approved") &&
     !labels.includes("needs-human") &&
-    // A report held for him to read waits on his merge-report, not his human-approved; a released one waits as any.
-    !(labels.includes(REPORT_LABEL) && !labels.includes(RELEASE_LABEL)) &&
     !approvedOnBrief(runs) &&
     stateOf("test", runs) === "completed/success" &&
     stateOf("review", runs) === "completed/success" &&
@@ -406,14 +390,6 @@ export function decide(
     // author answers them. GitHub merges an armed one as the last thread is resolved, so his label need not wait.
     if (!green || !gate.startsWith("completed/")) {
       return { kind: "skip", why: `${checks}: ${threads} thread(s) open, not green yet` };
-    }
-
-    // A report held for him to read waits on his merge-report, which no resolution brings.
-    if (labels.includes(REPORT_LABEL) && !labels.includes(RELEASE_LABEL)) {
-      return {
-        kind: "skip",
-        why: `${threads} thread(s) open on a report held for ${RELEASE_LABEL}`,
-      };
     }
 
     if (now.getTime() - greenSince(runs).getTime() < SETTLE_MS) {

@@ -152,7 +152,7 @@ describe("mergeSettings", () => {
       expect.arrayContaining([
         "Bash(gh * --add-label human-approved*)",
         "Bash(gh * --add-label ready)",
-        "Bash(gh api *labels[]=floor-lifted*)",
+        "Bash(gh api *labels[]=human-approved*)",
       ]),
     );
   });

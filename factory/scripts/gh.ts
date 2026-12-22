@@ -7,20 +7,11 @@ const lines = (text: string): string[] => text.split("\n").filter((line) => line
 export const LABELS: readonly { readonly name: string; readonly description: string }[] = [
   { name: "ready", description: "The owner hands this issue to the factory" },
   { name: "in-progress", description: "A factory session works on this issue" },
-  { name: "blocked", description: "Stopped by something outside the issue" },
-  {
-    name: "blocked-by-trunk",
-    description: "Blocked by the red default branch: restarts once it is green",
-  },
-  { name: "needs-human", description: "A bound was reached: the factory stopped" },
+  { name: "needs-human", description: "The factory stopped here: the owner's turn" },
   { name: "trunk-red", description: "The repair issue of a red default branch" },
   { name: "tier:low", description: "The head commit lands once its checks are green" },
   { name: "tier:human", description: "The head commit waits for the owner" },
   { name: "human-approved", description: "The owner approves this pull request's head commit" },
-  {
-    name: "floor-lifted",
-    description: "The owner lets the kind of this reverted low pull request past the floor again",
-  },
 ];
 
 export const REQUIRED_CHECKS: readonly string[] = ["test", "review", "owner-gate"];
