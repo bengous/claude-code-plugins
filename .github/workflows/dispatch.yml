@@ -10,9 +10,10 @@ on:
     types: [created]
 jobs:
   dispatch:
-    # His ready label starts an issue he opened, or one his agents opened under their own identity.
+    # His ready label starts an issue he opened, or one his agents opened under an identity of theirs: the bot of his
+    # machines, or the account of his cloud sessions, `bengous-cloud-agents`, by its id.
     if: >-
-      (github.event_name == 'issues' && github.event.label.name == 'ready' && github.event.sender.login == 'bengous' && (github.event.issue.user.login == 'bengous' || github.event.issue.user.login == 'bengous-local-agents[bot]')) ||
+      (github.event_name == 'issues' && github.event.label.name == 'ready' && github.event.sender.login == 'bengous' && (github.event.issue.user.login == 'bengous' || github.event.issue.user.login == 'bengous-local-agents[bot]' || github.event.issue.user.id == 372393282)) ||
       (github.event_name == 'issue_comment' && !github.event.issue.pull_request && contains(github.event.issue.labels.*.name, 'brief') && github.event.comment.user.login == 'bengous')
     runs-on: ubuntu-latest
     # The App's key, which only a run on dev reaches: an issue's or a comment's event runs on dev.

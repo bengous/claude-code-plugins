@@ -65,6 +65,8 @@ test("the review and the gate read the same author, commits and label, word for 
   expect(judge.env?.["AUTHOR"]).toBe(read.env?.["AUTHOR"]);
   expect(judge.env?.["OWNER"]).toBe(read.env?.["OWNER"]);
   expect(judge.env?.["AGENT"]).toBe(read.env?.["AGENT"]);
+  expect(judge.env?.["AUTHOR_ID"]).toBe(read.env?.["AUTHOR_ID"]);
+  expect(judge.env?.["CLOUD_AGENT_ID"]).toBe(read.env?.["CLOUD_AGENT_ID"]);
 });
 
 test("the moves: the owner's login, Renovate's own commits, his ready label with no app behind it", async () => {
@@ -72,9 +74,12 @@ test("the moves: the owner's login, Renovate's own commits, his ready label with
   const shared = moves(read);
 
   expect(read.env?.["AUTHOR"]).toBe("${{ github.event.pull_request.user.login }}");
+  expect(read.env?.["AUTHOR_ID"]).toBe("${{ github.event.pull_request.user.id }}");
   expect(read.env?.["OWNER"]).toBe("bengous");
   expect(shared).toContain('if [ "$AUTHOR" = "$OWNER" ]; then\nwho=owner');
-  expect(shared).toContain('elif [ "$AUTHOR" = "$AGENT" ]; then\nwho=agent');
+  expect(shared).toContain(
+    'elif [ "$AUTHOR" = "$AGENT" ] || [ "$AUTHOR_ID" = "$CLOUD_AGENT_ID" ]; then\nwho=agent',
+  );
   expect(shared).toContain('elif [ "$AUTHOR" = "renovate[bot]" ]; then');
   expect(shared).toContain(
     'select((.author.login == "renovate[bot]" and .committer.login == "web-flow" and .commit.verification.verified == true) | not)',

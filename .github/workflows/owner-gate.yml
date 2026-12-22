@@ -28,8 +28,11 @@ jobs:
       ACTION: ${{ github.event.action }}
       AUTHOR: ${{ github.event.pull_request.user.login }}
       OWNER: bengous
-      # A second identity the owner's agents write under: its own bot, never his login.
+      # The identities the owner's agents write under, never his login: a bot on his machines, and the account of
+      # his cloud sessions, `bengous-cloud-agents`, by its id, which a rename leaves alone.
       AGENT: bengous-local-agents[bot]
+      AUTHOR_ID: ${{ github.event.pull_request.user.id }}
+      CLOUD_AGENT_ID: "372393282"
     steps:
       # The tier rules, the signer and the reader of the owner's approval on his brief alone, from dev: the pull
       # request's code is never checked out, and no file of
@@ -83,7 +86,7 @@ jobs:
           who=other
           if [ "$AUTHOR" = "$OWNER" ]; then
             who=owner
-          elif [ "$AUTHOR" = "$AGENT" ]; then
+          elif [ "$AUTHOR" = "$AGENT" ] || [ "$AUTHOR_ID" = "$CLOUD_AGENT_ID" ]; then
             who=agent
           elif [ "$AUTHOR" = "renovate[bot]" ]; then
             # Anyone with write access can push to a branch Renovate opened. Renovate commits through
