@@ -90,7 +90,7 @@ afterEach(() => {
 });
 
 interface Run {
-  readonly code: number;
+  readonly code: number | null;
   readonly out: string;
   readonly outputs: Readonly<Record<string, string>>;
 }

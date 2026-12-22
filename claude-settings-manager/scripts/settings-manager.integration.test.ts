@@ -81,7 +81,7 @@ let home = "";
 
 let bin = "";
 
-type Run = { readonly code: number; readonly stdout: string; readonly stderr: string };
+type Run = { readonly code: number | null; readonly stdout: string; readonly stderr: string };
 
 function spawn(argv: string[], cwd: string, extra: Record<string, string> = {}): Run {
   const done = Bun.spawnSync(argv, {
