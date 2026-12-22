@@ -13,6 +13,7 @@ name: Owner mention
 # merge-report gets no such comment. No workflow event reports a resolved thread. On someone else's pull request to a
 # path of CODEOWNERS, GitHub also requires the owner's Approve review, whatever the labels say: the comment asks for
 # it too.
+# It also closes the owner's open brief once none of the pull requests it lists is open any more.
 on:
   workflow_run:
     workflows: ["CI", "Code Review", "Owner gate", "Owner brief"]

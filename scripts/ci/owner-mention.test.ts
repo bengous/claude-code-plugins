@@ -656,6 +656,38 @@ describe("mention", () => {
     ]);
   });
 
+  test("closes the open brief once no pull request it lists is open any more, and only then", async () => {
+    const patches = async (
+      body: string,
+      open: readonly number[],
+      { state = "open", brief = true } = {},
+    ): Promise<string[][]> => {
+      const { gh, calls } = fakeGh({
+        "repos/o/r/issues?state=all&labels=brief": [{ ...briefOn(HEAD), state, body }],
+        "repos/o/r/pulls?state=open&base=dev": [open.map((one) => pull(one, ["tier:low"]))],
+      });
+
+      await mention(gh, "o/r", "bengous", "dev", brief, NOW);
+
+      return calls.filter((call) => call.includes("PATCH"));
+    };
+
+    const two = `<!-- brief:pull 7 ${HEAD} -->\n<!-- brief:pull 8 ${HEAD} -->\n<!-- brief:merged 5 ${HEAD} -->`;
+
+    // 9 is not the brief's: it waits for the next one.
+    expect(await patches(two, [9])).toEqual([
+      ["api", "-X", "PATCH", "repos/o/r/issues/3", "--silent", "-f", "state=closed"],
+    ]);
+    expect(await patches(two, [])).toHaveLength(1);
+    expect(await patches(two, [8, 9])).toEqual([]);
+    expect(await patches(two, [], { state: "closed" })).toEqual([]);
+    expect(await patches(two, [], { brief: false })).toEqual([]);
+    // Something else he may still answer or read: a report, a proposed issue, what merged without him.
+    expect(await patches(`${two}\n<!-- brief:report 9 -->`, [])).toEqual([]);
+    expect(await patches(`${two}\n<!-- brief:issue 4 -->`, [])).toEqual([]);
+    expect(await patches(`<!-- brief:merged 5 ${HEAD} -->`, [])).toEqual([]);
+  });
+
   test("counts the unresolved threads of each ready pull request through GraphQL, across its pages", async () => {
     const { gh, calls } = fakeGh({
       "repos/o/r/pulls?state=open&base=dev": [[pull(7, ["tier:human"])]],
