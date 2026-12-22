@@ -41,6 +41,8 @@ function released(versions: Readonly<Record<string, string>>) {
   const repo = join(root, "released");
 
   gitReadSync(["init", "-q", repo]);
+  // Signing is on globally on the owner's machine.
+  gitReadSync(["-C", repo, "config", "commit.gpgsign", "false"]);
   gitReadSync(["-C", repo, "add", "-A"]);
   gitReadSync([
     "-C",

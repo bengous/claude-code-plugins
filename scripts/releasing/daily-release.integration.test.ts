@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -243,6 +243,49 @@ describe("a scheduled release", () => {
     expect(parseArgs(["--hours", "25", "--tz", "Europe/Paris"])).toBeNull();
     expect(parseArgs(["--dry-run", "extra"])).toBeNull();
   });
+});
+
+test("the install check follows main: due once it moved, a release that then failed included", async () => {
+  // SAFETY: the repository's own workflow, whose jobs carry these fields.
+  const { jobs } = parse(
+    await Bun.file(join(import.meta.dir, "../../.github/workflows/daily-release.yml")).text(),
+  ) as {
+    jobs: {
+      release: { outputs: object; steps: { id?: string; if?: string; run?: string }[] };
+      install: { if: string };
+    };
+  };
+
+  const moved = jobs.release.steps.find(({ id }) => id === "moved");
+
+  expect(moved?.if).toBe("always() && steps.release.outcome != 'skipped'");
+  expect(jobs.release.outputs).toEqual({ published: "${{ steps.moved.outputs.published }}" });
+  expect(jobs.install.if).toBe("always() && needs.release.outputs.published == 'true'");
+
+  const before = git("rev-parse", "HEAD");
+  const output = join(repo, "output");
+
+  git("branch", "-f", "main", before);
+  git("remote", "add", "origin", repo);
+
+  const published = () => {
+    writeFileSync(output, "");
+
+    const { exitCode } = Bun.spawnSync(["bash", "-c", moved?.run ?? "exit 1"], {
+      cwd: repo,
+      env: { ...process.env, BEFORE: before, GITHUB_OUTPUT: output },
+    });
+
+    return { exitCode, output: readFileSync(output, "utf8") };
+  };
+
+  expect(published()).toEqual({ exitCode: 0, output: "published=false\n" });
+
+  git("checkout", "-q", "--detach");
+  git("commit", "-q", "--allow-empty", "-m", "released");
+  git("branch", "-f", "main", "HEAD");
+
+  expect(published()).toEqual({ exitCode: 0, output: "published=true\n" });
 });
 
 test("the workflow runs on no schedule until it is switched on, publishes by hand only when asked, and hands each secret to the one step that needs it", async () => {

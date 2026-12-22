@@ -41,7 +41,7 @@ jobs:
       pull-requests: write
       statuses: read
     outputs:
-      published: ${{ steps.release.outcome == 'success' }}
+      published: ${{ steps.moved.outputs.published }}
     env:
       GH_TOKEN: ${{ github.token }}
       # The day of the changelog's sections and of the one release a day.
@@ -92,6 +92,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           echo "digest=$(tail -n1 "$RUNNER_TEMP/plan.txt" | sed 's/^digest: //')" >> "$GITHUB_OUTPUT"
+          echo "main=$(git rev-parse origin/main)" >> "$GITHUB_OUTPUT"
       - name: Release it
         id: release
         if: steps.due.outputs.due == 'true' && env.PUBLISH == 'true'
@@ -100,12 +101,23 @@ jobs:
           APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
           DIGEST: ${{ steps.plan.outputs.digest }}
         run: bun ./scripts/release.ts --plan "$DIGEST" --app
-  # What a user gets, once it is published: each plugin installed from main by Claude Code, in a config of its own, with
+      # main reaches the users as soon as it moves, a release that then stops on a tag included.
+      - name: Did main move
+        id: moved
+        if: always() && steps.release.outcome != 'skipped'
+        env:
+          BEFORE: ${{ steps.plan.outputs.main }}
+        run: |
+          set -euo pipefail
+          read -r now _ < <(git ls-remote origin refs/heads/main)
+          if [ "$now" = "$BEFORE" ]; then published=false; else published=true; fi
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+  # What a user gets, once main moved: each plugin installed from main by Claude Code, in a config of its own, with
   # no secret in reach. A job of its own, so that re-running it alone releases nothing. Red, it undoes nothing: it names
   # the plugin and what to do.
   install:
     needs: release
-    if: needs.release.outputs.published == 'true'
+    if: always() && needs.release.outputs.published == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
