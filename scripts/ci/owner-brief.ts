@@ -234,7 +234,7 @@ export function notPlayedOf(body: string | null): string[] {
 }
 
 /** A line of a comment that says a part was seen since, with the run that shows it: `Played: <link>`. */
-const PLAYED = /^[-*\s]*Played:.*https:\/\//u;
+const PLAYED = /^[-*\s]*Played\**:.*https:\/\//u;
 
 /** The accounts that write to the repository, as GitHub names them on a comment. */
 const WRITERS = ["OWNER", "COLLABORATOR"];

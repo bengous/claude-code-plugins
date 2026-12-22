@@ -263,6 +263,7 @@ describe("unplayedOf", () => {
     ["no comment", [], ["the workflow"]],
     ["the run that shows it", [comment(`Played: ${RUN}`)], []],
     ["a run in bold, in a list", [comment(`Seen.\n\n- **Played:** [run](${RUN})`)], []],
+    ["labels in bold", [comment(`- **Played**: ${RUN}\n- **Not played**: Windows`)], ["Windows"]],
     ["a word with no run", [comment("Played: yes")], ["the workflow"]],
     ["a run quoted in a sentence", [comment(`Not yet Played: ${RUN}`)], ["the workflow"]],
     ["a collaborator", [comment(`Played: ${RUN}`, "COLLABORATOR")], []],
