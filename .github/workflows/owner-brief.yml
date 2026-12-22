@@ -2,15 +2,15 @@ name: Owner brief
 # One issue from github-actions[bot] lists the pull requests ready to merge that wait on the owner's human-approved
 # label, what merged without him since the previous brief, and the issues proposed to start: he looks once per brief,
 # and owner-mention.yml no longer mentions him on each pull request that waits on his label.
-# No check that turns green tells him, so the end of CI, the review or the owner gate starts this. The settle job ends
-# at once when nothing new waits on his label; else it waits half an hour, so the pull requests that turn green
-# together share one brief, and the brief job posts what still waits then. At the owner's hours a brief also posts with
-# nothing that waits, for the rest of what it lists. The schedule is for a quiet day alone: GitHub may delay or drop a
-# scheduled run, and serves this one a few times a day. scripts/ci/owner-brief.ts, from dev, decides. Repository
-# variables: OWNER_BRIEF set to off turns the brief off and brings the per-PR mention back; OWNER_BRIEF_HOURS
-# (default 9,19) and OWNER_BRIEF_TZ (default Europe/Paris). A run started by hand (workflow_dispatch) decides as a
-# scheduled one; with its input now, it posts with no wait once a pull request waits on his label. When no brief lists
-# a pull request two hours after it turned green, owner-mention.yml mentions him on it again.
+# One brief a day, at his hour. GitHub serves a schedule a few times a day at hours it chooses, so the end of CI, the
+# review or the owner gate starts this too, and no run is counted on at the hour itself. The settle job: once his hour
+# passed with no brief since, the first run posts it, that evening or the next morning; before it, once a pull request
+# waits on his label, the run waits for his hour, five and a half hours at most, and posts then; else it ends at once.
+# scripts/ci/owner-brief.ts, from dev, decides. Repository variables: OWNER_BRIEF set to off turns the brief off and
+# brings the per-PR mention back; OWNER_BRIEF_HOURS (default 19) and OWNER_BRIEF_TZ (default Europe/Paris). A run
+# started by hand (workflow_dispatch) decides as a scheduled one; with its input now, which the owner asks for, it posts
+# with no wait once a pull request waits on his label. When no brief lists a pull request 26 hours after it turned
+# green, owner-mention.yml mentions him on it again.
 on:
   workflow_run:
     workflows: ["CI", "Code Review", "Owner gate"]
@@ -23,8 +23,8 @@ on:
         description: Post now, at any hour, once a pull request waits on the owner's label
         type: boolean
         default: false
-# One batch settles at a time: GitHub keeps the newest run waiting, which reads every pull request again once the brief
-# before it is posted. A run asked for now waits behind none.
+# One run waits for the hour at a time: GitHub keeps the newest one behind it, which finds the brief posted
+# and ends. A run asked for now waits behind none.
 concurrency:
   group: owner-brief-${{ inputs.now && 'now' || 'settle' }}
   cancel-in-progress: false
@@ -33,7 +33,7 @@ env:
   REPO: ${{ github.repository }}
   BRANCH: dev
   OWNER: bengous
-  HOURS: ${{ vars.OWNER_BRIEF_HOURS || '9,19' }}
+  HOURS: ${{ vars.OWNER_BRIEF_HOURS || '19' }}
   ZONE: ${{ vars.OWNER_BRIEF_TZ || 'Europe/Paris' }}
 jobs:
   settle:
@@ -56,7 +56,7 @@ jobs:
             scripts/ci/owner-mention.ts
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@v2.2.0
-      - name: Wait for the pull requests that turn green together
+      - name: Wait for the owner's hour when a pull request waits on him
         id: settle
         run: bun ./scripts/ci/owner-brief.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --hours "$HOURS" --tz "$ZONE" --settle >> "$GITHUB_OUTPUT"
   brief:
@@ -83,4 +83,6 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@v2.2.0
       - name: Post the owner's brief
-        run: bun ./scripts/ci/owner-brief.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --hours "$HOURS" --tz "$ZONE"
+        env:
+          NOW: ${{ inputs.now && '--now' || '' }}
+        run: bun ./scripts/ci/owner-brief.ts --repo "$REPO" --owner "$OWNER" --base "$BRANCH" --hours "$HOURS" --tz "$ZONE" ${NOW:+"$NOW"}

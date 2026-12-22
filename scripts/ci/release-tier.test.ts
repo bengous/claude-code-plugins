@@ -10,7 +10,7 @@ import {
   isRelease,
   judge,
   parseArgs,
-  tierOf,
+  reasonOf,
 } from "./release-tier.ts";
 
 const HEAD = "a".repeat(40);
@@ -35,6 +35,12 @@ const MANIFEST = patch(
   ' "name": "atlas",',
   '-  "version": "0.2.3",',
   '+  "version": "0.2.4",',
+);
+
+const GIT_MANIFEST = patch(
+  "git/.claude-plugin/plugin.json",
+  '-  "version": "1.9.12",',
+  '+  "version": "1.10.0",',
 );
 
 const CATALOG = patch(
@@ -64,7 +70,9 @@ const RELEASE = [MANIFEST, CATALOG, README, CHANGELOG, FIRST_CHANGELOG];
 describe("the files of a release", () => {
   test("versions raised and changelog sections added are what it writes", () => {
     expect(RELEASE.map((file) => foreignTo(file))).toEqual(RELEASE.map(() => null));
-    expect(tierOf([BY_THE_APP], RELEASE)).toHaveProperty("tier", "low");
+    expect(reasonOf([BY_THE_APP], [...RELEASE, GIT_MANIFEST])).toBe(
+      "a release, which publishes atlas 0.2.4, git 1.10.0 and changes nothing else: its page says what to look at first",
+    );
   });
 
   test.each<readonly [string, ApiFile]>([
@@ -93,9 +101,11 @@ describe("the files of a release", () => {
     ["a changelog renamed", { ...CHANGELOG, status: "renamed" }],
     ["a manifest added", { ...MANIFEST, status: "added" }],
     ["a file GitHub gives no diff of", { filename: "git/CHANGELOG.md", status: "modified" }],
-  ])("%s holds it for the owner", (_, file) => {
+  ])("%s is named as what no release writes", (_, file) => {
     expect(foreignTo(file)).toStartWith(file.filename);
-    expect(tierOf([BY_THE_APP], [...RELEASE, file])).toHaveProperty("tier", "human");
+    expect(reasonOf([BY_THE_APP], [...RELEASE, file])).toStartWith(
+      `a release that holds more than one: ${file.filename}`,
+    );
   });
 });
 
@@ -106,8 +116,8 @@ describe("the commits of a release", () => {
     ["one with no GitHub account", [{ ...BY_THE_APP, author: null }]],
     ["one pushed, not written by GitHub", [{ ...BY_THE_APP, committer: { login: FACTORY_APP } }]],
     ["one unsigned", [{ ...BY_THE_APP, commit: { verification: { verified: false } } }]],
-  ])("%s holds it for the owner", (_, commits) => {
-    expect(tierOf(commits, RELEASE)).toHaveProperty("tier", "human");
+  ])("%s is named", (_, commits) => {
+    expect(reasonOf(commits, RELEASE)).toStartWith("a release with a commit");
   });
 });
 
@@ -134,7 +144,7 @@ const at = (served: Routes) =>
 
 describe("the judgement at a head", () => {
   test("reads the pull request's commits and files", async () => {
-    expect(await at(routes(PULL))).toHaveProperty("tier", "low");
+    expect(await at(routes(PULL))).toStartWith("a release, which publishes atlas 0.2.4 and");
   });
 
   test("says nothing of a pull request that is no release, or that moved past the head", async () => {
@@ -142,10 +152,10 @@ describe("the judgement at a head", () => {
     expect(await at(routes({ ...PULL, head: { ...PULL.head, sha: "b".repeat(40) } }))).toBeNull();
   });
 
-  test("is human when its files do not read", async () => {
+  test("says so when its files do not read", async () => {
     const { [`GET ${PULL_URL}/files?per_page=100`]: _, ...rest } = routes(PULL);
 
-    expect(await at(rest)).toHaveProperty("tier", "human");
+    expect(await at(rest)).toStartWith("a release that does not read: ");
   });
 });
 

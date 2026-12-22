@@ -22,8 +22,12 @@ import {
   settle,
   titleOf,
   isEmpty,
+  MAX_WAIT_MS,
+  notPlayedOf,
+  ownersCallsOf,
   reportsOf,
   unreadyOf,
+  untilNextHour,
 } from "./owner-brief.ts";
 import {
   type ApiBriefIssue,
@@ -31,9 +35,12 @@ import {
   type ApiThreadPage,
   type Gh,
   itemsOf,
-  SETTLE_MS,
   waitsOnLabel,
 } from "./owner-mention.ts";
+
+const HOUR_MS = 60 * 60 * 1000;
+
+const DAY_MS = 24 * HOUR_MS;
 
 const HEAD = "abc1230000000000000000000000000000000000";
 
@@ -72,6 +79,7 @@ function closed(
     title: `Merged ${number}`,
     html_url: `https://github.com/o/r/pull/${number}`,
     updated_at: merged_at ?? "2026-12-03T05:00:00Z",
+    body: null,
     merged_at,
     merge_commit_sha: MERGE,
     labels: labels.map((name) => ({ name })),
@@ -211,6 +219,36 @@ describe("reasonOf and diagramsOf", () => {
   });
 });
 
+describe("ownersCallsOf and notPlayedOf", () => {
+  test("read each line of a body that leads with the words, a bullet or a bold lead-in aside", () => {
+    const body = [
+      "**Decided**",
+      "",
+      "- Owner's call: the pane stays closed by default",
+      "- **Owner’s call:** one key instead of two",
+      "- **Not played**: the live session",
+      "The owner's call: not a line of its own",
+    ].join("\r\n");
+
+    expect(ownersCallsOf(body)).toEqual([
+      "the pane stays closed by default",
+      "one key instead of two",
+    ]);
+    expect(notPlayedOf(body)).toEqual(["the live session"]);
+    expect(ownersCallsOf(null)).toEqual([]);
+  });
+
+  test.each<[string, string | null, string[]]>([
+    ["at the end of a line", "51 pass. Not played: a real model.", ["a real model."]],
+    ["with a word more", "Not played here: Windows", ["Windows"]],
+    ["in a table", "| the live flow | not played: no login |", ["what its page names under Proof"]],
+    ["nothing left unplayed", "Every case ran.", []],
+    ["no body", null, []],
+  ])("what was not played, %s", (_, body, expected) => {
+    expect(notPlayedOf(body)).toEqual(expected);
+  });
+});
+
 describe("mergedSince, unreadyOf and proposedOf", () => {
   const since = new Date("2026-12-02T18:00:00Z");
 
@@ -264,23 +302,45 @@ describe("mergedSince, unreadyOf and proposedOf", () => {
   });
 });
 
+const at = (time: string): Date => new Date(time);
+
 describe("due", () => {
   const hours = [9, 19];
   const zone = "Europe/Paris";
 
-  test("at one of the owner's hours, in his zone, with no brief since that hour began", () => {
-    // 08:07 UTC is 09:07 in Paris in December.
-    expect(due(new Date("2026-12-03T08:07:00Z"), hours, zone, null)).toBe(true);
-    expect(
-      due(new Date("2026-12-03T08:07:00Z"), hours, zone, new Date("2026-12-02T18:07:00Z")),
-    ).toBe(true);
+  test("once the hour passed in his zone, until a brief comes", () => {
+    // 18:07 UTC is 19:07 in Paris in December.
+    const evening = at("2026-12-03T18:07:00Z");
+
+    expect(due(evening, [19], zone, null)).toBe(true);
+    expect(due(evening, [19], zone, at("2026-12-02T18:07:00Z"))).toBe(true);
+    expect(due(at("2026-12-03T18:40:00Z"), [19], zone, evening)).toBe(false);
   });
 
-  test("not at another hour, and not twice in the same hour", () => {
-    expect(due(new Date("2026-12-03T09:07:00Z"), hours, zone, null)).toBe(false);
-    expect(
-      due(new Date("2026-12-03T08:40:00Z"), hours, zone, new Date("2026-12-03T08:07:00Z")),
-    ).toBe(false);
+  test("one he asked for before the hour does not stand for the hour's", () => {
+    expect(due(at("2026-12-03T18:07:00Z"), [19], zone, at("2026-12-03T17:50:00Z"))).toBe(true);
+  });
+
+  test("an evening GitHub served no run in is caught up by the first run after it, the next morning too", () => {
+    const last = at("2026-12-02T18:00:00Z");
+
+    expect(due(at("2026-12-03T17:59:00Z"), [19], zone, last)).toBe(false);
+    expect(due(at("2026-12-03T22:50:00Z"), [19], zone, last)).toBe(true);
+    expect(due(at("2026-12-04T06:00:00Z"), [19], zone, last)).toBe(true);
+    // Caught up in the morning, the next one is the evening's.
+    expect(due(at("2026-12-04T09:00:00Z"), [19], zone, at("2026-12-04T06:00:00Z"))).toBe(false);
+    expect(due(at("2026-12-04T18:00:00Z"), [19], zone, at("2026-12-04T06:00:00Z"))).toBe(true);
+  });
+
+  test("each of several hours has its own", () => {
+    expect(due(at("2026-12-03T08:07:00Z"), hours, zone, at("2026-12-02T18:07:00Z"))).toBe(true);
+    expect(due(at("2026-12-03T10:07:00Z"), hours, zone, at("2026-12-03T08:07:00Z"))).toBe(false);
+  });
+
+  test("the wait until the next hour is his zone's, never null", () => {
+    expect(untilNextHour(at("2026-12-03T17:59:30Z"), { hours: [19], tz: zone })).toBe(30_000);
+    expect(untilNextHour(at("2026-12-03T18:00:00Z"), { hours: [19], tz: zone })).toBe(DAY_MS);
+    expect(untilNextHour(at("2026-12-03T10:00:00Z"), { hours, tz: zone })).toBe(8 * HOUR_MS);
   });
 
   test("the title names the owner's date and hour", () => {
@@ -306,7 +366,9 @@ describe("render and itemsOf", () => {
       },
       { number: 8, title: "No diagram", url: "u8", head: OTHER, reason: null, diagrams: [] },
     ],
-    merged: [{ number: 1, title: "Merged", url: "u1", sha: MERGE }],
+    merged: [
+      { number: 1, title: "Merged", url: "u1", sha: MERGE, calls: ["off by default, for @all"] },
+    ],
     proposed: [{ number: 10, title: "Issue", url: "u10" }],
     others: 61,
     reports: [{ number: 12, title: "Report", url: "u12" }],
@@ -324,6 +386,7 @@ describe("render and itemsOf", () => {
     );
     expect(body).toContain("The gate gave no reason.");
     expect(body).toContain("## Merged without you (1)");
+    expect(body).toContain("\n  - Your call: off by default, for &#64;all\n");
     expect(body).toContain("## Issues proposed to start (1)");
   });
 
@@ -404,7 +467,7 @@ describe("render and itemsOf", () => {
             diagrams: [{ label: null, text: diagram }],
           },
         ],
-        merged: [{ number: 1, title: forged, url: "u1", sha: MERGE }],
+        merged: [{ number: 1, title: forged, url: "u1", sha: MERGE, calls: [forged] }],
         proposed: [],
         others: 0,
         reports: [],
@@ -500,7 +563,16 @@ const ARGS: Args = {
   hours: [9, 19],
   tz: "Europe/Paris",
   settle: false,
+  now: false,
 };
+
+/** The hours the workflow gives. */
+const EVENING: Args = { ...ARGS, hours: [19] };
+
+/** A brief the owner asks for. */
+const ASKED: Args = { ...EVENING, now: true };
+
+const AT_SEVEN_PM = new Date("2026-12-03T18:00:00Z");
 
 const AT_NINE = new Date("2026-12-03T08:07:00Z");
 
@@ -605,19 +677,19 @@ describe("brief", () => {
     expect(calls.filter((call) => call.includes("POST") || call.includes("PATCH"))).toEqual([]);
   });
 
-  test("outside the owner's hours, posts once a pull request waits on his label", async () => {
+  test("asked for before the owner's hour, posts once a pull request waits on his label", async () => {
     const { gh, calls } = fakeGh(READY);
 
-    expect(await brief(gh, ARGS, AT_ELEVEN)).toBe(
+    expect(await brief(gh, ASKED, AT_ELEVEN)).toBe(
       "posted #900: 1 waiting, 1 merged, 1 proposed, 1 other issues, 0 reports",
     );
     expect(calls.find((call) => call.includes("POST"))).toContain("title=Brief 2026-12-03 11:00");
   });
 
-  test("outside the owner's hours, posts nothing when no pull request waits on his label", async () => {
+  test("asked for before the owner's hour, posts nothing when no pull request waits on his label", async () => {
     const { gh, calls } = fakeGh(QUIET);
 
-    expect(await brief(gh, ARGS, AT_ELEVEN)).toBe("nothing waits on bengous: no brief");
+    expect(await brief(gh, ASKED, AT_ELEVEN)).toBe("nothing waits on bengous: no brief");
     expect(calls.filter((call) => call.includes("POST") || call.includes("PATCH"))).toEqual([]);
   });
 
@@ -632,18 +704,18 @@ describe("brief", () => {
   });
 
   test.each(["open", "closed"])(
-    "outside the owner's hours, posts nothing when the newest brief, %s, lists each waiting pull request at its head, and posts once one moved",
+    "asked for before the owner's hour, posts nothing when the newest brief, %s, lists each waiting pull request at its head, and posts once one moved",
     async (state) => {
       const listed = listing(HEAD, state);
 
-      expect(await brief(listed.gh, ARGS, AT_ELEVEN)).toBe(
+      expect(await brief(listed.gh, ASKED, AT_ELEVEN)).toBe(
         "every pull request that waits is in #501 already: no brief",
       );
       expect(
         listed.calls.filter((call) => call.includes("POST") || call.includes("PATCH")),
       ).toEqual([]);
 
-      expect(await brief(listing(MERGE, state).gh, ARGS, AT_ELEVEN)).toStartWith("posted #900:");
+      expect(await brief(listing(MERGE, state).gh, ASKED, AT_ELEVEN)).toStartWith("posted #900:");
     },
   );
 });
@@ -652,7 +724,7 @@ describe("brief", () => {
 async function settled(fake: FakeGh, now: Date): Promise<{ post: boolean; slept: number[] }> {
   const slept: number[] = [];
 
-  const { post } = await settle(fake.gh, ARGS, now, (ms) => {
+  const { post } = await settle(fake.gh, EVENING, now, (ms) => {
     slept.push(ms);
 
     return Promise.resolve();
@@ -662,48 +734,67 @@ async function settled(fake: FakeGh, now: Date): Promise<{ post: boolean; slept:
 }
 
 describe("settle", () => {
-  test("a pull request that starts to wait on his label leaves the others half an hour to join its brief", async () => {
-    expect(await settled(fakeGh(READY), AT_ELEVEN)).toEqual({ post: true, slept: [SETTLE_MS] });
+  const EVENING_BEFORE = { ...READY, "repos/o/r/issues?state=all&labels=brief": [previousBrief] };
+
+  const QUIET_BEFORE = { ...QUIET, "repos/o/r/issues?state=all&labels=brief": [previousBrief] };
+
+  test("a pull request that waits on his label has the run wait for his hour, and post then", async () => {
+    // 15:00 in Paris.
+    expect(await settled(fakeGh(EVENING_BEFORE), new Date("2026-12-03T14:00:00Z"))).toEqual({
+      post: true,
+      slept: [4 * HOUR_MS],
+    });
   });
 
-  test("nothing waits on his label: no brief, and no wait", async () => {
-    expect(await settled(fakeGh(QUIET), AT_ELEVEN)).toEqual({ post: false, slept: [] });
+  test("the hour is further than a job lasts: a later run has the brief", async () => {
+    expect(await settled(fakeGh(EVENING_BEFORE), AT_ELEVEN)).toEqual({ post: false, slept: [] });
+    expect(
+      (await settled(fakeGh(EVENING_BEFORE), new Date(AT_SEVEN_PM.getTime() - MAX_WAIT_MS))).post,
+    ).toBe(true);
   });
 
-  test("the newest brief lists it at its head, open or closed: no brief; once it moved, one", async () => {
-    const one = { "repos/o/r/pulls?state=open&base=dev": [[open(7, ["tier:human"])]] };
-
-    for (const state of ["open", "closed"]) {
-      expect(await settled(listing(HEAD, state, one), AT_ELEVEN)).toEqual({
-        post: false,
-        slept: [],
-      });
-      expect((await settled(listing(MERGE, state, one), AT_ELEVEN)).post).toBe(true);
-    }
+  test("nothing waits on his label: no wait", async () => {
+    expect(await settled(fakeGh(QUIET_BEFORE), new Date("2026-12-03T14:00:00Z"))).toEqual({
+      post: false,
+      slept: [],
+    });
   });
 
   test("a review thread still open starts the wait too: no event tells when it is resolved", async () => {
     const threaded = fakeGh({
-      ...READY,
+      ...EVENING_BEFORE,
       "repos/o/r/pulls?state=open&base=dev": [[open(6, ["tier:human"])]],
     });
 
-    expect(await settled(threaded, AT_ELEVEN)).toEqual({ post: true, slept: [SETTLE_MS] });
-    // The thread still open once the wait is over: the brief leaves it out, and nothing posts.
-    expect(await brief(threaded.gh, ARGS, AT_ELEVEN)).toBe("nothing waits on bengous: no brief");
+    expect((await settled(threaded, new Date("2026-12-03T14:00:00Z"))).post).toBe(true);
   });
 
-  test("at one of the owner's hours the brief that is due posts with no wait, once", async () => {
-    expect(await settled(fakeGh(QUIET), AT_NINE)).toEqual({ post: true, slept: [] });
+  test("past his hour with no brief since, the first run posts at once, that evening or the next morning", async () => {
+    for (const time of ["2026-12-03T18:00:00Z", "2026-12-03T22:50:00Z", "2026-12-04T06:00:00Z"]) {
+      expect(await settled(fakeGh(QUIET_BEFORE), new Date(time))).toEqual({
+        post: true,
+        slept: [],
+      });
+    }
+  });
 
+  test("the day's brief came: no other until the next evening, whatever turns green", async () => {
     const came = fakeGh({
-      ...QUIET,
+      ...READY,
       "repos/o/r/issues?state=all&labels=brief": [
-        { ...previousBrief, created_at: "2026-12-03T08:01:00Z" },
+        { ...previousBrief, created_at: "2026-12-03T18:01:00Z" },
       ],
     });
 
-    expect(await settled(came, AT_NINE)).toEqual({ post: false, slept: [] });
+    expect(await settled(came, new Date("2026-12-03T18:30:00Z"))).toEqual({
+      post: false,
+      slept: [],
+    });
+    // Two runs found it due: the second, which reads GitHub again, posts none.
+    expect(await brief(came.gh, EVENING, new Date("2026-12-03T18:30:00Z"))).toBe(
+      "a brief came since the owner's last hour: no brief",
+    );
+    expect(came.calls.filter((call) => call.includes("POST"))).toEqual([]);
   });
 });
 
@@ -727,7 +818,8 @@ describe("parseArgs", () => {
     expect(parseArgs([...args.slice(0, 7), "nine", "--tz", "UTC"])).toBeNull();
     expect(parseArgs([...args, "UTC", "extra"])).toBeNull();
     expect(parseArgs([...args, "Europe/Paris", "--settle"])).toEqual({ ...ARGS, settle: true });
-    expect(parseArgs([...args, "Europe/Paris", "--settle", "--settle"])).toBeNull();
+    expect(parseArgs([...args, "Europe/Paris", "--now"])).toEqual({ ...ARGS, now: true });
+    expect(parseArgs([...args, "Europe/Paris", "--settle", "--now"])).toBeNull();
   });
 });
 
@@ -756,6 +848,7 @@ interface Workflow {
           readonly id?: string;
           readonly uses?: string;
           readonly run?: string;
+          readonly env?: Readonly<Record<string, string>>;
           readonly with?: Readonly<Record<string, string>>;
         }[];
       }
@@ -794,12 +887,12 @@ describe("owner-brief.yml", () => {
       },
     });
     expect(workflow.env).toMatchObject({
-      HOURS: "${{ vars.OWNER_BRIEF_HOURS || '9,19' }}",
+      HOURS: "${{ vars.OWNER_BRIEF_HOURS || '19' }}",
       ZONE: "${{ vars.OWNER_BRIEF_TZ || 'Europe/Paris' }}",
     });
   });
 
-  test("a run settles, then posts, both from dev, unless OWNER_BRIEF is off", async () => {
+  test("a run waits for the hour, then posts, both from dev, unless OWNER_BRIEF is off", async () => {
     const { settle: settles, brief: posts } = (await workflowOf("owner-brief.yml")).jobs;
 
     for (const job of [settles, posts]) {
@@ -819,10 +912,13 @@ describe("owner-brief.yml", () => {
     });
     expect(posts?.needs).toBe("settle");
     expect(posts?.permissions).toMatchObject({ issues: "write", checks: "read" });
-    expect(posts?.steps?.at(-1)?.run).toBe(RUN);
+    expect(posts?.steps?.at(-1)).toMatchObject({
+      env: { NOW: "${{ inputs.now && '--now' || '' }}" },
+      run: `${RUN} \${NOW:+"$NOW"}`,
+    });
   });
 
-  test("a run asked for now skips the wait, waits behind no batch that settles, and never posts beside another", async () => {
+  test("a run asked for now skips the wait, waits behind no run that waits for the hour, and never posts beside another", async () => {
     const workflow = await workflowOf("owner-brief.yml");
 
     expect(workflow.jobs["settle"]?.if).toBe("vars.OWNER_BRIEF != 'off' && !inputs.now");

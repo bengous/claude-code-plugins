@@ -54,7 +54,7 @@ const briefOn = (head: string): ApiBriefIssue => ({
 
 /** The checks of a pull request whose `test` turned green long ago, and its `review` at `at`. */
 const greenAt = (at: string) => [
-  run("test", "success", { completed_at: "2026-12-04T06:00:00Z" }),
+  run("test", "success", { completed_at: "2026-12-03T06:00:00Z" }),
   run("review", "success", { completed_at: at }),
   run("owner-gate", "failure", { completed_at: at }),
 ];
@@ -310,14 +310,14 @@ describe("decide", () => {
     expect(decide(pull(7, ["tier:low"]), allGreen(), [], "bengous", LISTED).kind).toBe("mention");
   });
 
-  test("with the brief on, no brief lists it at its head: its mention comes back two hours after it turned green, and says so", () => {
+  test("with the brief on, no brief lists it at its head: its mention comes back 26 hours after it turned green, past the day's brief, and says so", () => {
     for (const newest of [null, briefOn(EARLIER)]) {
       const brief = { newest };
 
       expect(
         decide(
           pull(7, ["tier:human"]),
-          greenAt("2026-12-04T07:16:00Z"),
+          greenAt("2026-12-03T07:16:00Z"),
           [],
           "bengous",
           brief,
@@ -332,7 +332,7 @@ describe("decide", () => {
 
       const late = decide(
         pull(7, ["tier:human"]),
-        greenAt("2026-12-04T07:15:00Z"),
+        greenAt("2026-12-03T07:15:00Z"),
         [],
         "bengous",
         brief,
@@ -342,14 +342,14 @@ describe("decide", () => {
       );
 
       expect(late.kind === "mention" && late.body).toContain(
-        "waits on your `human-approved` label alone, and no brief lists it though it is green since 2026-12-04T07:15:00.000Z",
+        "waits on your `human-approved` label alone, and no brief lists it though it is green since 2026-12-03T07:15:00.000Z",
       );
       expect(late.kind === "mention" && late.body).toContain(markerOf(HEAD));
     }
   });
 
   test("with the brief on, one its open threads held gets no late mention: it waits on the label only since the last was resolved", () => {
-    const long = greenAt("2026-12-04T06:00:00Z");
+    const long = greenAt("2026-12-03T06:00:00Z");
     const brief = { newest: null };
     const pr = pull(7, ["tier:human"]);
 
@@ -640,7 +640,7 @@ describe("mention", () => {
   });
 
   test("with the brief on, it reads the newest brief and mentions only when that brief leaves out a pull request long green", async () => {
-    const long = green().map((one) => ({ ...one, completed_at: "2026-12-04T06:00:00Z" }));
+    const long = green().map((one) => ({ ...one, completed_at: "2026-12-03T06:00:00Z" }));
 
     const answers = (head: string) => ({
       "repos/o/r/issues?state=all&labels=brief": [briefOn(head)],
