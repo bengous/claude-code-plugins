@@ -40,6 +40,8 @@ jobs:
       contents: write
       pull-requests: write
       statuses: read
+    outputs:
+      published: ${{ steps.release.outcome == 'success' }}
     env:
       GH_TOKEN: ${{ github.token }}
       # The day of the changelog's sections and of the one release a day.
@@ -91,9 +93,31 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           echo "digest=$(tail -n1 "$RUNNER_TEMP/plan.txt" | sed 's/^digest: //')" >> "$GITHUB_OUTPUT"
       - name: Release it
+        id: release
         if: steps.due.outputs.due == 'true' && env.PUBLISH == 'true'
         env:
           APP_ID: ${{ secrets.AGENTS_APP_ID }}
           APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
           DIGEST: ${{ steps.plan.outputs.digest }}
         run: bun ./scripts/release.ts --plan "$DIGEST" --app
+  # What a user gets, once it is published: each plugin installed from main by Claude Code, in a config of its own, with
+  # no secret in reach. A job of its own, so that re-running it alone releases nothing. Red, it undoes nothing: it names
+  # the plugin and what to do.
+  install:
+    needs: release
+    if: needs.release.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Set up tools (bun, claude via mise)
+        uses: jdx/mise-action@v5.6.2
+        with:
+          install_args: bun claude
+      - name: Install every plugin as a user does
+        run: bun ./scripts/releasing/check-install.ts "$GITHUB_REPOSITORY#main"
