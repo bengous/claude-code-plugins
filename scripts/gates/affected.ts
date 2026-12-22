@@ -86,7 +86,7 @@ const UNOWNED = ["docs/", "scripts/", ".claude/", ".claude-plugin/", ".github/",
 const READ_BY: readonly (readonly [prefix: string, readers: readonly Unit[]])[] = [
   ["scripts/", [HOOKS_UNIT]],
   [".github/", [HOOKS_UNIT, "factory"]],
-  [".claude/hooks/cloud-tools.sh", ["factory"]],
+  [".claude/hooks/", ["factory"]],
   [SETTINGS, ["factory"]],
   ["docs/repo-ops/git.md", ["github-flow"]],
   ["agent-hooks/core/", [HOOKS_UNIT]],

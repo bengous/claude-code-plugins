@@ -23,7 +23,7 @@ const NO_ACTIONS = {};
 describe("classify", () => {
   const rows: [string, PathClass][] = [
     ["archive/claude-orchestration/old.test.ts", { kind: "none" }],
-    [".claude/hooks/guard-git-push.ts", { kind: "units", units: [".claude/hooks"] }],
+    [".claude/hooks/guard-git-push.ts", { kind: "units", units: [".claude/hooks", "factory"] }],
     ["README.md", { kind: "gates" }],
     ["docs/repo-ops/checks.md", { kind: "gates" }],
     [".claude-plugin/marketplace.json", { kind: "gates" }],
@@ -39,6 +39,7 @@ describe("classify", () => {
     [".claude/__settings.jsonc", { kind: "gates" }],
     [".claude/rule-registry.ts", { kind: "gates" }],
     [".claude/hooks/cloud-tools.sh", { kind: "units", units: [".claude/hooks", "factory"] }],
+    [".claude/hooks/stop-publish.ts", { kind: "units", units: [".claude/hooks", "factory"] }],
     ["docs/repo-ops/git.md", { kind: "units", units: ["github-flow"] }],
     ["git-sweep/scripts/proofs.ts", { kind: "units", units: ["git-sweep", ".claude/hooks"] }],
     ["agent-hooks/core/util/json.ts", { kind: "units", units: ["agent-hooks", ".claude/hooks"] }],
