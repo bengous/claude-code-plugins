@@ -4,7 +4,9 @@
   // ─────────────────────────────────────────────────────────────────────────
   // Git & Output
   // ─────────────────────────────────────────────────────────────────────────
-  "includeCoAuthoredBy": false,  // Don't add "Co-authored-by: Claude" to commits
+  // No signature on commits and pull requests. Spelled out, not `false`: a
+  // Claude Code before 2.1.281 skips a whole settings file that holds `false`.
+  "attribution": { "commit": "", "pr": "", "sessionUrl": false },
 
   // ─────────────────────────────────────────────────────────────────────────
   // Model & Thinking

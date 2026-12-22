@@ -288,7 +288,7 @@ describe("cloud-tools.sh", () => {
 });
 
 /** The programs `setup.sh` starts beside the five each test stubs. */
-const SETUP_PROGRAMS = ["mktemp", "rm", "tee"] as const;
+const SETUP_PROGRAMS = ["mktemp", "rm", "tee", "dirname", "jq", "cp"] as const;
 
 /** `setup.sh` as the clone holds it. */
 const setupText = (): string => readFileSync(join(REPOSITORY, SETUP), "utf8");
@@ -300,8 +300,9 @@ const setupText = (): string => readFileSync(join(REPOSITORY, SETUP), "utf8");
  * answers as the test says.
  */
 async function runSetup(env: Record<string, string> = {}) {
-  const copy = join(root, "setup-as-claude-ai-runs-it.sh");
+  const copy = join(project, TOOLS, "setup-as-claude-ai-runs-it.sh");
 
+  mkdirSync(join(project, ".claude/hooks"), { recursive: true });
   writeFileSync(copy, asClaudeAiHoldsIt(setupText()));
 
   linkPrograms(SETUP_PROGRAMS);
@@ -319,6 +320,13 @@ async function runSetup(env: Record<string, string> = {}) {
 
   return { exitCode, log: readFileSync(join(home, ".cloud-env-setup.log"), "utf8") };
 }
+
+/** A call of the user settings `setup.sh` writes. */
+const threadHook = (args: string) => {
+  const script = `'${realpathSync(project)}/.claude/hooks/thread-hook.sh'`;
+
+  return { type: "command", command: `[ ! -f ${script} ] || bash ${script} ${args}` };
+};
 
 describe("setup.sh", () => {
   test("records the digest cloud-tools.sh takes of the clone's file, which then has nothing to say", async () => {
@@ -341,6 +349,36 @@ describe("setup.sh", () => {
     expect(readFileSync(join(home, ".config/mise/config.toml"), "utf8")).toBe(
       '[settings]\nyes = true\ntrusted_config_paths = ["/"]\ndisable_tools = ["claude"]\n',
     );
+  });
+
+  test("adds the threads' hooks and an empty attribution to the user settings, and keeps the rest", async () => {
+    const settings = join(home, ".claude/settings.json");
+    const enabledPlugins = { "github-flow@bengous-plugins": true };
+
+    mkdirSync(join(home, ".claude"));
+    writeFileSync(settings, JSON.stringify({ enabledPlugins, attribution: { pr: "old" } }));
+
+    await runSetup();
+
+    const written: unknown = JSON.parse(readFileSync(settings, "utf8"));
+
+    expect(written).toEqual({
+      enabledPlugins,
+      attribution: { commit: "", pr: "", sessionUrl: false },
+      hooks: {
+        SessionStart: [
+          { hooks: [{ ...threadHook("cloud-tools.sh"), timeout: 240 }] },
+          { hooks: [threadHook("require-verify.sh start")] },
+        ],
+        PreToolUse: [
+          {
+            matcher: "Bash",
+            hooks: [{ ...threadHook("require-verify.sh stop"), if: "Bash(git *)" }],
+          },
+        ],
+        PostToolUse: [{ matcher: "Skill", hooks: [threadHook("require-verify.sh record")] }],
+      },
+    });
   });
 
   test("installs the github-flow plugin of the released marketplace for the sessions", async () => {
