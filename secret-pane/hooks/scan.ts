@@ -102,8 +102,11 @@ function expanded(path: string, home: string | undefined): string | undefined {
   return path.startsWith("~") ? undefined : path;
 }
 
+/** Led by `/`, or by a drive of Windows. */
+const ABSOLUTE = /^(?:\/|[A-Za-z]:[\\/])/u;
+
 function joined(dir: string | undefined, path: string): string {
-  return dir === undefined || path.startsWith("/") ? path : `${dir}/${path}`;
+  return dir === undefined || ABSOLUTE.test(path) ? path : `${dir}/${path}`;
 }
 
 /** Each argument of a gh command that may name a file it reads: `@file`, `name=@file` and `--option=file` included. */
@@ -236,6 +239,55 @@ export function scanTargets(command: string, home: string | undefined): readonly
   }
 
   return [...targets.values()];
+}
+
+/**
+ * The targets with each path from `/` in the spelling git and the file system of Windows read: `C:/x`
+ * for the `/c/x` of Git Bash. Git for Windows ships the tool that translates, `cygpath`, and its own
+ * shell, the one an alias runs in, finds it. A path it gives no answer for leaves the target unknown.
+ */
+export async function inWindowsSpelling(
+  host: Host,
+  targets: readonly ScanTarget[],
+): Promise<readonly ScanTarget[]> {
+  const pathsOf = (target: ScanTarget): readonly string[] =>
+    target.kind === "unknown"
+      ? []
+      : // A gh argument may be a text of several lines, which names no file.
+        [target.dir ?? "", ...target.options, ...target.files].filter((path) =>
+          /^\/[^\r\n]*$/u.test(path),
+        );
+
+  const paths = [...new Set(targets.flatMap((target) => pathsOf(target)))];
+
+  if (paths.length === 0) return targets;
+
+  const answer = await host
+    .run(["git", "-c", "alias.spelled=!cygpath", "spelled", "-m", ...paths], undefined)
+    .catch(() => null);
+
+  const lines = answer?.exitCode === 0 ? answer.stdout.trimEnd().split(/\r?\n/u) : [];
+
+  const spelled = new Map(
+    lines.length === paths.length ? paths.map((path, at) => [path, lines[at]]) : [],
+  );
+
+  const to = (path: string): string => spelled.get(path) ?? path;
+
+  return targets.map((target) => {
+    const lost = pathsOf(target).find((path) => !spelled.get(path));
+
+    if (lost !== undefined) return { kind: "unknown", label: target.label, spelling: lost };
+
+    if (target.kind === "unknown") return target;
+
+    return {
+      ...target,
+      dir: target.dir === undefined ? undefined : to(target.dir),
+      options: target.options.map(to),
+      files: target.files.map(to),
+    };
+  });
 }
 
 /** What the scan looks for: each value's longest line, so a value spread over lines is found in a diff that splits it. */

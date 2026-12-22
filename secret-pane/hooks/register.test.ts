@@ -61,6 +61,14 @@ function bashRecord(stdout: string) {
   return { stdout, stderr: "", interrupted: false };
 }
 
+/**
+ * The spelling the expectations use for a path a hook receives: the engine resolves a path for its
+ * platform first, so on Windows `/work/x` arrives as `D:\work\x`.
+ */
+function asWritten(path: string): string {
+  return path.replace(/^[A-Za-z]:/u, "").replaceAll("\\", "/");
+}
+
 type Latch = { readonly wait: Promise<void>; readonly open: () => void };
 
 function latch(): Latch {
@@ -212,19 +220,21 @@ function stubWorld(
     return { value: ran("") };
   });
   on("fs.stat", (_$, e) => ({
-    value: stats[e.path] ?? {
+    value: stats[asWritten(e.path)] ?? {
       kind: "file",
-      size: files[e.path]?.length ?? 0,
+      size: files[asWritten(e.path)]?.length ?? 0,
       mtimeMs: 0,
       isLink: false,
     },
   }));
   on("fs.read", (_$, e) => {
-    if (unreadable.includes(e.path)) throw new Error(`${e.path}: EISDIR or over 4 MiB`);
+    const path = asWritten(e.path);
 
-    return { value: files[e.path] ?? "" };
+    if (unreadable.includes(path)) throw new Error(`${path}: EISDIR or over 4 MiB`);
+
+    return { value: files[path] ?? "" };
   });
-  on("fs.exists", (_$, e) => ({ value: !missing.includes(e.path) }));
+  on("fs.exists", (_$, e) => ({ value: !missing.includes(asWritten(e.path)) }));
   on("classic.PreToolUse", (_$, e, next) => {
     if (e.tool === "Bash") checked.push(e.command);
 
