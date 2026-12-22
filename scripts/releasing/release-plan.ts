@@ -626,7 +626,7 @@ export async function planRelease(
 
   if (changes.length > 0 && target !== head) {
     throw new Error(
-      `${changes.map(({ name }) => name).join(", ")} need a bump, and a bump needs dev's head (${short(head)}), not ${short(target)}: run the dry-run again without a SHA`,
+      `${changes.map(({ name }) => name).join(", ")} need a bump, and a bump needs dev's head (${short(head)}), not ${short(target)}: plan dev's head again, by starting daily-release.yml again when it made this plan`,
     );
   }
 

@@ -275,6 +275,16 @@ test("the workflow runs on no schedule until it is switched on, publishes by han
   expect(steps.find(({ name }) => name === "Release it")?.if).toBe(
     "steps.due.outputs.due == 'true' && env.PUBLISH == 'true'",
   );
+
+  const names = steps.map(({ name }) => name);
+
+  expect(names.indexOf("Install every plugin as a user does")).toBeGreaterThan(0);
+  expect(names.indexOf("Install every plugin as a user does")).toBeLessThan(
+    names.indexOf("Plan the release"),
+  );
+  expect(steps.find(({ name }) => name === "Plan the release")?.run).toContain(
+    'release.ts --dry-run "$(git rev-parse HEAD)"',
+  );
   expect(holders("secrets.CLAUDE_CODE_OAUTH_TOKEN")).toEqual(["Plan the release"]);
   expect(holders("secrets.AGENTS_APP_KEY")).toEqual(["Release it"]);
 });

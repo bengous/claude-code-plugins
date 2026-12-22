@@ -75,6 +75,13 @@ jobs:
           lefthook install pre-commit
           git config user.name "bengous-agents[bot]"
           git config user.email "bengous-agents[bot]@users.noreply.github.com"
+      # A plugin Claude Code does not install or load stops the run here, with nothing published. The release adds version
+      # numbers and changelogs alone to these files. It needs no token.
+      - name: Install every plugin as a user does
+        if: steps.due.outputs.due == 'true'
+        env:
+          GH_TOKEN: ""
+        run: bun ./scripts/releasing/check-install.ts
       # Claude judges each bump here, with no key of the App in reach.
       - name: Plan the release
         id: plan
@@ -83,7 +90,8 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           set -euo pipefail
-          bun ./scripts/release.ts --dry-run | tee "$RUNNER_TEMP/plan.txt"
+          # The commit whose plugins were installed above: past it, dev holds what nothing checked, and the plan refuses.
+          bun ./scripts/release.ts --dry-run "$(git rev-parse HEAD)" | tee "$RUNNER_TEMP/plan.txt"
           {
             echo '```'
             cat "$RUNNER_TEMP/plan.txt"
