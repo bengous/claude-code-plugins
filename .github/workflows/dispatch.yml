@@ -50,9 +50,11 @@ jobs:
             echo "::error::The ready label on #$ISSUE was not added by $OWNER."
             exit 1
           fi
-          # A session that something outside the issue stopped labelled it so: his ready says the way is clear.
+          # A session that something outside the issue stopped labelled it so: his ready says the way is clear. The
+          # label may be off by now, by his hand, which GitHub answers with a 404: it holds no fire back.
           if [ "$STOPPED" = true ]; then
-            gh api -X DELETE "repos/$REPO/issues/$ISSUE/labels/needs-human" --silent
+            gh api -X DELETE "repos/$REPO/issues/$ISSUE/labels/needs-human" --silent ||
+              echo "::warning::needs-human did not come off #$ISSUE."
           fi
       # The scripts alone, from dev: no code of a pull request is checked out, and no file of the root configures bun.
       # A label's run needs them for the trace alone, which never holds a fire back.
