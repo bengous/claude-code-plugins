@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import type { ApiComment } from "../ci/owner-mention.ts";
 import type { Gh } from "./ci-wait.ts";
 import {
   type ApiGateRun,
@@ -29,28 +30,38 @@ const HUMAN = run("tier", {
   output: { summary: "a new default" },
 });
 
-/** GitHub's answers on one pull request, with `runs` on its head. */
-function github(pull: Partial<ApiShipped>, runs: readonly ApiGateRun[]): Gh {
-  return (args) =>
-    Promise.resolve(
-      JSON.stringify(
-        args.at(-1) === "repos/{owner}/{repo}/pulls/7"
-          ? {
-              number: 7,
-              title: "A pane",
-              html_url: "u7",
-              body: null,
-              head: { sha: SHA },
-              labels: [],
-              ...pull,
-            }
-          : [{ check_runs: [] }, { check_runs: runs }],
-      ),
-    );
+const PULL: ApiShipped = {
+  number: 7,
+  title: "A pane",
+  html_url: "u7",
+  body: null,
+  head: { sha: SHA },
+  labels: [],
+};
+
+/** GitHub's answers on one pull request, with `runs` on its head and `comments` in its conversation. */
+function github(
+  pull: Partial<ApiShipped>,
+  runs: readonly ApiGateRun[],
+  comments: readonly ApiComment[],
+): Gh {
+  const answers = new Map<string | undefined, unknown>([
+    ["repos/{owner}/{repo}/pulls/7", { ...PULL, ...pull }],
+    [
+      `repos/{owner}/{repo}/commits/${SHA}/check-runs?per_page=100`,
+      [{ check_runs: [] }, { check_runs: runs }],
+    ],
+    ["repos/{owner}/{repo}/issues/7/comments?per_page=100", [comments]],
+  ]);
+
+  return (args) => Promise.resolve(JSON.stringify(answers.get(args.at(-1))));
 }
 
-const read = async (pull: Partial<ApiShipped>, runs: readonly ApiGateRun[]) =>
-  (await shippedPulls(github(pull, runs), ["feat(a): a pane (#7)"]))[0];
+const read = async (
+  pull: Partial<ApiShipped>,
+  runs: readonly ApiGateRun[],
+  comments: readonly ApiComment[] = [],
+) => (await shippedPulls(github(pull, runs, comments), ["feat(a): a pane (#7)"]))[0];
 
 test("the pull requests a release ships are those its commits' subjects end with", () => {
   expect(
@@ -90,6 +101,13 @@ describe("a pull request a release ships", () => {
       notPlayed: ["the live session"],
     });
   });
+
+  test("drops the unplayed parts a comment says were played since", async () => {
+    const body = "- Not played: the live session";
+    const played = { user: null, author_association: "OWNER", body: "Played: https://run/1" };
+
+    expect(await read({ body }, [], [played])).toMatchObject({ notPlayed: [] });
+  });
 });
 
 const shipped = (number: number, fields: Partial<Shipped> = {}): Shipped => ({
@@ -122,19 +140,36 @@ describe("the release's page", () => {
     ]);
   });
 
-  test("asks nothing twice: of one he approved, only what no one saw run is left", () => {
-    const lines = reviewOf([
-      shipped(4, { approved: true, flagged: "x", calls: ["y"], notPlayed: ["the live session"] }),
-    ]);
-
-    expect(lines.filter((line) => line.startsWith("  - "))).toEqual([
+  test("asks nothing twice: of one he approved, only what no one saw run is left, folded", () => {
+    expect(
+      reviewOf([
+        shipped(4, { approved: true, flagged: "x", calls: ["y"], notPlayed: ["the live session"] }),
+        shipped(5, { notPlayed: ["a real model"] }),
+        shipped(6),
+      ]),
+    ).toEqual([
+      "## Look at first (1)",
+      "",
+      "- [#5](u5) Pull 5",
+      "  - Not played: a real model",
+      "",
+      "<details><summary>You approved these, with a part no one has seen run since (1)</summary>",
+      "",
+      "- [#4](u4) Pull 4",
       "  - Not played: the live session",
+      "",
+      "</details>",
+      "",
+      "Also shipped, with nothing left to see: [#6](u6).",
     ]);
   });
 
-  test("says so when nothing is left to see", () => {
-    expect(reviewOf([shipped(1), shipped(2)]).at(-1)).toBe(
-      "Nothing: none of the 2 pull request(s) it ships left you anything to see.",
+  test.each([
+    ["nothing at all", shipped(1)],
+    ["what he approved", shipped(1, { approved: true, notPlayed: ["the live session"] })],
+  ])("says there is nothing to look at first when what is left is %s", (_, pull) => {
+    expect(reviewOf([pull, shipped(2)])).toContain(
+      "Nothing: of the 2 pull request(s) it ships, none that merged without you left you anything to see.",
     );
   });
 });

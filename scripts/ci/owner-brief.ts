@@ -35,6 +35,7 @@ import {
   type ApiBriefIssue,
   type ApiCheckRun,
   type ApiCheckRunPage,
+  type ApiComment,
   BRIEF_LABEL,
   type Gh,
   listsPull,
@@ -185,15 +186,57 @@ export function ownersCallsOf(body: string | null): string[] {
   return linesOf(body).flatMap((line) => OWNERS_CALL.exec(line)?.[1] ?? []);
 }
 
-/** What the body says no one saw run: `Not played: <what>`, or that it says so in a form this does not read. */
-export function notPlayedOf(body: string | null): string[] {
-  const named = linesOf(body)
+/** The `Not played: <what>` lines of a text, each by its `<what>`. */
+const partsNamedIn = (text: string | null): string[] =>
+  linesOf(text)
     .filter((line) => !line.startsWith("|"))
     .flatMap((line) => NOT_PLAYED.exec(line)?.[1]?.trim() ?? []);
+
+/** What the body says no one saw run: `Not played: <what>`, or that it says so in a form this does not read. */
+export function notPlayedOf(body: string | null): string[] {
+  const named = partsNamedIn(body);
 
   return named.length === 0 && /\bnot played\b/iu.test(body ?? "")
     ? ["what its page names under Proof"]
     : named;
+}
+
+/** A line of a comment that says a part was seen since, with the run that shows it: `Played: <link>`. */
+const PLAYED = /^[-*\s]*Played\**:.*https:\/\//u;
+
+/** The accounts that write to the repository, as GitHub names them on a comment. */
+const WRITERS = ["OWNER", "COLLABORATOR"];
+
+/** GitHub gives an app none of these names. One comments here only where the owner installed it, his agents' bot too. */
+const byWriter = ({ user, author_association }: ApiComment): boolean =>
+  WRITERS.includes(author_association ?? "") || user?.login.endsWith("[bot]") === true;
+
+/**
+ * What no one has seen run yet. The newest comment with a `Played: <link>` line takes the body's place: a part still
+ * unseen is a `Not played: <what>` line of that comment.
+ */
+export function unplayedOf(body: string | null, comments: readonly ApiComment[]): string[] {
+  const played = comments.findLast(
+    (comment) => byWriter(comment) && linesOf(comment.body).some((line) => PLAYED.test(line)),
+  );
+
+  return played === undefined ? notPlayedOf(body) : partsNamedIn(played.body);
+}
+
+/** `unplayedOf` a pull request on GitHub. Its comments are read only when its body names a part. */
+export async function unplayedIn(
+  gh: Gh,
+  repo: string,
+  pull: { readonly number: number; readonly body: string | null },
+): Promise<string[]> {
+  if (notPlayedOf(pull.body).length === 0) return [];
+
+  const comments = await pagesOf<ApiComment[]>(
+    gh,
+    `repos/${repo}/issues/${pull.number}/comments?per_page=100`,
+  );
+
+  return unplayedOf(pull.body, comments.flat());
 }
 
 /**
@@ -419,7 +462,7 @@ async function json<T>(gh: Gh, path: string): Promise<T> {
 }
 
 /** The closed pull requests against the base updated after `since`, newest first, page by page. */
-async function closedSince(
+export async function closedSince(
   gh: Gh,
   repo: string,
   base: string,

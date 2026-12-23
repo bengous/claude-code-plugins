@@ -5,7 +5,7 @@
  * release's page the classifier's reason, the choices an agent made in his place and what no one saw run.
  */
 
-import { notPlayedOf, ownersCallsOf, quote } from "../ci/owner-brief.ts";
+import { ownersCallsOf, quote, unplayedIn } from "../ci/owner-brief.ts";
 import { ACTIONS_APP, type ApiCheckRun, approvedOnBrief } from "../ci/owner-mention.ts";
 import type { Gh } from "./ci-wait.ts";
 
@@ -94,7 +94,7 @@ async function shippedPull(gh: Gh, number: number): Promise<Shipped> {
     approved: pull.labels.some(({ name }) => name === APPROVED_LABEL) || approvedOnBrief(runs),
     flagged: flaggedBy(runs),
     calls: ownersCallsOf(pull.body),
-    notPlayed: notPlayedOf(pull.body),
+    notPlayed: await unplayedIn(gh, "{owner}/{repo}", pull),
   };
 }
 
@@ -106,19 +106,42 @@ export async function shippedPulls(
   return await Promise.all(numbersOf(subjects).map((number) => shippedPull(gh, number)));
 }
 
-/** What `pull` leaves for the owner to see: what he approved already, he is not asked again. */
-function openPoints({ approved, flagged, calls, notPlayed }: Shipped): readonly string[] {
+const unplayedPoints = ({ notPlayed }: Shipped): readonly string[] =>
+  notPlayed.map((what) => `Not played: ${quote(what)}`);
+
+/** What a pull request that merged without the owner leaves for him to see. */
+function openPoints(pull: Shipped): readonly string[] {
   return [
-    ...(approved || flagged === null ? [] : [`The gate's classifier: ${quote(flagged)}`]),
-    ...(approved ? [] : calls.map((call) => `Your call: ${quote(call)}`)),
-    ...notPlayed.map((what) => `Not played: ${quote(what)}`),
+    ...(pull.flagged === null ? [] : [`The gate's classifier: ${quote(pull.flagged)}`]),
+    ...pull.calls.map((call) => `Your call: ${quote(call)}`),
+    ...unplayedPoints(pull),
   ];
 }
 
-/** The lines of the release's page that say what to look at first, then what else it ships. */
+interface Listed {
+  readonly pull: Shipped;
+  readonly points: readonly string[];
+}
+
+const linesOf = (listed: readonly Listed[]): readonly string[] =>
+  listed.flatMap(({ pull, points }) => [
+    `- [#${pull.number}](${pull.url}) ${quote(pull.title)}`,
+    ...points.map((point) => `  - ${point}`),
+  ]);
+
+/**
+ * The lines of the release's page that say what to look at first, then what else it ships. What he approved already,
+ * he is not asked again: its parts no one saw run are folded under the rest.
+ */
 export function reviewOf(pulls: readonly Shipped[]): readonly string[] {
-  const read = pulls.map((pull) => ({ pull, points: openPoints(pull) }));
+  const read = pulls.map((pull) => ({
+    pull,
+    points: pull.approved ? unplayedPoints(pull) : openPoints(pull),
+  }));
+
   const open = read.filter(({ points }) => points.length > 0);
+  const first = open.filter(({ pull }) => !pull.approved);
+  const approved = open.filter(({ pull }) => pull.approved);
 
   const rest = read.flatMap(({ pull, points }) =>
     points.length === 0
@@ -127,14 +150,23 @@ export function reviewOf(pulls: readonly Shipped[]): readonly string[] {
   );
 
   return [
-    `## Look at first (${open.length})`,
+    `## Look at first (${first.length})`,
     "",
-    ...(open.length === 0
-      ? [`Nothing: none of the ${pulls.length} pull request(s) it ships left you anything to see.`]
-      : open.flatMap(({ pull, points }) => [
-          `- [#${pull.number}](${pull.url}) ${quote(pull.title)}`,
-          ...points.map((point) => `  - ${point}`),
-        ])),
+    ...(first.length === 0
+      ? [
+          `Nothing: of the ${pulls.length} pull request(s) it ships, none that merged without you left you anything to see.`,
+        ]
+      : linesOf(first)),
+    ...(approved.length === 0
+      ? []
+      : [
+          "",
+          `<details><summary>You approved these, with a part no one has seen run since (${approved.length})</summary>`,
+          "",
+          ...linesOf(approved),
+          "",
+          "</details>",
+        ]),
     ...(open.length === 0 || rest.length === 0
       ? []
       : ["", `Also shipped, with nothing left to see: ${rest.join(", ")}.`]),

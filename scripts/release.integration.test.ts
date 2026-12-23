@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 
 import { parse, stringify } from "yaml";
 
+import type { ApiComment } from "./ci/owner-mention.ts";
 import { type PluginDir, pluginDirAt } from "./lib/plugin-sources.ts";
 import {
   type Context,
@@ -204,7 +205,12 @@ interface FakeGitHub {
   mergeError: Error | null;
   ci: "success" | "failure" | Error;
   /** What GitHub answers of the pull requests the release ships, by the end of the path asked. */
-  readonly shipped: Map<string, ApiShipped | readonly { check_runs: readonly ApiGateRun[] }[]>;
+  readonly shipped: Map<
+    string,
+    | ApiShipped
+    | readonly { check_runs: readonly ApiGateRun[] }[]
+    | readonly (readonly ApiComment[])[]
+  >;
 }
 
 function urlOf(number: number): string {
@@ -2419,6 +2425,7 @@ describe("a release the factory's App writes", () => {
           head: { sha: "e".repeat(40) },
           labels: [{ name: "tier:low" }],
         })
+        .set("/issues/41/comments?per_page=100", [[]])
         .set(`/commits/${"e".repeat(40)}/check-runs?per_page=100`, [
           {
             check_runs: [

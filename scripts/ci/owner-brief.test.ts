@@ -25,6 +25,7 @@ import {
   notPlayedOf,
   ownersCallsOf,
   unreadyOf,
+  unplayedOf,
   untilNextHour,
 } from "./owner-brief.ts";
 import {
@@ -232,6 +233,37 @@ describe("ownersCallsOf and notPlayedOf", () => {
     ["no body", null, []],
   ])("what was not played, %s", (_, body, expected) => {
     expect(notPlayedOf(body)).toEqual(expected);
+  });
+});
+
+const comment = (body: string, author_association = "OWNER", login = "someone") => ({
+  user: { login },
+  author_association,
+  body,
+});
+
+describe("unplayedOf", () => {
+  const RUN = "https://run/1";
+
+  test.each<[string, ReturnType<typeof comment>[], string[]]>([
+    ["no comment", [], ["the workflow"]],
+    ["the run that shows it", [comment(`Played: ${RUN}`)], []],
+    ["a run in bold, in a list", [comment(`Seen.\n\n- **Played:** [run](${RUN})`)], []],
+    ["labels in bold", [comment(`- **Played**: ${RUN}\n- **Not played**: Windows`)], ["Windows"]],
+    ["a word with no run", [comment("Played: yes")], ["the workflow"]],
+    ["a run quoted in a sentence", [comment(`Not yet Played: ${RUN}`)], ["the workflow"]],
+    ["a collaborator", [comment(`Played: ${RUN}`, "COLLABORATOR")], []],
+    ["the bot of the owner's agents", [comment(`Played: ${RUN}`, "NONE", "agents[bot]")], []],
+    ["someone who only contributed", [comment(`Played: ${RUN}`, "CONTRIBUTOR")], ["the workflow"]],
+    ["one part of two", [comment(`Played: ${RUN}\nNot played: Windows`)], ["Windows"]],
+    ["a sentence on the rest", [comment(`Played: ${RUN}\n\nNothing is left not played.`)], []],
+    [
+      "the rest, later",
+      [comment(`Played: ${RUN}\nNot played: Windows`), comment(`Played: ${RUN}`)],
+      [],
+    ],
+  ])("what is left after %s", (_, comments, expected) => {
+    expect(unplayedOf("Not played: the workflow", comments)).toEqual(expected);
   });
 });
 
