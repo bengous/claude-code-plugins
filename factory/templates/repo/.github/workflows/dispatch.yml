@@ -7,11 +7,13 @@ jobs:
     if: github.event.label.name == 'ready' && github.event.sender.login == '{{OWNER}}' && github.event.issue.user.login == '{{OWNER}}'
     runs-on: ubuntu-latest
     permissions:
-      issues: read
+      # Taking needs-human off an issue the owner starts again.
+      issues: write
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       ISSUE: ${{ github.event.issue.number }}
+      STOPPED: ${{ contains(github.event.issue.labels.*.name, 'needs-human') }}
       OWNER: {{OWNER}}
       FIRE_URL: https://api.anthropic.com/v1/claude_code/routines/{{ROUTINE_ID}}/fire
       FIRE_TOKEN: ${{ secrets.ROUTINE_FIRE_TOKEN }}
@@ -25,6 +27,12 @@ jobs:
           if [ "$by_owner" != "true" ]; then
             echo "::error::The ready label on #$ISSUE was not added by $OWNER."
             exit 1
+          fi
+          # A session that something outside the issue stopped labelled it so: his ready says the way is clear. The
+          # label may be off by now, by his hand, which GitHub answers with a 404: it holds no fire back.
+          if [ "$STOPPED" = true ]; then
+            gh api -X DELETE "repos/$REPO/issues/$ISSUE/labels/needs-human" --silent ||
+              echo "::warning::needs-human did not come off #$ISSUE."
           fi
           curl -sS --fail-with-body -X POST "$FIRE_URL" \
             -H "Authorization: Bearer $FIRE_TOKEN" \

@@ -1,8 +1,7 @@
 name: Dispatch
-# The owner starts an issue with his ready label, or with his comment on his brief (scripts/ci/owner-brief.ts): its
-# first word either approves the pull requests the brief lists or starts the issues it proposes, at most two, never
-# both. scripts/ci/owner-decision.ts, from dev, verifies the comment, labels each issue it starts ready, and this fires
-# the routine on each. A label the workflow's own token adds starts no run.
+# The owner's two moves. His ready label starts an issue: this fires the routine on it, and takes off the needs-human
+# of an issue a session stopped on. His comment on his brief (scripts/ci/owner-brief.ts) approves the pull requests it
+# lists: scripts/ci/owner-decision.ts, from dev, verifies it.
 on:
   issues:
     types: [labeled]
@@ -20,7 +19,7 @@ jobs:
     environment:
       name: factory
       deployment: false
-    # Two comments on one brief at once would both start the same issues; each label of ready runs on its own.
+    # Two comments on one brief at once would both write its decision; each label of ready runs on its own.
     concurrency:
       group: dispatch-${{ github.event_name == 'issue_comment' && format('brief-{0}', github.event.issue.number) || github.run_id }}
       cancel-in-progress: false
@@ -41,6 +40,7 @@ jobs:
         if: github.event_name == 'issues'
         env:
           ISSUE: ${{ github.event.issue.number }}
+          STOPPED: ${{ contains(github.event.issue.labels.*.name, 'needs-human') }}
         run: |
           set -euo pipefail
           # An agent acts with the owner's account but through the Claude GitHub App; only a label added without an app counts.
@@ -50,7 +50,12 @@ jobs:
             echo "::error::The ready label on #$ISSUE was not added by $OWNER."
             exit 1
           fi
-          echo "$ISSUE" > "$RUNNER_TEMP/started"
+          # A session that something outside the issue stopped labelled it so: his ready says the way is clear. The
+          # label may be off by now, by his hand, which GitHub answers with a 404: it holds no fire back.
+          if [ "$STOPPED" = true ]; then
+            gh api -X DELETE "repos/$REPO/issues/$ISSUE/labels/needs-human" --silent ||
+              echo "::warning::needs-human did not come off #$ISSUE."
+          fi
       # The scripts alone, from dev: no code of a pull request is checked out, and no file of the root configures bun.
       # A label's run needs them for the trace alone, which never holds a fire back.
       - uses: actions/checkout@v7.0.1
@@ -63,44 +68,41 @@ jobs:
             scripts/ci/owner-mention.ts
             scripts/ci/arm-auto-merge.ts
             scripts/ci/trace-event.ts
-            scripts/ci/report-hold.ts
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@v2.2.0
         continue-on-error: ${{ github.event_name == 'issues' }}
-      - name: What the owner's comment on his brief approves and starts
+      - name: What the owner's comment on his brief approves
         if: github.event_name == 'issue_comment'
         env:
           COMMENT: ${{ github.event.comment.id }}
           # The factory's App labels each approved pull request: its event starts the owner gate, as dev holds it.
           APP_ID: ${{ secrets.AGENTS_APP_ID }}
           APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
-        run: bun ./scripts/ci/owner-decision.ts decide --repo "$REPO" --owner "$OWNER" --comment "$COMMENT" > "$RUNNER_TEMP/started"
-      # Each fire answers the session it started, which the next step records against its issue.
-      - name: Fire the routine for each issue the owner started
+        run: bun ./scripts/ci/owner-decision.ts decide --repo "$REPO" --owner "$OWNER" --comment "$COMMENT"
+      # The fire answers the session it started, which the next step records against the issue.
+      - name: Fire the routine on the issue
         id: fire
+        if: github.event_name == 'issues'
+        env:
+          ISSUE: ${{ github.event.issue.number }}
         run: |
           set -euo pipefail
-          while read -r issue; do
-            fired=$(curl -sS --fail-with-body -X POST "$FIRE_URL" \
-              -H "Authorization: Bearer $FIRE_TOKEN" \
-              -H "anthropic-beta: experimental-cc-routine-2026-04-01" \
-              -H "anthropic-version: 2023-06-01" \
-              -H "Content-Type: application/json" \
-              -d "{\"text\": \"Work on issue #$issue.\"}")
-            jq -r .claude_code_session_url <<<"$fired"
-            echo "$issue $(jq -r '.claude_code_session_id // ""' <<<"$fired")" >> "$RUNNER_TEMP/fired"
-            echo "fired=true" >> "$GITHUB_OUTPUT"
-          done < "$RUNNER_TEMP/started"
-      # The trace of each issue starts here, out of the session's reach: the issue, this run and the session it
+          fired=$(curl -sS --fail-with-body -X POST "$FIRE_URL" \
+            -H "Authorization: Bearer $FIRE_TOKEN" \
+            -H "anthropic-beta: experimental-cc-routine-2026-04-01" \
+            -H "anthropic-version: 2023-06-01" \
+            -H "Content-Type: application/json" \
+            -d "{\"text\": \"Work on issue #$ISSUE.\"}")
+          jq -r .claude_code_session_url <<<"$fired"
+          echo "session=$(jq -r '.claude_code_session_id // ""' <<<"$fired")" >> "$GITHUB_OUTPUT"
+      # The trace of the issue starts here, out of the session's reach: the issue, this run and the session it
       # started, in the owner's private Axiom (scripts/ci/trace-event.ts). Without the token nothing is sent, and a
       # failed send fails nothing.
-      - name: Record each fire in the trace
-        if: always() && steps.fire.outputs.fired == 'true'
+      - name: Record the fire in the trace
+        if: github.event_name == 'issues'
         continue-on-error: true
         env:
+          ISSUE: ${{ github.event.issue.number }}
+          SESSION: ${{ steps.fire.outputs.session }}
           AXIOM_INGEST_TOKEN: ${{ secrets.AXIOM_INGEST_TOKEN }}
-        run: |
-          set -euo pipefail
-          while read -r issue session; do
-            bun ./scripts/ci/trace-event.ts dispatch --repo "$REPO" --issue "$issue" --by dispatch --session "${session:-}"
-          done < "$RUNNER_TEMP/fired"
+        run: bun ./scripts/ci/trace-event.ts dispatch --repo "$REPO" --issue "$ISSUE" --by dispatch --session "$SESSION"

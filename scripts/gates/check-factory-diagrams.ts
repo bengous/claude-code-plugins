@@ -30,12 +30,9 @@ import { LABELS, REQUIRED_CHECKS, SIGNED_CHECK } from "../../factory/scripts/gh.
 
 /** Labels this repository's factory runs and `LABELS` does not hold, since the install does not ship them yet. */
 export const REPO_LABELS: readonly { readonly name: string; readonly why: string }[] = [
-  { name: "exploratory", why: "the report hold, run here before the templates take it" },
-  { name: "merge-report", why: "the report hold, run here before the templates take it" },
   { name: "brief", why: "owner-brief.yml, which the templates do not ship yet" },
   { name: "brief-approved", why: "the brief's decision, which the templates do not ship yet" },
   { name: "renovate-red", why: "renovate-red.yml, which the templates do not ship yet" },
-  { name: "proposed", why: "the brief's proposed issues, which the templates do not ship yet" },
   { name: "flaky", why: "this repository's CI reports a flaky test with it" },
   { name: "major", why: "Renovate's, read by owner-gate.yml: a major waits on the owner" },
   {
@@ -78,7 +75,7 @@ export const LABEL_PATTERNS: readonly RegExp[] = [
   new RegExp(String.raw`(?:labels\.includes|removeLabel)\([^)"']*["']${NAME}["']\s*\)`, "dgu"),
   // label=ready, later passed as labels[]=$label
   new RegExp(String.raw`(?<![\w-])label=${NAME}`, "dgu"),
-  // export const REPORT_LABEL = "exploratory"
+  // export const BRIEF_LABEL = "brief"
   new RegExp(String.raw`\b[A-Z_]*LABEL\s*=\s*["']${NAME}`, "dgu"),
   // { label: "human-approved", move: "add", ... }, on one line or several
   new RegExp(String.raw`\{\s*label:\s*["']${NAME}["'],\s*move:`, "dgu"),

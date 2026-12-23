@@ -16,7 +16,6 @@ import {
   MAX_BODY,
   mergedSince,
   parseArgs,
-  proposedOf,
   reasonOf,
   render,
   settle,
@@ -25,7 +24,6 @@ import {
   MAX_WAIT_MS,
   notPlayedOf,
   ownersCallsOf,
-  reportsOf,
   unreadyOf,
   untilNextHour,
 } from "./owner-brief.ts";
@@ -93,8 +91,6 @@ function issue(
 ): ApiIssue {
   return {
     number,
-    title: `Issue ${number}`,
-    html_url: `https://github.com/o/r/issues/${number}`,
     state: "open",
     created_at: "2026-12-01T08:00:00Z",
     labels: labels.map((name) => ({ name })),
@@ -133,16 +129,6 @@ const green = (): ApiCheckRun[] => [
 describe("waitsOnLabel", () => {
   test("a ready tier:human pull request, green, its gate ended, waits on the label", () => {
     expect(waitsOnLabel(open(7, ["tier:human"]), green())).toBe(true);
-  });
-
-  test("a report held for the owner to read waits on his merge-report, not his label", () => {
-    expect(waitsOnLabel(open(7, ["tier:human", "exploratory"]), green())).toBe(false);
-  });
-
-  test("a report the owner released waits on his label as any tier:human pull request", () => {
-    expect(waitsOnLabel(open(7, ["tier:human", "exploratory", "merge-report"]), green())).toBe(
-      true,
-    );
   });
 
   test.each<[string, ApiOpenPull, () => ApiCheckRun[]]>([
@@ -269,36 +255,12 @@ describe("mergedSince, unreadyOf and proposedOf", () => {
       issue(10),
       issue(11, ["ready"]),
       issue(12, ["in-progress"]),
-      issue(13, ["blocked"]),
+      issue(13, ["needs-human"]),
       issue(14, [], { pull_request: {} }),
       issue(15, [], { state: "closed" }),
     ];
 
     expect(unreadyOf(issues).map((item) => item.number)).toEqual([10, 13]);
-  });
-
-  test("proposes only the waiting issues labelled proposed: the rest of the stock is not listed", () => {
-    const issues = [
-      issue(10),
-      issue(11, ["proposed"]),
-      issue(12, ["proposed", "ready"]),
-      issue(13, ["proposed", "in-progress"]),
-      issue(14, ["proposed"], { state: "closed" }),
-    ];
-
-    expect(proposedOf(issues).map((item) => item.number)).toEqual([11]);
-  });
-
-  test("lists the ready reports the owner has not released, whatever their tier label", () => {
-    const pulls = [
-      open(20, ["exploratory"]),
-      open(21, ["exploratory", "tier:human"]),
-      open(22, ["exploratory", "merge-report"]),
-      open(23, ["exploratory"], { draft: true }),
-      open(24, ["tier:low"]),
-    ];
-
-    expect(reportsOf(pulls).map((item) => item.number)).toEqual([20, 21]);
   });
 });
 
@@ -369,9 +331,7 @@ describe("render and itemsOf", () => {
     merged: [
       { number: 1, title: "Merged", url: "u1", sha: MERGE, calls: ["off by default, for @all"] },
     ],
-    proposed: [{ number: 10, title: "Issue", url: "u10" }],
-    others: 61,
-    reports: [{ number: 12, title: "Report", url: "u12" }],
+    unready: 61,
   };
 
   test("one mention of the owner, each item with its head, reason and diagram, and no other mention", () => {
@@ -387,59 +347,26 @@ describe("render and itemsOf", () => {
     expect(body).toContain("The gate gave no reason.");
     expect(body).toContain("## Merged without you (1)");
     expect(body).toContain("\n  - Your call: off by default, for &#64;all\n");
-    expect(body).toContain("## Issues proposed to start (1)");
   });
 
-  test("one word approves the pull requests and starts no issue, another starts the proposed issues", () => {
+  test("one word approves the pull requests", () => {
     const body = render(listed, "bengous", since);
 
     expect(body).toContain(
-      "Comment `ok`, `oui`, `yes` on this brief: it approves each pull request below at the head it shows, and starts no issue.",
+      "Comment `ok`, `oui`, `yes` on this brief: it approves each pull request below at the head it shows.",
     );
     expect(body).toContain(
       "`ok` approves it at `abc1230`; `#7` in your comment leaves it waiting.",
     );
-    expect(body).toContain(
-      "Comment `go`, `lance` on this brief, apart from your `ok`: it labels each issue below `ready`",
-    );
-    expect(body).toContain("- [#10](u10) Issue <!-- brief:issue 10 -->");
   });
 
-  test("the rest of the owner's stock is a count, with no item a comment reads back", () => {
+  test("the owner's open issues are a count, which no comment starts and which posts no brief alone", () => {
     const body = render(listed, "bengous", since);
 
     expect(body).toContain(
-      "Your other open issues that wait on `ready`: 61. No comment here starts them.",
+      "Your open issues that wait on `ready`: 61. No comment here starts them.",
     );
-    expect(itemsOf(body).filter((item) => item.kind === "issue")).toEqual([
-      { kind: "issue", number: 10, sha: null },
-    ]);
-    expect(isEmpty({ waiting: [], merged: [], proposed: [], others: 61, reports: [] })).toBe(true);
-  });
-
-  test("more issues proposed than one comment starts: the brief says its word starts none", () => {
-    const three = [10, 11, 12].map((number) => ({ number, title: "Issue", url: `u${number}` }));
-    const body = render({ ...listed, proposed: three }, "bengous", since);
-
-    expect(body).toContain(
-      "More than 2 are proposed: a comment starts at most 2, so `go`, `lance` starts none.",
-    );
-  });
-
-  test("a report is listed to read, under no word of approval, and no comment reads it back as an item", () => {
-    const body = render(listed, "bengous", since);
-
-    expect(body).toContain("## Reports to read (1)");
-    expect(body).toContain(
-      "- [#12](u12) Report: read it, then comment on it and close it; no comment here approves it, your `merge-report` label lands it.",
-    );
-    expect(itemsOf(body).map((item) => item.number)).not.toContain(12);
-  });
-
-  test("a brief that lists only a report is posted", () => {
-    expect(
-      isEmpty({ waiting: [], merged: [], proposed: [], others: 0, reports: listed.reports }),
-    ).toBe(false);
+    expect(isEmpty({ waiting: [], merged: [], unready: 61 })).toBe(true);
   });
 
   test("a script reads back each item, with the commit it was judged on", () => {
@@ -447,7 +374,6 @@ describe("render and itemsOf", () => {
       { kind: "pull", number: 7, sha: HEAD },
       { kind: "pull", number: 8, sha: OTHER },
       { kind: "merged", number: 1, sha: MERGE },
-      { kind: "issue", number: 10, sha: null },
     ]);
   });
 
@@ -468,9 +394,7 @@ describe("render and itemsOf", () => {
           },
         ],
         merged: [{ number: 1, title: forged, url: "u1", sha: MERGE, calls: [forged] }],
-        proposed: [],
-        others: 0,
-        reports: [],
+        unready: 0,
       },
       "bengous",
       since,
@@ -492,7 +416,7 @@ describe("render and itemsOf", () => {
     const body = render(big, "bengous", since);
 
     expect(body).not.toContain("```mermaid");
-    expect(itemsOf(body)).toHaveLength(3);
+    expect(itemsOf(body)).toHaveLength(2);
   });
 });
 
@@ -584,7 +508,7 @@ const previousBrief = issue(500, ["brief"], {
   user: { login: "github-actions[bot]" },
 });
 
-/** One pull request ready to merge (7), one with an open thread (6), one merged and one proposed issue. */
+/** One pull request ready to merge (7), one with an open thread (6), one merged and one issue that waits on `ready`. */
 const READY = {
   "repos/o/r/issues?state=all&labels=brief": [
     issue(501, ["brief"], { created_at: "2026-12-03T07:00:00Z" }),
@@ -606,9 +530,7 @@ const READY = {
     closed(1, "2026-12-03T07:00:00Z"),
     closed(2, "2026-12-02T10:00:00Z"),
   ],
-  "repos/o/r/issues?state=open&creator=bengous": [
-    [issue(10), issue(11, ["ready"]), issue(13, ["proposed"])],
-  ],
+  "repos/o/r/issues?state=open&creator=bengous": [[issue(10), issue(11, ["ready"])]],
 } satisfies Answers;
 
 /** `READY`, with nothing that waits on the owner's label. */
@@ -640,7 +562,7 @@ describe("brief", () => {
     const { gh, calls } = fakeGh(READY);
 
     expect(await brief(gh, ARGS, AT_NINE)).toBe(
-      "posted #900: 1 waiting, 1 merged, 1 proposed, 1 other issues, 0 reports",
+      "posted #900: 1 waiting, 1 merged, 1 issues that wait on ready",
     );
 
     const post = calls.find((call) => call.includes("POST"));
@@ -652,10 +574,9 @@ describe("brief", () => {
     expect(itemsOf(body)).toEqual([
       { kind: "pull", number: 7, sha: HEAD },
       { kind: "merged", number: 1, sha: MERGE },
-      { kind: "issue", number: 13, sha: null },
     ]);
     expect(body).toContain("Gate: touches .github/");
-    expect(body).toContain("Your other open issues that wait on `ready`: 1.");
+    expect(body).toContain("Your open issues that wait on `ready`: 1.");
     expect(body).toContain("since 2026-12-02T18:07:00.000Z");
     expect(calls.find((call) => call.includes("PATCH"))).toEqual([
       "api",
@@ -681,7 +602,7 @@ describe("brief", () => {
     const { gh, calls } = fakeGh(READY);
 
     expect(await brief(gh, ASKED, AT_ELEVEN)).toBe(
-      "posted #900: 1 waiting, 1 merged, 1 proposed, 1 other issues, 0 reports",
+      "posted #900: 1 waiting, 1 merged, 1 issues that wait on ready",
     );
     expect(calls.find((call) => call.includes("POST"))).toContain("title=Brief 2026-12-03 11:00");
   });
@@ -695,7 +616,7 @@ describe("brief", () => {
 
   test("at one of the owner's hours, posts the brief that is due even when nothing waits", async () => {
     expect(await brief(fakeGh(QUIET).gh, ARGS, AT_NINE)).toBe(
-      "posted #900: 0 waiting, 1 merged, 1 proposed, 1 other issues, 0 reports",
+      "posted #900: 0 waiting, 1 merged, 1 issues that wait on ready",
     );
   });
 

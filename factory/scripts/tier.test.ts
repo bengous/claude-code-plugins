@@ -295,7 +295,7 @@ describe("floorOf", () => {
     const floor = { ...FLOOR, reverted: [{ pr: 12, by: 15, kinds: ["README.md", "vellum/src/"] }] };
 
     expect(floorOf([file("vellum/src/deep/page.ts")], floor)?.reason).toBe(
-      `touches what #12, a low change #15 reverted, touched: vellum/src/deep/page.ts, until the owner labels #12 ${LIFT_LABEL}`,
+      `touches what #12, a low change #15 reverted, touched: vellum/src/deep/page.ts, until the owner puts ${LIFT_LABEL} on #12 itself`,
     );
     expect(floorOf([file("README.md")], floor)).not.toBeNull();
     expect(floorOf([file("vellum/README.md"), file("docs/README.md")], floor)).toBeNull();
@@ -408,12 +408,26 @@ const down = (): Promise<never> => Promise.reject(new Error("gh api failed (HTTP
 
 const REPO = "bengous/claude-code-plugins";
 
-const move = (event: string, login: string, app: { slug: string } | null = null) => ({
+const REVERTED = "2026-12-20T10:00:00Z";
+
+const MERGED = { merged_at: REVERTED };
+
+const move = (
+  event: string,
+  login: string,
+  app: { slug: string } | null = null,
+  created_at = "2026-12-20T11:00:00Z",
+) => ({
   event,
+  created_at,
   label: { name: LIFT_LABEL },
   actor: { login },
   performed_via_github_app: app,
 });
+
+/** Whether `moves` lift a pull request whose revert merged at `REVERTED`. */
+const lifted = (moves: readonly object[], owner: string | null = "octo"): boolean =>
+  liftedOf([moves], owner, REVERTED);
 
 describe("the revert memory", () => {
   test("reads the pull requests a revert names and the commits it says it reverts", () => {
@@ -443,13 +457,21 @@ describe("the revert memory", () => {
   test("reads the search's pages, a commit's pull requests and a low pull request's label", () => {
     expect(
       searchedOf([
-        { items: [{ number: 15, title: "Revert x", body: null }] },
-        { items: [{ number: 16, title: "revert: y", body: "Reverts #3" }, { title: "no number" }] },
+        { items: [{ number: 15, title: "Revert x", body: null, pull_request: MERGED }] },
+        {
+          items: [
+            { number: 16, title: "revert: y", body: "Reverts #3", pull_request: MERGED },
+            { title: "no number" },
+          ],
+        },
       ]),
     ).toEqual([
-      { number: 15, title: "Revert x", body: "" },
-      { number: 16, title: "revert: y", body: "Reverts #3" },
+      { number: 15, merged: REVERTED, title: "Revert x", body: "" },
+      { number: 16, merged: REVERTED, title: "revert: y", body: "Reverts #3" },
     ]);
+    expect(() => searchedOf([{ items: [{ number: 15, pull_request: {} }] }])).toThrow(
+      "the revert #15 shows no merge",
+    );
     expect(() => searchedOf({ items: [] })).toThrow("the search for reverts did not read");
     expect(pullsOf([{ number: 12 }, { id: 1 }])).toEqual([12]);
     expect(wasLow({ pull_request: {}, labels: [{ name: "bug" }, { name: "tier:low" }] })).toBe(
@@ -478,11 +500,17 @@ describe("the revert memory", () => {
           [
             {
               number: 15,
+              merged: REVERTED,
               title: 'Revert "feat: a (#12)" (#15)',
               body: "Reverts bengous/claude-code-plugins#12",
             },
-            { number: 22, title: "revert(x): b (#22)", body: "This reverts commit abc1234." },
-            { number: 23, title: 'Revert "feat: a (#12)" again', body: "" },
+            {
+              number: 22,
+              merged: REVERTED,
+              title: "revert(x): b (#22)",
+              body: "This reverts commit abc1234.",
+            },
+            { number: 23, merged: REVERTED, title: 'Revert "feat: a (#12)" again', body: "" },
           ],
           REPO,
           reads(),
@@ -496,7 +524,7 @@ describe("the revert memory", () => {
     test("leaves out a human pull request, a lifted one and the revert itself", async () => {
       expect(
         await revertedOf(
-          [{ number: 15, title: "revert: (#13) (#14) (#15)", body: "" }],
+          [{ number: 15, merged: REVERTED, title: "revert: (#13) (#14) (#15)", body: "" }],
           REPO,
           reads(),
         ),
@@ -504,7 +532,12 @@ describe("the revert memory", () => {
     });
 
     test("skips a reference GitHub does not hold, and throws on any other failure", async () => {
-      const revert = { number: 22, title: "revert (#12)", body: "This reverts commit ffff000." };
+      const revert = {
+        number: 22,
+        merged: REVERTED,
+        title: "revert (#12)",
+        body: "This reverts commit ffff000.",
+      };
 
       expect(await revertedOf([revert], REPO, reads({ pulls: missing, low: missing }))).toEqual([]);
       await expect(revertedOf([revert], REPO, reads({ low: down }))).rejects.toThrow("HTTP 502");
@@ -519,14 +552,39 @@ describe("the revert memory", () => {
   });
 
   test("only the owner's own hand, no app, lifts a kind, and his last move counts", () => {
-    expect(liftedOf([[move("labeled", "octo")]], "octo")).toBe(true);
-    expect(liftedOf([[move("labeled", "octo")]], null)).toBe(false);
-    expect(liftedOf([[move("labeled", "octo", { slug: "claude" })]], "octo")).toBe(false);
-    expect(liftedOf([[move("labeled", "agent")]], "octo")).toBe(false);
-    expect(liftedOf([[move("labeled", "octo"), move("unlabeled", "octo")]], "octo")).toBe(false);
-    expect(
-      liftedOf([[{ event: "labeled", label: { name: "bug" }, actor: { login: "octo" } }]], "octo"),
-    ).toBe(false);
+    expect(lifted([move("labeled", "octo")])).toBe(true);
+    expect(lifted([move("labeled", "octo")], null)).toBe(false);
+    expect(lifted([move("labeled", "octo", { slug: "claude" })])).toBe(false);
+    expect(lifted([move("labeled", "agent")])).toBe(false);
+    expect(lifted([move("labeled", "octo"), move("unlabeled", "octo")])).toBe(false);
+    expect(lifted([{ ...move("labeled", "octo"), label: { name: "bug" } }])).toBe(false);
+  });
+
+  test("his approval of the pull request before its revert lifts nothing: the same label after it does", () => {
+    const approval = move("labeled", "octo", null, "2026-12-19T09:00:00Z");
+
+    expect(lifted([approval])).toBe(false);
+    expect(lifted([{ ...approval, created_at: REVERTED }])).toBe(false);
+    expect(lifted([{ ...approval, created_at: undefined }])).toBe(false);
+    expect(lifted([approval, move("unlabeled", "octo"), move("labeled", "octo")])).toBe(true);
+  });
+
+  test("the lift of each pull request is read since the revert that names it merged", async () => {
+    const asked: [number, string][] = [];
+
+    await revertedOf(
+      [{ number: 15, merged: REVERTED, title: "revert (#12)", body: "" }],
+      REPO,
+      reads({
+        lifted: (pr, since) => {
+          asked.push([pr, since]);
+
+          return Promise.resolve(false);
+        },
+      }),
+    );
+
+    expect(asked).toEqual([[12, REVERTED]]);
   });
 });
 

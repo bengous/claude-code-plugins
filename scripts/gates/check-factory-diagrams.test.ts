@@ -163,10 +163,10 @@ test("each form the factory's code names a label in is read, a variable and a lo
       ["tier:human", "in-progress"],
     ],
     ["label=ready; if x; then label=needs-human; fi; mylabel=nope", ["ready", "needs-human"]],
-    ['export const REPORT_LABEL = "exploratory";', ["exploratory"]],
+    ['export const BRIEF_LABEL = "brief";', ["brief"]],
     [
-      '{ label: "human-approved", move: "add", effect: "x" },\n  {\n    label: "floor-lifted",\n    move: "add",',
-      ["human-approved", "floor-lifted"],
+      '{ label: "human-approved", move: "add", effect: "x" },\n  {\n    label: "ready",\n    move: "add",',
+      ["human-approved", "ready"],
     ],
     ['const MARKERS = { label: "owner-waits", merge: "owner-merge" };', []],
     ['const TIERS = ["tier:low", "tier:human"];', ["tier:low", "tier:human"]],

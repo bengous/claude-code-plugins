@@ -33,9 +33,7 @@ Auto-fix wakes you on what happens to the pull request. Read its labels before a
 
 ## 5. Blocked
 
-When something outside the issue stops you, such as a test that already fails on `{{BRANCH}}` before your change, do not repair it and push nothing. On a `trunk-red` or a `renovate-red` issue that failing test is the issue itself, not something outside it: repair it. Write one comment on the issue that says what blocks it, with the failing test or the error. Replace the label `in-progress` with `blocked`, and end the run. The owner labels the issue `ready` again once the way is clear.
-
-When what blocks you is a test that fails on `{{BRANCH}}` itself while its CI is red there, add the label `blocked-by-trunk` beside `blocked`. Once the CI of `{{BRANCH}}` is green again, `trunk-red.yml` labels the issue `ready`, takes `blocked` and `blocked-by-trunk` off and fires the routine on it, with no action from the owner. Add it for no other block.
+When something outside the issue stops you, such as a test that already fails on `{{BRANCH}}` before your change, do not repair it and push nothing. On a `trunk-red` or a `renovate-red` issue that failing test is the issue itself, not something outside it: repair it. Write one comment on the issue that says what blocks it, with the failing test or the error. Replace the label `in-progress` with `needs-human`, and end the run. The owner labels the issue `ready` again once the way is clear, which takes `needs-human` off.
 
 When what stops you is a host this session cannot reach or a system package it lacks, name it in that comment, and open a pull request against `{{BRANCH}}` that adds it to `.github/factory/environment.json` or to `PACKAGES` in `.github/factory/setup.sh`, and changes nothing else, with auto-merge on like any pull request of yours: it waits for the owner's `human-approved`. Once it lands, a change to `setup.sh` reaches the next session through the clone; the owner applies a change to `environment.json` to the cloud environment, which a session cannot change.
 
