@@ -150,7 +150,7 @@ export const REGISTRY: Registry = {
       prose:
         "`dispatch.yml` and the routine it fires run on GitHub and on claude.ai, where no gate of this repo reaches; `factory/scripts/check.ts` reports what they lack",
     },
-    "7cd3fc42": {
+    ca69dd88: {
       quote: "A session on the owner's machine: a `feature/`|`fix/` branch",
       prose:
         "which skill opens the pull request and how a stack is split are judgements; the ruleset is what refuses any other way into `dev`",

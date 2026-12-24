@@ -75,7 +75,7 @@ Claude Code's built-in "Commit or push only when the user asks" does not hold he
 Two ways in, one gate:
 
 - An issue the owner labels `ready`: the factory starts a cloud session on it, which implements it, verifies it and opens its pull request. `factory/README.md` describes that loop.
-- A session on the owner's machine: a `feature/`|`fix/` branch from `origin/dev`, pushed, its pull request opened as a draft with `github-flow:pr`, then marked ready (`CLAUDE.md`, *Work*). Pull requests that depend on each other form a stack (`github-flow:stacked-prs`), which lands one layer at a time, the one based on `dev` first: [Git procedures](docs/repo-ops/git.md) says how, since the skill's `gh stack sync`, `gh stack rebase` and `gh stack merge` do not pass this gate.
+- A session on the owner's machine: a `feature/`|`fix/` branch from `origin/dev`, pushed, its pull request opened with `gh pr create --draft --fill`, given its title and body by `github-flow:pr`, which edits the one already open, then marked ready (`CLAUDE.md`, *Work*). Pull requests that depend on each other form a stack (`github-flow:stacked-prs`), which lands one layer at a time, the one based on `dev` first: [Git procedures](docs/repo-ops/git.md) says how, since the skill's `gh stack sync`, `gh stack rebase` and `gh stack merge` do not pass this gate.
 
 During a feature the branch ignores `dev`. Bring `dev` in only to pick up a commit the feature needs or to resolve a conflict, and with a merge: a pull request's branch is never rebased or force-pushed, which stops it (`CLAUDE.md`, *Stop*).
 
