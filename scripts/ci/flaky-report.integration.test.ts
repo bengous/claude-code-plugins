@@ -658,11 +658,13 @@ describe("the CLI on a real bun test", () => {
     GITHUB_RUN_ATTEMPT: "1",
   };
 
-  const retried = async (): Promise<{ code: number; report: Report }> => {
+  const retried = async (
+    ...options: readonly string[]
+  ): Promise<{ code: number; report: Report }> => {
     const script = join(ROOT, "scripts", "ci", "flaky-report.ts");
     const bun = process.execPath;
 
-    const ran = await $`${bun} ${script} retry bun --job win32 -- ${bun} test ./sub`
+    const ran = await $`${bun} ${script} retry bun --job win32 -- ${bun} test ${options} ./sub`
       .cwd(dir)
       .env(ENV)
       .quiet()
@@ -699,6 +701,21 @@ test("stable", () => expect(1).toBe(1));
         ],
       },
     });
+  });
+
+  test("a file red twice stays red in the part of the suite that holds it", async () => {
+    for (const [name, value] of [
+      ["a", 1],
+      ["b", 2],
+    ] as const) {
+      writeFileSync(
+        join(dir, "sub", `${name}.test.ts`),
+        `import { expect, test } from "bun:test";\ntest("${name}", () => expect(${value}).toBe(1));\n`,
+      );
+    }
+
+    expect((await retried("--shard=1/2")).code).toBe(0);
+    expect((await retried("--shard=2/2")).code).toBe(1);
   });
 
   test("--report writes the report under its own name, beside the runner's", async () => {
@@ -762,6 +779,10 @@ interface Job {
   readonly needs?: readonly string[];
   readonly if?: string;
   readonly permissions?: Readonly<Record<string, string>>;
+  readonly strategy?: {
+    readonly "fail-fast": boolean;
+    readonly matrix: { readonly shard: readonly number[] };
+  };
   readonly concurrency?: { readonly group: string; readonly "cancel-in-progress": boolean };
   readonly "continue-on-error"?: boolean;
   readonly steps: readonly Step[];
@@ -784,16 +805,19 @@ describe("ci.yml", () => {
     );
   });
 
-  test("validate runs its suites through the retry, reported for validate", async () => {
-    const runs = (await ci()).validate?.steps.map((step) => step.run);
+  test("each part of the suites runs through the retry, reported under its own name", async () => {
+    const suites = (await ci()).suites;
 
-    expect(runs).toContain("bun ./scripts/gates/affected.ts test --retry validate");
+    expect(suites?.strategy).toEqual({ "fail-fast": false, matrix: { shard: [1, 2, 3, 4] } });
+    expect(suites?.steps.map((step) => step.run)).toContain(
+      "bun ./scripts/gates/affected.ts test --retry suites-${{ matrix.shard }} --shard ${{ matrix.shard }}/${{ strategy.job-total }}",
+    );
   });
 
   test("each reporting job uploads its report even when red, under a name of its own per attempt", async () => {
     const jobs = await ci();
 
-    const names = ["validate", "win32"].map((name) => {
+    const names = ["suites", "win32"].map((name) => {
       const upload = jobs[name]?.steps.find((step) =>
         step.uses?.startsWith("actions/upload-artifact@"),
       );
@@ -805,7 +829,7 @@ describe("ci.yml", () => {
     });
 
     expect(names).toEqual([
-      "flaky-validate-${{ github.run_attempt }}",
+      "flaky-suites-${{ matrix.shard }}-${{ github.run_attempt }}",
       "flaky-win32-${{ github.run_attempt }}",
     ]);
   });
@@ -820,7 +844,7 @@ describe("ci.yml", () => {
   test("the flaky job alone writes issues, from every report of the run, in no concurrency group that could cancel it", async () => {
     const flaky = (await ci()).flaky;
 
-    expect(flaky?.needs).toEqual(["validate", "win32"]);
+    expect(flaky?.needs).toEqual(["suites", "win32"]);
     expect(flaky?.permissions).toEqual({ contents: "read", issues: "write" });
     expect(flaky?.concurrency).toBeUndefined();
     expect(flaky?.if).toContain("always()");

@@ -18,17 +18,19 @@ permissions:
 # reports: a pull request's head carries a green `test` and no `validate`, so it cannot reach `main`.
 # No concurrency group: a run never cancels another.
 jobs:
-  # No job `if:`: `test` needs this job, and reads a skipped one as it reads a green one. A pull
-  # request's run is scoped by its steps instead, and named apart: only a push or a dispatch runs
-  # every suite and kit, under the name `main` requires.
+  # The gates and the hooks modules' kits; the suites run beside them, in `suites`. No job `if:`:
+  # `test` needs this job, and reads a skipped one as it reads a green one. A pull request's run is
+  # scoped by its steps instead, and named apart: only a push or a dispatch runs every kit, under the
+  # name `main` requires.
   validate:
     name: ${{ github.event_name == 'pull_request' && 'validate (scoped)' || 'validate' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - &checkout
+        name: Checkout
         uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 0 # full history needed for the drift guard
+          fetch-depth: 0 # full history needed for the drift guard, and by the release's suites
 
       # A `uses:` the lockfile does not follow, or a locked commit no longer behind its tag, fails here
       # rather than at the start of the job that runs it.
@@ -42,7 +44,8 @@ jobs:
       # The hooks modules' kits need the engine their types were written by. An exact version,
       # unlike `latest`, is neither left where the action's cache first resolved it nor held
       # back by mise's minimum release age, so a types update is tested on its own engine.
-      - name: Pin Claude Code to the version the types were written by
+      - &pin-claude-code
+        name: Pin Claude Code to the version the types were written by
         shell: bash
         run: |
           version=$(sed -n '1s|^// Written by Claude Code \([^ ]*\)\.$|\1|p' tools/claude-code-types/claude-code.d.ts)
@@ -55,34 +58,32 @@ jobs:
 
       # The default key ignores the pinned version: a hit would restore another build, and an
       # exact hit is never saved again.
-      - name: Set up tools (bun, lefthook, shellcheck, shfmt via mise)
+      - &tools
+        name: Set up tools (bun, lefthook, shellcheck, shfmt via mise)
         uses: jdx/mise-action@v5.6.2
         with:
           cache_key: "{{default}}-claude-{{env.MISE_CLAUDE_VERSION}}"
 
-      - name: Install script dependencies
+      - &script-dependencies
+        name: Install script dependencies
         run: bun install --frozen-lockfile
 
       # pinpoint's server bundles snapdom into its overlay, so its suites build with it.
-      - name: Install pinpoint dependencies
+      - &pinpoint-dependencies
+        name: Install pinpoint dependencies
         run: bun install --cwd pinpoint --frozen-lockfile --ignore-scripts
 
       # atlas's page imports elkjs and libavoid-js, and its server answers libavoid.wasm from the
       # installed package, so its suites and the typecheck read them.
-      - name: Install atlas dependencies
+      - &atlas-dependencies
+        name: Install atlas dependencies
         run: bun install --cwd atlas --frozen-lockfile --ignore-scripts
 
       # What the change reaches (`scripts/gates/affected.ts`): a pull request's against its base, every
-      # suite and kit on any other event. The steps below read `kits`, never interpolate it.
+      # kit on any other event. The steps below read `kits`, never interpolate it.
       - name: Scope the suites and kits to the change
         id: scope
         run: bun ./scripts/gates/affected.ts github-output
-
-      # The suites the change reaches, `scripts/` always; on a push or a dispatch every one, the
-      # repo's own hooks in a run of their own, since `bun test` skips dot directories. Each run
-      # retries the files whose tests failed once (`scripts/ci/flaky-report.ts`), for `flaky`.
-      - name: Run test suites
-        run: bun ./scripts/gates/affected.ts test --retry validate
 
       # The ten gates below are the same commands the pre-commit jobs run, so a
       # `--no-verify` commit gets the identical verdict here.
@@ -177,12 +178,36 @@ jobs:
           fi
           echo "main is an ancestor of dev: $(git rev-parse origin/main)"
 
+  # The suites the change reaches, `scripts/` always; on a push or a dispatch every one. Each job runs
+  # one part of every `bun test` run (`--shard`), and `job-total` counts the matrix, so its parts are
+  # all of them. A suite waits on processes more than it computes: four runners on two workers each
+  # shorten the run where more workers on one would crowd its tests' processes.
+  suites:
+    name: suites (${{ matrix.shard }}/${{ strategy.job-total }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # a red part leaves the others to name their own failures
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - *checkout
+      - *pin-claude-code
+      - *tools
+      - *script-dependencies
+      - *pinpoint-dependencies
+      - *atlas-dependencies
+
+      # The repo's own hooks run in a run of their own, since `bun test` skips dot directories. Each run
+      # retries the files whose tests failed once (`scripts/ci/flaky-report.ts`), for `flaky`.
+      - name: Run test suites
+        run: bun ./scripts/gates/affected.ts test --retry suites-${{ matrix.shard }} --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+
       # A name per attempt: a re-run keeps the first attempt's report beside its own.
       - name: Upload the flaky report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: flaky-validate-${{ github.run_attempt }}
+          name: flaky-suites-${{ matrix.shard }}-${{ github.run_attempt }}
           path: flaky-reports/*.json
           if-no-files-found: ignore
 
@@ -231,11 +256,8 @@ jobs:
         with:
           install_args: bun
 
-      - name: Install script dependencies
-        run: bun install --frozen-lockfile
-
       # The platform helpers every plugin copies: their rename retries a folder Windows holds,
-      # which no other job can see.
+      # which no other job can see. They and their suites import nothing `bun install` brings.
       - name: Run tools/platform's suites
         run: bun ./scripts/ci/flaky-report.ts retry bun --job win32 --report bun-platform -- bun test --timeout=20000 tools/platform
 
@@ -250,7 +272,7 @@ jobs:
 
   # One issue per flaky test, from the reports the suite jobs uploaded (`scripts/ci/flaky-report.ts`):
   # the one job that writes issues, so the suites' jobs keep the read-only token. It runs after
-  # them, red or green, `validate` running on every event, but not on a fork's pull request, whose
+  # them, red or green, `suites` running on every event, but not on a fork's pull request, whose
   # token cannot write issues.
   # Bookkeeping, never a verdict: every step continues on error, the checkout and the setup too, since
   # the job runs on every event; on the steps rather than the job, since a job's `continue-on-error`
@@ -258,7 +280,7 @@ jobs:
   # third one replaces, and a cancelled check shows red on its pull request; two jobs racing can at worst open
   # one test's issue twice.
   flaky:
-    needs: [validate, win32]
+    needs: [suites, win32]
     if: >-
       always()
       && (github.event_name != 'pull_request'
@@ -292,11 +314,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-  # The check the rulesets require, on a pull request and on a push: red unless `validate` and
-  # `scope` passed, and `win32` passed or was skipped. `always()`: skipped, as after a red job it
+  # The check the rulesets require, on a pull request and on a push: red unless `validate`, every part
+  # of `suites` and `scope` passed, and `win32` passed or was skipped. `always()`: skipped, as after a red job it
   # needs, it would read as green to the ruleset.
   test:
-    needs: [validate, scope, win32]
+    needs: [validate, suites, scope, win32]
     if: always()
     runs-on: ubuntu-latest
     # The flip back to draft and the cancel of the review's run, on a red pull request; this job runs no code of it.
@@ -314,6 +336,7 @@ jobs:
             case " $3 " in *" $2 "*) ;; *) red=1 ;; esac
           }
           verdict validate "$VALIDATE" "success"
+          verdict suites "$SUITES" "success"
           verdict scope "$SCOPE" "success"
           verdict win32 "$WIN32" "success skipped"
           if [ "$red" -ne 0 ]; then
@@ -322,6 +345,7 @@ jobs:
           fi
         env:
           VALIDATE: ${{ needs.validate.result }}
+          SUITES: ${{ needs.suites.result }}
           SCOPE: ${{ needs.scope.result }}
           WIN32: ${{ needs.win32.result }}
       # A ready pull request is the factory's turn. A red test hands it back to its worker as a draft and cancels

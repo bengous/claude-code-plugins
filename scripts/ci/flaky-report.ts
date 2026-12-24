@@ -205,7 +205,8 @@ function junitTo(path: string): string[] {
 /**
  * Runs `bun test`; on a failure junit accounts for, reruns the failed files alone, once. The rerun
  * keeps the arguments after `test` that start with `-` and drops the filters, so each option is
- * one argument: `--timeout=20000`, never `--timeout 20000`.
+ * one argument: `--timeout=20000`, never `--timeout 20000`. It drops `--shard` too: bun would cut the
+ * failed files again, leave some out and still exit 0.
  */
 export async function retryBun(argv: readonly string[], exec: Exec, dir: string): Promise<Retried> {
   const testAt = argv.indexOf("test");
@@ -234,7 +235,10 @@ export async function retryBun(argv: readonly string[], exec: Exec, dir: string)
   }
 
   const files = [...new Set(failed.map(({ file }) => (isAbsolute(file) ? file : `./${file}`)))];
-  const options = argv.filter((arg, at) => at <= testAt || arg.startsWith("-"));
+
+  const options = argv.filter(
+    (arg, at) => at <= testAt || (arg.startsWith("-") && !arg.startsWith("--shard=")),
+  );
 
   console.error(`flaky-report: retrying ${files.join(" ")}`);
 

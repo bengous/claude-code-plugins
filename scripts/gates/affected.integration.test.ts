@@ -104,28 +104,42 @@ describe("scopeOf", () => {
 });
 
 describe("readArgs", () => {
-  test("a command, its base, what it measures, and a retry job for test alone", () => {
+  test("a command, its base, what it measures, and for test alone a retry job and a part", () => {
     expect(readArgs(["print"])).toEqual({
       command: "print",
       base: undefined,
       measured: "working-tree",
       retryJob: undefined,
+      shard: undefined,
     });
-    expect(readArgs(["test", "--base", "HEAD~2", "--committed", "--retry", "validate"])).toEqual({
+    expect(
+      readArgs([
+        "test",
+        "--base",
+        "HEAD~2",
+        "--committed",
+        "--retry",
+        "validate",
+        "--shard",
+        "2/4",
+      ]),
+    ).toEqual({
       command: "test",
       base: "HEAD~2",
       measured: "commits",
       retryJob: "validate",
+      shard: "2/4",
     });
   });
 
-  test("refuses an unknown command or flag, a flag with no value, a retry outside test", () => {
+  test("refuses an unknown command or flag, a flag with no value, a retry or a part outside test", () => {
     expect(readArgs([])).toBeNull();
     expect(readArgs(["lint"])).toBeNull();
     expect(readArgs(["test", "--ref", "HEAD"])).toBeNull();
     expect(readArgs(["test", "--base"])).toBeNull();
     expect(readArgs(["test", "extra"])).toBeNull();
     expect(readArgs(["print", "--retry", "validate"])).toBeNull();
+    expect(readArgs(["github-output", "--shard", "1/2"])).toBeNull();
   });
 });
 
@@ -193,6 +207,16 @@ describe("what the scope runs", () => {
       UNIT_RUN,
       [...UNIT_RUN, "./.claude/hooks/"],
       [...INTEGRATION_RUN, ...suites.integration.map((path) => `./${path}`)],
+    ]);
+  });
+
+  test("a part of the suites is that part of each run", () => {
+    const all = { kind: "all", reason: "bunfig.toml reaches every suite" } as const;
+
+    expect(testRuns(all, suites, "2/4").map((args) => args.includes("--shard=2/4"))).toEqual([
+      true,
+      true,
+      true,
     ]);
   });
 

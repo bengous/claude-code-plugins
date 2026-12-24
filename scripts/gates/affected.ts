@@ -15,6 +15,8 @@
  *
  * `test --retry <job>`, in CI alone, runs each suite through `flaky-report.ts`'s retry: the files
  * whose tests failed run once more, and each test that passed then is reported for `<job>`.
+ * `test --shard <i>/<n>`, in CI too, runs the i-th of n parts of each suite: bun cuts the same sorted
+ * list of files in every job, so the n parts run each file once.
  *
  * The base is `--base <ref>`, else, in a pull request's run, the first parent
  * of the merge commit it checks out, else `origin/dev`. Any other Actions
@@ -326,11 +328,18 @@ export type Suites = {
  * with no unit file is left out of its unit run, which bun fails when it finds none. Each flag is
  * one argument, `--name=value`: `flaky-report.ts`'s retry keeps the arguments that start with `-`.
  */
-export function testRuns(scope: Scope, suites: Suites): readonly (readonly string[])[] {
+export function testRuns(
+  scope: Scope,
+  suites: Suites,
+  shard?: string,
+): readonly (readonly string[])[] {
+  const part = shard === undefined ? [] : [`--shard=${shard}`];
+
   const unitRun = [
     "test",
     "--parallel",
     ...[...suites.ignored, ...INTEGRATION_GLOBS].map((glob) => `--path-ignore-patterns=${glob}`),
+    ...part,
   ];
 
   const holdsUnit = (root: string): boolean =>
@@ -360,6 +369,7 @@ export function testRuns(scope: Scope, suites: Suites): readonly (readonly strin
           "test",
           `--parallel=${suites.workers}`,
           `--timeout=${INTEGRATION_TIMEOUT_MS}`,
+          ...part,
           ...integration,
         ],
       ];
@@ -406,9 +416,10 @@ export type Args = {
   readonly base: string | undefined;
   readonly measured: Measured;
   readonly retryJob: string | undefined;
+  readonly shard: string | undefined;
 };
 
-/** `node:util`'s `parseArgs` over the CLI's three options; an unknown flag or a missing value is null. */
+/** `node:util`'s `parseArgs` over the CLI's four options; an unknown flag or a missing value is null. */
 function parsedOrNull(args: readonly string[]) {
   try {
     return parseArgs({
@@ -417,6 +428,7 @@ function parsedOrNull(args: readonly string[]) {
         base: { type: "string" },
         committed: { type: "boolean" },
         retry: { type: "string" },
+        shard: { type: "string" },
       },
       allowPositionals: true,
     });
@@ -435,25 +447,26 @@ export function readArgs(args: readonly string[]): Args | null {
 
   if (command === undefined || positionals.length > 1) return null;
 
-  if (values.retry !== undefined && command !== "test") return null;
+  if ((values.retry ?? values.shard) !== undefined && command !== "test") return null;
 
   return {
     command,
     base: values.base,
     measured: values.committed === true ? "commits" : "working-tree",
     retryJob: values.retry,
+    shard: values.shard,
   };
 }
 
 async function runTests(
   repoRoot: string,
   scope: Scope,
-  retryJob: string | undefined,
+  { retryJob, shard }: Pick<Args, "retryJob" | "shard">,
 ): Promise<number> {
   // The retry runs bun, and writes `flaky-reports/`, in the current directory.
   process.chdir(repoRoot);
 
-  for (const [at, args] of testRuns(scope, await suitesOf(repoRoot)).entries()) {
+  for (const [at, args] of testRuns(scope, await suitesOf(repoRoot), shard).entries()) {
     console.error(`affected: bun ${args.join(" ")}`);
 
     const argv = [process.execPath, ...args];
@@ -475,7 +488,7 @@ if (import.meta.main) {
 
   if (args === null) {
     console.error(
-      `usage: bun ./scripts/gates/affected.ts <${COMMANDS.join("|")}> [--base <ref>] [--committed] [--retry <job>, test only]`,
+      `usage: bun ./scripts/gates/affected.ts <${COMMANDS.join("|")}> [--base <ref>] [--committed] [--retry <job>] [--shard <i>/<n>], these two for test only`,
     );
     process.exit(2);
   }
@@ -486,7 +499,7 @@ if (import.meta.main) {
 
   switch (args.command) {
     case "test":
-      process.exit(await runTests(repoRoot, scope, args.retryJob));
+      process.exit(await runTests(repoRoot, scope, args));
       break;
     case "github-output": {
       const outputPath = process.env.GITHUB_OUTPUT;
