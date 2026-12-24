@@ -31,17 +31,13 @@ Document the essential commands for working with the project.
 
 ### Architecture
 
-Describe the project structure so Claude understands where things live.
+Say what the tree does not show: a boundary not to cross, a directory that looks unused and is live. A plain listing is what `ls` gives, and Claude Code's `/doctor` proposes to cut it.
 
 ```markdown
 ## Architecture
 
-```
-<root>/
-  <dir>/    # <purpose>
-  <dir>/    # <purpose>
-  <dir>/    # <purpose>
-```
+- `<dir>/` - <what its name and its code do not say>
+- <boundary between two parts, and why>
 ```
 
 ### Key Files
@@ -133,9 +129,7 @@ Document development workflow patterns.
 
 ## Architecture
 
-```
-<structure>
-```
+- `<dir>/` - <what its name and its code do not say>
 
 ## Gotchas
 
@@ -159,9 +153,7 @@ Document development workflow patterns.
 
 ## Architecture
 
-```
-<structure with descriptions>
-```
+- `<dir>/` - <what its name and its code do not say>
 
 ## Key Files
 
@@ -201,17 +193,9 @@ For packages within a monorepo or distinct modules.
 <import/usage example>
 ```
 
-## Key Exports
+## Gotchas
 
-- `<export>` - <purpose>
-
-## Dependencies
-
-- `<dependency>` - <why needed>
-
-## Notes
-
-- <important note>
+- <fact the package's code does not show>
 ```
 
 ---

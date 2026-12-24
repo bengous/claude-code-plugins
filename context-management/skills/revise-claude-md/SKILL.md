@@ -17,7 +17,7 @@ Scope boundary: this skill captures **current-session learnings**. Auditing agen
 
 What context was missing that would have helped Claude work more effectively?
 - Bash commands that were used or discovered
-- Code style patterns followed
+- Code style decisions that no linter enforces
 - Testing approaches that worked
 - Environment/configuration quirks
 - Warnings or gotchas encountered
@@ -28,9 +28,9 @@ Find the memory files: `**/CLAUDE.md`, `.claude/CLAUDE.md`, `.claude/rules/**/*.
 
 Decide where each addition belongs:
 - `CLAUDE.md` - Team-shared, always-on (checked into git); nested ones scope to their directory
-- `.claude/rules/<topic>.md` - Team-shared thematic rules; an existing rules file covering the topic wins over CLAUDE.md, and prefer a new one over growing an already-long CLAUDE.md
+- `.claude/rules/<topic>.md` - Team-shared thematic rules; an existing rules file covering the topic wins over CLAUDE.md, and prefer a new one over growing an already-long CLAUDE.md. Give it `paths:` when it matters only while editing some files (a quoted list: `- "src/api/**"`); without `paths:` it loads in every session
 - Personal/local only - gitignored `CLAUDE.local.md` (loads alongside CLAUDE.md; append to it if present); for prefs shared across worktrees, a home-dir file imported via `@~/...`. Note: `@path` imports are composition, not privacy: a versioned import target is team-visible.
-- An `AGENTS.md` with no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` in the working directory or above it: Claude Code reads that AGENTS.md directly, and creating any of those three files stops it. Add to the AGENTS.md or a rules file; a new CLAUDE.md starts with `@AGENTS.md`.
+- An `AGENTS.md` with no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` in the working directory or above it (your `~/.claude/CLAUDE.md` does not count): Claude Code reads that AGENTS.md directly, and creating any of those three files stops it. Add to the AGENTS.md or a rules file; a new CLAUDE.md starts with `@AGENTS.md`.
 
 ## Step 3: Draft Additions
 

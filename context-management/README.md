@@ -1,7 +1,5 @@
 # Context Management Plugin
 
-v2.0.0
-
 Lifecycle of Claude Code instruction files: audit the instruction budget of
 CLAUDE.md / AGENTS.md / `.claude/rules/`, capture session learnings, and resync docs with
 codebase evolution.
@@ -29,7 +27,8 @@ Audit and improve CLAUDE.md, AGENTS.md and `.claude/rules/` files.
 - **Instruction budget**: counts directives across the always-on surface (root + `@`-imports +
   always-on rules + global CLAUDE.md) against the ~100-directive comfortable band
 - **Deterministic checks**: stale paths and commands verified against git and `package.json`,
-  symlink and import resolution, linter overlap, architecture claims, undocumented env vars
+  symlink and import resolution, linter overlap, architecture claims, undocumented env vars (it reads
+  `.env.example`, never your `.env`)
 - **Six anti-patterns**: linter overlap, generic advice, verbosity, non-universal scope,
   dead-end negatives, content decay
 - **Financed additions**: `ADD` proposals must cite a concrete artefact and are budgeted
