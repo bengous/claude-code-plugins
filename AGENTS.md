@@ -9,7 +9,7 @@ Do not reinvent plugin patterns. Delegate:
 - `/plugin-dev:create-plugin` and the `plugin-dev` skills (structure, skills, hooks, agents, settings) to build or modify a plugin
 - `plugin-dev:plugin-validator` agent to validate one
 - `claude-code-guide` agent for Claude Code behavior questions
-- Live doc search: the `claude-code-docs` MCP server (user scope, https://code.claude.com/docs/mcp)
+- Live doc search: the `claude-code-docs` MCP server (project scope, `.mcp.json`)
 - Official docs, the fallback when those are not installed: https://code.claude.com/docs/en/plugins
 
 New plugin: add its `marketplace.json` entry and its `README.md` table row by hand; `validate-marketplace` refuses a plugin directory that lacks either. A plugin's version and description live in its `plugin.json` alone.
@@ -23,15 +23,16 @@ For plugin tests, permissions and the catalog lifecycle, start at [Plugin testin
 ## Commands
 
 ```bash
-bun test --parallel                                    # every suite outside dot directories and `archive/`
+bun test --parallel                                    # every suite outside dot directories and `archive/`, hooks modules' kits aside
 bun test --parallel ./.claude/hooks/*.test.ts          # the repo's own hooks; `bun test` skips them
+claude plugin test <plugin>                            # a hooks module's kit: `todos`, `secret-pane`, `pinpoint`, `atlas`, `griller`
 bun ./scripts/gates/run-gates.ts                       # CI's `validate` gates for what the change reaches (`--all`: everything)
 bun ./scripts/gates/affected.ts print                  # what the change reaches since origin/dev; `test` runs those suites
 bun ./factory/scripts/check.ts --repo bengous/claude-code-plugins              # what the factory lacks on GitHub, one line per item
 bun .github/factory/tier.ts replay --repo bengous/claude-code-plugins          # the tier cases, judged three times each; `--record` after an edit of `tier-prompt.md`
 ```
 
-`pinpoint/` and `atlas/` carry `package.json` + `bun.lock`: `bun install --cwd <plugin> --frozen-lockfile` once in a new checkout, before their tests or their server. After a pull, a merge or a rebase, lefthook brings these installs and the root's back in step with their lockfiles.
+`pinpoint/` and `atlas/` carry `package.json` + `bun.lock`: `bun install --cwd <plugin> --frozen-lockfile --ignore-scripts` once in a new checkout, before their tests or their server. After a pull, a merge or a rebase, lefthook brings these installs and the root's back in step with their lockfiles.
 
 `pre-commit` and `pre-push` run the gates; CI runs them all ([Local checks and CI](docs/repo-ops/checks.md)).
 

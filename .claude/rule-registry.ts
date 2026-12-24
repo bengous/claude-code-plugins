@@ -38,7 +38,7 @@ export const REGISTRY: Registry = {
       quote: "For plugin tests, permissions and the catalog lifecycle,",
       prose: "a pointer to the pages that hold the detail",
     },
-    b9b7c54a: {
+    "419e0613": {
       quote: "`pinpoint/` and `atlas/` carry `package.json` + `bun.lock`:",
       held: ["test scripts/gates/install-after-pull.integration.test.ts"],
     },
