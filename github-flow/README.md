@@ -34,7 +34,7 @@ Closes #N.
 <sub>Written by <model></sub>
 ```
 
-`skills/pr/references/bodies/` holds a worked body for a fix, a feature, a UI change and a change across modules.
+`skills/pr/references/bodies/` holds a worked body for a fix, a feature, a flow, a UI change and a change across modules.
 
 The body repeats no CI check, which the pull request shows; its **Proof** shows each run of the change, the command and what it returned: a new test red on the base and green on the branch, a parser run on generated inputs, each assertion an edited test changed. `skills/pr/scripts/check-pr.ts` holds the structure of that shape as a contract, and the skill runs it on the body before it publishes; what the prose says is the review's to judge. It imports only `node:` modules, so `skills/pr/` copied whole into another repository runs it there.
 
@@ -165,7 +165,7 @@ The hook matches the whole command with two regexes, with no git or network call
 
 ## Requirements
 
-- GitHub CLI (`gh`) authenticated
+- GitHub CLI (`gh`) authenticated, 2.99.0 or later for `pr` to attach images
 - The `gh stack` extension (`gh extension install github/gh-stack`), for `stacked-prs` only
 - The `git` plugin, for `commit-push-pr` only
 

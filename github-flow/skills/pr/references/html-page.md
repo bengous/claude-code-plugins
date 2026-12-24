@@ -1,6 +1,6 @@
 # An HTML page on the pull request
 
-Only when the user asks for one: an interactive view the body cannot hold. The body stands without it, since few readers see it. GitHub calls it a *pull request artifact*, in public preview since [15 December 2026](https://blog.github.com/changelog/2026-12-15-pull-request-artifacts-public-preview/). Read on 24 December 2026:
+Only when the user asks for one: an interactive view the body cannot hold. The body stands without it, since few readers see it. GitHub calls it a *pull request artifact*, in public preview since [15 December 2026](https://blog.github.com/changelog/2026-12-15-pull-request-artifacts-public-preview/). As read on 24 December 2026; [its page](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts) says what holds now, so read it first:
 
 - A reader sees the **Artifacts** tab once they turned it on: profile picture, *Feature preview*, *Pull Request Artifacts*. Mobile is [planned, with no date](https://github.com/orgs/community/discussions/214960).
 - A `<script>` in the page does not run, and nothing loads from outside it: what moves is CSS or a `<details>`, a picture is inline SVG or a data URI.
