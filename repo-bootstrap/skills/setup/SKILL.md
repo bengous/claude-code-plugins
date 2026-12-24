@@ -10,7 +10,7 @@ An agent's change reaches the trunk through a pull request whose check is green,
 
 ## Before you start
 
-- **A private repository on GitHub Free**: GitHub gives it neither rulesets nor auto-merge. Tell the user now: it goes public, takes a paid plan, or stops after step 2, and the user then watches what merges.
+- **A private repository on GitHub Free**: no ruleset holds its trunk, and it has no auto-merge. When `gh repo view --json visibility --jq .visibility` says `PRIVATE`, ask which plan its owner has. On Free, say so before any other step: the repository goes public, its owner takes a paid plan, or you stop after step 2 and the user merges each pull request, with nothing on GitHub to keep a red one out.
 - **A repository meant for the `factory` plugin**, issues that become merged pull requests with no one in the loop: its install sets its own check and rules. Stop here and use it.
 
 Ask the user both questions at once:
@@ -29,7 +29,7 @@ A CI workflow runs that command on `pull_request` and on `push` to `<trunk>`. Th
 
 ## 2. The instructions
 
-No `CLAUDE.md` and no `AGENTS.md`: run `/init`. Then add to the file, in the repository's words, these facts and nothing more:
+No `CLAUDE.md` and no `AGENTS.md`: run `/init`. In the file, replace whatever says how a change reaches `<trunk>`, such as a rule to push to it or never to use the merge button, by these facts, in the repository's words, and nothing more:
 
 - the check's command, run before each push;
 - a change reaches `<trunk>` through a pull request, and GitHub refuses a push to it;
