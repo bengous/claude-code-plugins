@@ -9,8 +9,8 @@
   "license": "MIT",
   "keywords": [
     "code-quality",
-    "cleanup",
-    "comments",
-    "maintainability"
+    "lint",
+    "tests",
+    "hooks"
   ]
 }

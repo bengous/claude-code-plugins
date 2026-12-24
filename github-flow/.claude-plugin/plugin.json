@@ -18,8 +18,5 @@
     "linear-history",
     "stacked-prs",
     "worktree"
-  ],
-  "dependencies": [
-    "git"
   ]
 }
