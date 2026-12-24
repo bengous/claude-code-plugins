@@ -51,7 +51,7 @@ This plugin is part of the `bengous-plugins` marketplace.
 Add to `.claude/settings.json`:
 ```json
 {
-  "enabledPlugins": ["code-quality@bengous-plugins"]
+  "enabledPlugins": { "code-quality@bengous-plugins": true }
 }
 ```
 
