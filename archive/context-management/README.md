@@ -30,7 +30,8 @@ installed files are not removed: `claude plugin uninstall context-management@ben
 
 ## What left with it
 
-Its copy of `tools/platform` in `tools/platform/consumers.ts`.
+- Its copy of `tools/platform` in `tools/platform/consumers.ts`.
+- `openssh-client` in `.github/factory/setup.sh`: its tests alone signed a commit with `ssh-keygen`.
 
 ## Original documentation
 
