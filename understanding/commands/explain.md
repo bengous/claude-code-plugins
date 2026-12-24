@@ -30,8 +30,8 @@ Then the topic decides the shape:
 - **What it is, or why it is so**: prose. No diagram by default; at most one text sketch, under 80
   columns, when it shows something simultaneous or branching that prose can't hold: a fork, a
   feedback loop, concurrent state. A sketch that restates the prose is noise.
-- **What happens when it runs**: a trace, as below. A command, a skill, an agent, a hook, a script or
-  a request named alone, with no question about it, asks for this one.
+- **What happens when it runs**: a trace, as below. A command, a skill, an agent, a hook, a script, a
+  request, or a plan that describes one, named alone with no question about it, asks for this one.
 
 ## Trace
 
@@ -39,7 +39,10 @@ Then the topic decides the shape:
    `name`, which can differ from its directory. A plan or a design document says what is meant to
    happen: trace the components it names from their own files, and say where the two differ.
 2. **Follow every handoff into its file**: the script it runs, the agent it starts, the skill it
-   calls, the hook that fires on the way. Read each one; its name does not say what it does.
+   calls, the hook that fires on the way. Read each one; its name does not say what it does. No
+   file calls a hook by name: look in the `hooks` of the user's and the project's settings files, of
+   each enabled plugin's `hooks/hooks.json` and of the skill's or agent's own frontmatter, and keep
+   those whose event and matcher the run meets.
 3. **Write it**, in this order:
    - what starts it and what the user has at the end, one line;
    - the path as one text sketch: the steps from top to bottom under their real names, each branch
