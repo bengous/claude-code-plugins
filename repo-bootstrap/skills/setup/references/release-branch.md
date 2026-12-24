@@ -12,13 +12,15 @@ The names below are `dev` for the trunk and `main` for the release branch: use t
 
 ## Before step 1: the branches
 
-The trunk is the default branch. When `main` is still the default, create `dev` from it, push it, then, on the user's yes, `gh repo edit --default-branch dev`. Where both exist, this must exit 0:
+The trunk is the default branch, `dev` here. Where there is no `dev`, create it from `main` and push it. Where there was one, this must exit 0:
 
 ```bash
 git fetch origin && git merge-base --is-ancestor origin/main origin/dev
 ```
 
 Otherwise `main` holds commits `dev` lacks: merge `main` into `dev` with a merge commit, before the lock. A squash would copy those commits and leave `main` off the line.
+
+Then, when `main` is still the default branch, and on the user's yes: `gh repo edit --default-branch dev`.
 
 ## In steps 1 and 2: the guard and the rule
 
@@ -32,7 +34,7 @@ GitHub will accept on `main` any green commit that follows it, one of an unmerge
     git merge-base --is-ancestor origin/main origin/dev
 ```
 
-Add to the instruction file that `main` moves by the command of *The release* alone, and who runs it.
+Add to the instruction file that `main` moves by the command of *The release* alone, and who runs it, as the user answered.
 
 ## After step 4: the lock of the release branch
 

@@ -16,7 +16,7 @@ An agent's change reaches the trunk through a pull request whose check is green,
 Ask the user both questions at once:
 
 1. **Who merges?** By default no one: a green pull request merges itself. Or the user merges each by hand, or teammates approve, and how many. Agents open pull requests under the account they are signed in with, and GitHub lets no one approve their own: a user who works alone and requires one approval blocks every pull request.
-2. **Does anyone install or deploy from a branch** that should lag behind the trunk? Only on a yes, read [references/release-branch.md](references/release-branch.md) now: its first section says which branch is the trunk.
+2. **Does anyone install or deploy from a branch** that should lag behind the trunk? Only on a yes, ask who moves that branch, and read [references/release-branch.md](references/release-branch.md) now: its first section says which branch is the trunk.
 
 ## 1. The check
 
@@ -39,7 +39,9 @@ Commit, push, open the pull request.
 
 ## 3. The lock
 
-Once the check has run on that pull request, read its name and the App that reports it. Copy them, never guess: a required name that nothing reports blocks every pull request.
+Lock only once the check is green on that pull request. Red, `gh run view <run id> --log-failed` says what to repair; with no log, GitHub never started the job, and `gh run view <run id>` says why, such as a payment to settle, which only the user can clear.
+
+Read the check's name and the App that reports it. Copy them, never guess: a required name that nothing reports blocks every pull request.
 
 ```bash
 gh api "repos/{owner}/{repo}/commits/{branch}/check-runs" --jq '.check_runs[] | [.name, .app.id] | @tsv'
@@ -93,9 +95,9 @@ EOF
 
 A lock that reads right can still let a red change in, so play one on the open pull request:
 
-1. Break a test on purpose, commit, push, and wait until the check is red. Green means the check tests nothing: back to step 1.
-2. `gh pr merge --auto --squash`. `gh pr view --json state,mergeStateStatus` must say `OPEN` and `BLOCKED`. When the user or a teammate merges, run `gh pr merge --squash` instead, which GitHub must refuse.
+1. Break a test on purpose, commit, push, and wait until the check is red. `gh run view <run id> --log-failed` must show that test failing: a job that never started is red too, and proves nothing. Green means the check tests nothing: back to step 1.
+2. `gh pr merge --auto --squash --body "<what the pull request does>"`: without that body, the squash's message lists every commit, the break among them. `gh pr view --json state,mergeStateStatus` must say `OPEN` and `BLOCKED`. When the user or a teammate merges, run the same command without `--auto`, which GitHub must refuse.
 3. `gh api "repos/{owner}/{repo}/rulesets/<id>" --jq .current_user_can_bypass` must say `never`.
-4. Revert the break and push. The check turns green and the pull request merges with no other gesture, or waits for the merge or the approval the user chose. The squash leaves the break out of the trunk's history.
+4. Revert the break and push. The check turns green and the pull request merges with no other gesture, or waits for the merge or the approval the user chose. When someone merges by hand, give them that body too.
 
 Report what each of the four showed. Where one showed something else, the lock does not hold: name it, fix it, play the four again.
