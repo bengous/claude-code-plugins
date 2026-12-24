@@ -11,27 +11,36 @@ The plugin's `hooks/hooks.json` wires SessionStart, PreToolUse `Edit|Write`, Pos
 `${CLAUDE_PLUGIN_ROOT}/agent-hooks.ts`. A git checkout opts in with one file at its top,
 `.claude/agent-hooks.jsonc`; anywhere else every hook exits at once, silently. One config per checkout:
 a config in a subdirectory or outside git is never read. Never declare the kit's hooks in a settings
-file as well: they would run twice.
+file as well: they would run twice. Everything runs on Bun: without `bun` on the `PATH`, each hook fails
+and nothing is checked.
 
 ## Set-up
 
 1. Read what the repository already runs (package scripts, formatter and linter configs, CI) and draft
    the config with the user: fixers for what may rewrite a file, lanes for what checks.
-2. Write `.claude/agent-hooks.jsonc` once the user agrees; the kit never writes it.
-3. Run `${CLAUDE_PLUGIN_ROOT}/agent-hooks.ts doctor` from the repository and fix every `MISSING` and
-   `FAIL` line before the first turn; a `WARN` line (a wiring to correct, a fixer the probes had no
-   time to try, a linter that leaves a finding in a tracked file) never fails it.
-4. When sessions run in worktrees, declare the directories a worktree shares with the main checkout,
-   such as `node_modules`, in Claude Code's own setting
-   `worktree.symlinkDirectories` (paths relative to the repository's top) in the main checkout's
-   `.claude/settings.json` or `.claude/settings.local.json`; `~/.claude/settings.json` is not read for
-   it. The kit links them only in a worktree that holds `.claude/agent-hooks.jsonc`, so commit that
-   file. Ignore each in the repository's `.gitignore` with a pattern without a trailing slash
-   (`node_modules`, not `node_modules/`): to git a link is a file. Declare only a directory a session
-   reads and runs from, never one the repository's own scripts install or build into in each checkout:
-   a write into it (an install, a build) lands in the main checkout, and a
-   relative link inside it (a workspace package in `node_modules`) resolves to the main checkout's
-   files, not the worktree's.
+2. Save the draft outside the repository, run
+   `${CLAUDE_PLUGIN_ROOT}/agent-hooks.ts doctor --config <draft>` from the repository and fix every
+   `MISSING` and `FAIL` line; a `WARN` line (a wiring to correct, a fixer the probes had no time to try, a
+   linter that leaves a finding in a tracked file) never fails it.
+3. Write `.claude/agent-hooks.jsonc` once the user agrees; the kit never writes it. It takes effect at
+   once: this session has no photo, so the Stop of this very turn runs the `stop` fixers and the lanes on
+   the whole dirty tree. When that tree holds work of the user's, have them commit it or set it aside
+   before you write the file.
+4. See each lane fail: `doctor` finds a lane's program and never runs it. Put a defect the lane must catch
+   in a scratch file it selects and its tool reads, run `${CLAUDE_PLUGIN_ROOT}/agent-hooks.ts verify <file>`, read `fail`,
+   remove the defect, read `ok`, and delete the file.
+5. When sessions run in worktrees, declare the directories a worktree shares with the main checkout in
+   Claude Code's own setting `worktree.symlinkDirectories` (paths relative to the repository's top), in the
+   main checkout's `.claude/settings.json` or `.claude/settings.local.json`: Claude Code reads it from
+   `~/.claude/settings.json` too, the kit does not. Ignore each in the repository's `.gitignore` with a
+   pattern without a trailing slash (`node_modules`, not `node_modules/`): to git a link is a file. The kit
+   links them only in a worktree whose own files hold `.claude/agent-hooks.jsonc` and that pattern, so
+   commit both on the branch worktrees start from: for `--worktree`, `origin/<default branch>` unless
+   `worktree.baseRef` is `head`. Declare only a directory a session reads and runs from, never one the
+   repository's own scripts install or build into in each checkout: a write into it (an install, a build)
+   lands in the main checkout. `node_modules` is the usual one, except in a repository with workspace
+   packages: its links to them are relative, so a worktree would run the main checkout's packages, not its
+   own. Install in each worktree there.
 
 ## Config
 
@@ -52,14 +61,14 @@ file as well: they would run twice.
     "lint": {
       "on": "**/*.ts",
       "takes": "files",
-      "run": "oxlint --format=unix {files}",
+      "run": "oxlint --deny-warnings --format=unix {files}",
       "timeout": 60,
     },
     "clippy": {
       "on": "**/*.rs",
       "takes": "project",
       "cwd": "pkg",
-      "run": "cargo clippy",
+      "run": "cargo clippy -- -D warnings",
       "verdict": "note",
     },
   },
@@ -75,8 +84,11 @@ file as well: they would run twice.
   and no `{path}`, a `stdin` command no `{file}`: a fixer never touches the real file at an edit.
 - A lane has `on`, `takes` (`files`: the changed files it matches, on disk; `project`: runs once when any
   matches, deletions included), `run`, and optional `exclude`, `cwd` (`root`, or `pkg`: once per package,
-  from it), `verdict` (`block` default, or `note`: reported, never blocks) and `timeout` in seconds
-  (default 60). Placeholders: `{files}`, `{root}`, `{pkg}`.
+  from it), `verdict` (`block` default, or `note`: shown to the user, never blocks; the agent reads it only
+  beside another lane's block) and `timeout` in seconds (default 60; the fixers and lanes of one Stop share
+  about 198, which cut a longer one). Placeholders: `{files}` (a word of its own, never inside one),
+  `{root}`, `{pkg}`. The exit status alone decides: on 0 the lane passes and its output is dropped, so give
+  a linter the flag that makes a warning fail.
 - `pkg` is the nearest directory above the file holding a `package.json` or a `Cargo.toml`, else the
   top of the checkout. A program resolves from `<pkg>/node_modules/.bin`, then the top's, then `PATH`;
   one named with a `/` resolves against the top. A fixer always runs from the top, a lane from the top
@@ -111,15 +123,17 @@ file as well: they would run twice.
   the background, so no command waits on it, and where no directory above the cwd holds the config, a shell
   test ends it before Bun starts.
 - Stop and SubagentStop: in each checkout the agent photographed, and for the main session the one
-  around its cwd, the changed files are those that differ from the photo, or the whole dirty tree
-  without one. A file that still holds exactly what another session left there is left out, unless this
+  around its cwd, the changed files are the uncommitted ones that differ from the photo, or the whole dirty
+  tree without one. A file that still holds exactly what another session left there is left out, unless this
   session wrote it too: Edit and Write prove a write, a Bash command's list only suggests one, and a proof
-  outweighs a suggestion. In doubt the file stays in. The `stop` fixers run on them, then the lanes. It blocks while the agent makes progress
-  on its failing set (a changed set, or fewer diagnostic lines), at most `cap` times in a row within a
-  turn; then it lets the turn end with a note. A set left red is remembered across turns: the next
-  turn's Stop only notes it until the set changes, which is the first thing to check when a Stop
-  "never blocks". A lane green for the same HEAD and dirty tree is not run again. It
-  says nothing in plan mode, or while the main session waits on a subagent, workflow or teammate. A
+  outweighs a suggestion. In doubt the file stays in. The `stop` fixers run on them, then the lanes. It
+  blocks while the agent makes progress on its failing set (a changed set, or fewer diagnostic lines), at
+  most `cap` times in a row within a turn; then it lets the turn end with a note. A set left red is remembered across turns: the next
+  turn's Stop only notes it until the set changes or loses lines. When a Stop "never blocks", read the
+  `last stop` line of `doctor`: `fail` is such a set, `skipped` a lane handed no file (committed, excluded
+  or another session's), and `ok` or `green` over a known error a command that exits 0 on it. A lane green
+  for the same HEAD and dirty tree is not run again. It says nothing in plan mode, or while the main session
+  waits on a subagent, workflow or teammate. A
   subagent keeps its own state, `<session>.<agent_id>`, and is measured only where its own edits
   photographed. A git call or lane that runs out of the hook's time is reported as a failure. A Stop
   whose state cannot be saved never blocks: it tells the user, report included.
@@ -129,40 +143,48 @@ file as well: they would run twice.
 
 ## Commands
 
+Each is an argument of `${CLAUDE_PLUGIN_ROOT}/agent-hooks.ts`, run from the repository.
+
 - `doctor [--config <file>]`: the checkout, the config's validity (`--config` checks a file from
   elsewhere against the cwd's checkout), each fixer's and lane's program or `MISSING`, each fixer tried
-  on a copy of one tracked file per extension it selects, the Claude Code wiring, a photo's timing and
-  the last Stop. `FAIL fixer <name> fails on <path>: <first line> (exit <n>)` is a fixer the hooks keep
-  silent on: a formatter handed a file its own ignore file excludes, a missing parser. A `loop` fixer
-  that exits non-zero is a `WARN`: a linter exits so on a finding it leaves in the file. `MISSING` also
-  names a `bun run <script>` whose package has no such script. Exit 1 on a config that does not read
+  on a copy of one tracked file per extension it selects (five at most), the Claude Code wiring, a photo's
+  timing and the last Stop. `FAIL fixer <name> fails on <path>: <first line> (exit <n>)` is a fixer the
+  hooks keep silent on: a formatter handed a file its own ignore file excludes, a missing parser, or a
+  linter that leaves a finding and lacks `"loop": true`, the one to add. A `loop` fixer that exits non-zero
+  is a `WARN`. `MISSING` also names a `bun run <script>` whose package has no such script. The wiring line
+  reads the user's and the project's settings files alone: a plugin enabled by managed settings or
+  `--plugin-dir` shows as not enabled, with nothing to correct. Exit 1 on a config that does not read
   and on any `MISSING` or `FAIL`.
 - `verify [--all] [files...]`: the Stop fixers and lanes now, without the green cache or the deadline,
-  on the files the last main session changed; `--all` takes the whole dirty tree, named files run as
-  named. Its fixers rewrite the real files, as at a Stop. Exit 1 when a blocking lane fails.
+  on the uncommitted files changed by the last main session saved in the checkout, which may not be yours;
+  `--all` takes the whole dirty tree, named files run as named. To check your own work, name its files: a
+  `scope: (empty)` or a lane `skipped` checked nothing, and still exits 0. Its fixers rewrite the real
+  files, as at a Stop. Exit 1 when a blocking lane fails.
 - `noise [--days N]`: from the Claude Code transcripts of the last N days (default 7) whose cwd lies in an
   opted-in checkout, the count and characters of what the kit's hooks put in front of the agent
-  (`additionalContext`, block reasons) and the user (`systemMessage`), the Stops by outcome, and each
-  lane's share of the reports. Aggregates only.
+  (block reasons, and the `additionalContext` of older versions) and the user (`systemMessage`), the Stops
+  by outcome, and each lane's share of the reports. Aggregates only.
 
 ## Ceilings
 
+- A file the session committed is out of the scope: neither the Stop nor a bare `verify` checks it. Run
+  `verify <files>` before the commit.
 - Two sessions in one checkout: a `project` lane (a type check, `cargo clippy`) reads the whole tree, so it
   still blocks a session on an error in the other's file; nothing tells whether that error comes from this
   session's own change. A worktree per session avoids it.
 - Claude Code lists the files a Bash command changed in auto and bypass permissions modes, when it has
   Claude edit through Bash, or in every mode with `"bashEditDiffEnabled": true` in the user's settings;
-  never for a command that failed or ran in the background, nor for PowerShell. A file written without a
-  list blocks every session of the checkout. Two exceptions: written while another session's listed command
-  runs, it can pass for that session's and block that one alone; and when the other session then edits it,
-  only that session answers for it.
-- A session that ended leaves its errors behind: no other session is blocked by the files it wrote.
+  never for a command that failed or ran in the background, for a git command that moves the working tree
+  (`git checkout`, `git stash`), nor for PowerShell. A file written without a list blocks every session of
+  the checkout. Two exceptions: written while another session's listed command runs, it can pass for that
+  session's and block that one alone; and when the other session then edits it, only that session answers
+  for it.
+- A session that ended leaves its errors behind: no `files` lane blocks another session on a file it wrote,
+  a `project` lane still does.
 - Agents of one session, its subagents included, see each other's changes since their own photo.
 - A subagent that writes through Bash alone has no photo, so its SubagentStop checks nothing.
 - A session without a photo of its cwd's checkout is measured over the whole dirty tree there, and
   blocks at most once per failing set: it cannot tell its work from what it found.
 - `.claude/worktrees/` and nested repositories are out of the scope: each is a checkout of its own.
-- A write through a linked directory lands in the main checkout: an install run in a worktree changes
-  the main checkout's dependencies.
-- A state written by another version of the kit reads as absent: the session loses its photo and is
-  measured over the whole dirty tree.
+- After an update that changes the format of the state, a saved one reads as absent: the session loses its
+  photo and is measured over the whole dirty tree.

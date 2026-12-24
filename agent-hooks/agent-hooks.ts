@@ -1,12 +1,11 @@
 #!/usr/bin/env bun
-import { homedir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { placeOf, realPathOf } from "./checkout.ts";
 import { ConfigError } from "./config.ts";
 import { run } from "./core/util/exec.ts";
-import { runDoctor } from "./doctor.ts";
+import { claudeConfigDir, runDoctor } from "./doctor.ts";
 import type { Handler, HookKind, HookOptions, Input } from "./hook.ts";
 import { encode, isHookKind, parseInput, readPayload } from "./hook.ts";
 import { messageOf } from "./lib/platform/pure.ts";
@@ -154,17 +153,8 @@ async function noise(days: string | undefined): Promise<number> {
     return USAGE_ERROR;
   }
 
-  const configDir = process.env["CLAUDE_CONFIG_DIR"];
-
-  const projectsDir = path.join(
-    configDir !== undefined && configDir !== ""
-      ? configDir
-      : path.join(process.env["HOME"] ?? homedir(), ".claude"),
-    "projects",
-  );
-
   const report = await measureNoise({
-    projectsDir,
+    projectsDir: path.join(claudeConfigDir(), "projects"),
     days: days === undefined ? DEFAULT_NOISE_DAYS : Number(days),
   });
 

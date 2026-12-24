@@ -77,7 +77,7 @@ export function linkUnlessPresent(target: string, link: string): void {
  * submodule's is a file, and git names the submodule itself as its main checkout. A bare repository's first entry is
  * its git directory, which holds no settings.
  */
-function mainCheckoutOf(checkout: string, deadline: Deadline): string | null {
+export function mainCheckoutOf(checkout: string, deadline: Deadline): string | null {
   if (!statSync(path.join(checkout, ".git")).isFile()) {
     return null;
   }

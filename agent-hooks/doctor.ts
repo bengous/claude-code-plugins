@@ -4,15 +4,17 @@ import path from "node:path";
 
 import { SCRATCH_PREFIX, checkoutOf, takePhoto, trackedFiles } from "./checkout.ts";
 import { isExcluded, matchesFilter, pkgOf, resolveArgv } from "./command.ts";
-import type { Config, Fixer } from "./config.ts";
+import type { Config, Fixer, Lane } from "./config.ts";
 import { CONFIG_RELATIVE_PATH, ConfigError, loadConfig } from "./config.ts";
 import type { Deadline, RunResult, Runner } from "./core/util/exec.ts";
 import { deadlineIn, outputOf, run } from "./core/util/exec.ts";
 import { isRecord, parseJsonc, recordField, stringField } from "./core/util/json.ts";
 import { runFixer } from "./fixers.ts";
 import { PROBE_TIMEOUT_MS } from "./hook.ts";
+import { groupsOf, selectFiles, titleOf } from "./lanes.ts";
 import { messageOf } from "./lib/platform/pure.ts";
 import { latestMainState } from "./state.ts";
+import { mainCheckoutOf } from "./worktree-links.ts";
 
 const PLUGIN_ID_PREFIX = "agent-hooks@";
 
@@ -83,7 +85,6 @@ async function diagnose(options: DoctorOptions, print: (line: string) => void): 
 
   const config = loadConfig(file);
   print(`ok      config: ${file}`);
-  const home = options.home ?? process.env["HOME"] ?? homedir();
   const runner = options.runner ?? run;
   const tracked = trackedFiles(checkout, deadlineIn(GIT_TIMEOUT_MS));
 
@@ -95,18 +96,14 @@ async function diagnose(options: DoctorOptions, print: (line: string) => void): 
 
   const checks = [
     ...fixers.map(({ check }) => check),
-    ...config.lanes.map((lane) => checkCommand(`lane ${lane.name}`, lane.run, checkout, checkout)),
+    ...config.lanes.flatMap((lane) => checkLane(lane, config, tracked, checkout)),
     ...(await probeFixers(
       fixers.filter(({ check }) => check.ok),
       checkout,
       runner,
       options.probeBudgetMs ?? PROBE_BUDGET_MS,
     )),
-    claudeWiring([
-      path.join(home, ".claude", "settings.json"),
-      path.join(checkout, ".claude", "settings.json"),
-      path.join(checkout, ".claude", "settings.local.json"),
-    ]),
+    claudeWiring(settingsFiles(checkout, options.home)),
   ];
 
   for (const check of checks) {
@@ -137,6 +134,32 @@ function checkFixer(fixer: Fixer, files: readonly string[], checkout: string): C
   const checks = pkgs.map((pkg) => checkCommand(label, fixer.run.command, checkout, pkg, checkout));
 
   return checks.find((check) => check.ok) ?? checks[0] ?? { ok: false, line: `MISSING ${label}` };
+}
+
+/**
+ * A lane's program, resolved as the Stop resolves it: from the top or, for a `pkg` lane, from each package of the
+ * tracked files it selects. One line when they all have it, else one MISSING per package that lacks it: the lane
+ * fails there.
+ */
+function checkLane(
+  lane: Lane,
+  config: Config,
+  tracked: readonly string[],
+  checkout: string,
+): Check[] {
+  const selected = selectFiles(lane, tracked, { root: checkout, exclude: config.exclude });
+  const [first = checkout, ...others] = groupsOf(lane, selected, checkout).map(({ pkg }) => pkg);
+
+  const missing = [first, ...others].flatMap((pkg) => {
+    const title = titleOf(lane, path.relative(checkout, pkg) || ".");
+    const check = checkCommand(`lane ${title}`, lane.run, checkout, pkg);
+
+    return check.ok ? [] : [check];
+  });
+
+  return missing.length > 0
+    ? missing
+    : [checkCommand(`lane ${lane.name}`, lane.run, checkout, first)];
 }
 
 /** `runsFrom` is the directory the command runs in, where `bun run` reads its package scripts: a fixer's is the top. */
@@ -348,6 +371,32 @@ function probeFailure(result: RunResult): string {
   }
 }
 
+/**
+ * The settings files that can name the plugin, from the lowest scope to the highest. A session in a linked worktree
+ * reads the main checkout's local file, and the desktop app's its project file too.
+ */
+function settingsFiles(checkout: string, home: string | undefined): string[] {
+  const main = mainCheckoutOf(checkout, deadlineIn(GIT_TIMEOUT_MS)) ?? checkout;
+
+  const files = ["settings.json", "settings.local.json"].flatMap((name) => [
+    path.join(main, ".claude", name),
+    path.join(checkout, ".claude", name),
+  ]);
+
+  const userDir = home === undefined ? claudeConfigDir() : path.join(home, ".claude");
+
+  return [...new Set([path.join(userDir, "settings.json"), ...files])];
+}
+
+/** Claude Code's own directory: the user's settings and the transcripts. */
+export function claudeConfigDir(): string {
+  const configured = process.env["CLAUDE_CONFIG_DIR"];
+
+  return configured !== undefined && configured !== ""
+    ? configured
+    : path.join(process.env["HOME"] ?? homedir(), ".claude");
+}
+
 /** What a settings file says about the kit: the plugins it enables or disables, and the kit hooks it declares. */
 type SettingsRead =
   | { readonly kind: "missing" }
@@ -443,6 +492,6 @@ export function claudeWiring(files: readonly string[]): Check {
     line:
       hookFiles.length > 0
         ? `WARN    claude wiring: ${hookFiles.join(", ")} runs the kit without its plugin: enable the agent-hooks plugin and remove those hooks`
-        : "WARN    claude wiring: the agent-hooks plugin is not enabled",
+        : "WARN    claude wiring: the agent-hooks plugin is not enabled in the user's or the project's settings",
   };
 }
