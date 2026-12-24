@@ -56,7 +56,7 @@ describe("decide", () => {
     expect(report(decisions)).toBe(
       [
         "identical  .github/CODEOWNERS",
-        "refused    .github/workflows/review.yml: its content differs; --force overwrites it",
+        "refused    .github/workflows/review.yml: its content differs; to take the template's, remove it and run again: --force overwrites every file that differs",
       ].join("\n"),
     );
   });
@@ -180,6 +180,26 @@ describe("main", () => {
     expect(run(...repo, "--force")).toBe(0);
     expect(out.join("\n")).toContain("overwrote  .github/CODEOWNERS");
     expect(readFileSync(owners, "utf8")).toContain("@octo");
+  });
+
+  test("a refused file removed comes back as the template's, the other adapted files kept", () => {
+    const repo = ["repo", ...REPO_FLAGS, "--target", root];
+    const gate = join(root, ".github/workflows/owner-gate.yml");
+    const tier = join(root, ".github/factory/tier.json");
+
+    expect(run(...repo)).toBe(0);
+
+    writeAtomicSync(gate, "older\n");
+    writeAtomicSync(tier, "adapted\n");
+
+    expect(run(...repo)).toBe(1);
+
+    rmSync(gate);
+
+    expect(run(...repo)).toBe(1);
+    expect(out.join("\n")).toContain("wrote      .github/workflows/owner-gate.yml");
+    expect(readFileSync(gate, "utf8")).toContain("human-approved");
+    expect(readFileSync(tier, "utf8")).toBe("adapted\n");
   });
 
   test.each([

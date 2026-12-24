@@ -4,7 +4,7 @@
 - `bun test` passes before every push.
 - Run the `verify` skill on your change before you open the pull request, and again after any later edit. A hook sends you back when the working tree changed since `verify` last ran.
 - Write an issue with the `issue` skill and a pull request's body with the `pr` skill; each runs its check before it writes to GitHub.
-- Decide small choices yourself. Ask the owner only for a choice that is hard to undo or changes what the tool measures.
+- Decide small choices yourself. Ask the owner only for a choice that is hard to undo or that changes what the program does for its users beyond what the issue asks.
 
 ## Code
 

@@ -360,6 +360,9 @@ describe("plan", () => {
     expect(steps.map(({ method, path }) => `${method} ${path}`)).toEqual([
       "POST repos/o/r/rulesets",
     ]);
+    expect(steps[0]?.name).toBe(
+      "create the ruleset factory on main: every change through a pull request, no force-push, no deletion, squash alone, a code owner's review on the paths of CODEOWNERS, the checks test, review, owner-gate from GitHub Actions, resolved threads, no bypass actor: the owner is held too",
+    );
   });
 
   test("an existing ruleset of the default branch is completed in place by its id", () => {
@@ -369,6 +372,9 @@ describe("plan", () => {
     expect(steps.map(({ method, path }) => `${method} ${path}`)).toEqual([
       "PUT repos/o/r/rulesets/9",
     ]);
+    expect(steps[0]?.name).toStartWith(
+      "add to the ruleset 9 what it lacks of these: every change through a pull request, no force-push, no deletion, ",
+    );
   });
 });
 

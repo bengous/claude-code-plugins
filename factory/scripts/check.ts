@@ -121,7 +121,8 @@ type ContentRule = {
 
 const OWNED_PATHS: readonly string[] = ["/.github/", "/.claude/"];
 
-const TEMPLATE_FIX = "run install.ts repo with --force, which writes the template over it";
+const TEMPLATE_FIX =
+  "remove it, run install.ts repo, which writes the template's (without --force, which overwrites every adapted file)";
 
 /** What a required file must say, beyond being on the default branch: a kept older version passes its existence. */
 export const CONTENT_RULES: readonly ContentRule[] = [
@@ -492,7 +493,7 @@ function interactionLimitItems({ repo, interactionLimit }: Facts): Judged[] {
 }
 
 function ciItems(facts: Facts): Judged[] {
-  const { ci, rules } = facts;
+  const { ci } = facts;
   const branch = facts.defaultBranch;
 
   if (ci.kind === "unnamed") {
@@ -500,7 +501,7 @@ function ciItems(facts: Facts): Judged[] {
       {
         name: "trunk-red.yml names the CI workflow",
         ok: false,
-        fix: "run install.ts repo with --ci <the CI workflow's name>, and land the file",
+        fix: `remove ${TRUNK_RED} if it is there, run install.ts repo with --ci <the CI workflow's name>, and land the file`,
       },
     ];
   }
@@ -510,7 +511,7 @@ function ciItems(facts: Facts): Judged[] {
       {
         name: `the CI workflow "${ci.name}", which trunk-red.yml listens to, exists`,
         ok: false,
-        fix: `name the workflow "${ci.name}", or run install.ts repo with --ci <its name>`,
+        fix: `name the workflow "${ci.name}", or remove ${TRUNK_RED} and run install.ts repo with --ci <its name>`,
       },
     ];
   }
@@ -539,15 +540,6 @@ function ciItems(facts: Facts): Judged[] {
       ok: events.has("push") && (pushBranches === null || pushBranches.includes(branch)),
       fix,
     },
-    ...(rules.mergeQueue
-      ? [
-          {
-            name: `the CI workflow "${ci.name}" runs on merge_group`,
-            ok: events.has("merge_group"),
-            fix,
-          },
-        ]
-      : []),
   ];
 }
 
