@@ -154,17 +154,3 @@ export function withSchemaFirst(existing: string, schema: string): string {
     return "{}\n";
   }
 }
-
-/** The `version` of the registry's answer for a dist-tag, or `null`. */
-export function versionOf(text: string): string | null {
-  try {
-    const parsed: unknown = JSON.parse(text);
-
-    if (!isRecord(parsed)) return null;
-    const { version } = parsed;
-
-    return typeof version === "string" && version !== "" ? version : null;
-  } catch {
-    return null;
-  }
-}

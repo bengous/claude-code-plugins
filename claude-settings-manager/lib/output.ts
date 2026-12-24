@@ -8,8 +8,6 @@ export const YELLOW = "\u001B[1;33m";
 
 export const BLUE = "\u001B[0;34m";
 
-export const CYAN = "\u001B[0;36m";
-
 export const GRAY = "\u001B[0;90m";
 
 const NC = "\u001B[0m";
@@ -35,13 +33,6 @@ export const CONSOLE: Output = {
   raw: (text) => {
     process.stdout.write(text);
   },
-};
-
-/** For a command run inside another whose output it must not show. */
-export const SILENT: Output = {
-  out: () => {},
-  err: () => {},
-  raw: () => {},
 };
 
 /** Ends the command with `code`, its message already printed. */

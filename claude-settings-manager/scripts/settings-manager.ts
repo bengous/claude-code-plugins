@@ -4,7 +4,7 @@
  * settings-manager: Claude Code settings written as JSONC, synced to the settings.json Claude Code
  * reads. Flag-driven: Claude decides, this script executes.
  *
- *   settings-manager <setup|sync|check|validate|schema-extract|schema-diff> [options]
+ *   settings-manager <setup|sync|check|validate> [options]
  *
  * `setup --install-global` and the scripts `setup` generates need it as one file: `bundle` builds
  * that file from this entry point with Bun, and it runs with `bun` alone.
@@ -12,27 +12,22 @@
 
 import { Exit, type Output, CONSOLE } from "../lib/output.ts";
 import { messageOf } from "../lib/platform/pure.ts";
-import { schemaDiff, schemaExtract } from "../lib/schema.ts";
 import { check, sync, validate } from "../lib/settings.ts";
 import { setup } from "../lib/setup.ts";
 
 const HELP = `Usage: settings-manager <command> [options]
 
 Commands:
-  setup           Set up JSONC settings workflow (run 'setup --help' for details)
-  sync            Sync JSONC to JSON
-  check           Check if files are in sync
-  validate        Check JSONC syntax, permissions and hook events
-  schema-extract  Extract schema from Claude Code npm package
-  schema-diff     Compare schemas between versions
+  setup     Set up JSONC settings workflow (run 'setup --help' for details)
+  sync      Sync JSONC to JSON
+  check     Check if files are in sync
+  validate  Check JSONC syntax, permissions and hook events
 
 Examples:
   settings-manager setup --source .claude/__settings.jsonc --target .claude/settings.json --hook-system lefthook
   settings-manager sync --source .claude/__settings.jsonc --target .claude/settings.json
   settings-manager check --source .claude/__settings.jsonc --target .claude/settings.json
-  settings-manager validate --source .claude/__settings.jsonc
-  settings-manager schema-extract --version 2.0.62 --output-dir docs/
-  settings-manager schema-diff --base schemastore --compare latest`;
+  settings-manager validate --source .claude/__settings.jsonc`;
 
 /** This script and the modules it imports, as one file that runs with `bun`. */
 async function bundle(): Promise<string> {
@@ -60,8 +55,6 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ["sync", sync],
   ["check", check],
   ["validate", validate],
-  ["schema-extract", schemaExtract],
-  ["schema-diff", schemaDiff],
 ]);
 
 async function dispatch(command: string, args: readonly string[], io: Output): Promise<void> {
