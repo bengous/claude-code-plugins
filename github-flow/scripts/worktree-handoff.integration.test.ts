@@ -201,10 +201,28 @@ describe("worktree-handoff.ts", () => {
     );
     expect(lstatSync(join(worktree, ".gh", "handoffs", "layer-2.md")).isSymbolicLink()).toBe(true);
     expect(await git(worktree, "status", "--porcelain")).toBe("");
+    // No upstream: git suggests no push onto the base.
+    expect(await git(repo, "for-each-ref", "--format=%(upstream)", "refs/heads/layer-2")).toBe("");
 
     const exclude = await Bun.file(join(repo, ".git", "info", "exclude")).text();
 
     expect(exclude).toContain("\n.gh/\n");
+  });
+
+  test("the cleanup it prints keeps a worktree that holds uncommitted work", async () => {
+    const repo = await makeRepo();
+    const { result } = await run(repo, ["layer-2", "--base", "origin/layer-1", "--install", ""]);
+    const wip = join(result.worktree as string, "wip.txt");
+    const cleanup = () => $`${{ raw: result.cleanup as string }}`.cwd(repo).quiet().nothrow();
+    await Bun.write(wip, "not committed\n");
+
+    expect((await cleanup()).exitCode).not.toBe(0);
+    expect(await Bun.file(wip).exists()).toBe(true);
+
+    rmSync(wip);
+
+    expect((await cleanup()).exitCode).toBe(0);
+    expect(await git(repo, "branch", "--list", "layer-2")).toContain("layer-2");
   });
 
   test("a second run reuses the exclude line and refuses the existing branch", async () => {

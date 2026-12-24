@@ -106,7 +106,7 @@ Close comments are one to three sentences of fact: what was verified and the com
 
 ### Stacked PRs
 
-`stacked-prs` documents `gh stack` (the `github/gh-stack` extension): one PR per layer, each based on the layer below, landed atomically bottom to top. It carries the rules the CLI leaves to the caller (branch from the top, one checkout per session, verify content after every rebase, nothing on the trunk before landing) and a repair table keyed by symptom. `scripts/worktree-handoff.ts <branch> --base origin/<top>` cuts a worktree for a parallel session: it symlinks the gitignored orchestration folder (`.gh/` by default) so the session finds its handoff and its checklist writes come back to the main checkout, adds the folder to `info/exclude`, and installs dependencies from the lockfile. The handoff template lives in `skills/stacked-prs/assets/`.
+`stacked-prs` documents `gh stack` (the `github/gh-stack` extension): one PR per layer, each based on the layer below, landed atomically bottom to top; under the factory gate, chained by their bases with no stack on GitHub, and landed one at a time. It carries the rules the CLI leaves to the caller (branch from the top, one checkout per session, verify content after every rebase, nothing on the trunk before landing) and a repair table keyed by symptom. `scripts/worktree-handoff.ts <branch> --base origin/<top>` cuts a worktree for a parallel session: it symlinks the gitignored orchestration folder (`.gh/` by default) so the session finds its handoff and its edits to those files come back to the main checkout, adds the folder to `info/exclude`, and installs dependencies with the lockfile's package manager. The handoff template lives in `skills/stacked-prs/assets/`.
 
 ## Plans on pull requests
 
@@ -166,7 +166,7 @@ The hook matches the whole command with two regexes, with no git or network call
 ## Requirements
 
 - GitHub CLI (`gh`) authenticated
-- The `gh stack` extension (`gh extension install github/gh-stack`), for `stacked-prs` only
+- The `gh stack` extension (`gh extension install github/gh-stack`), v0.3.0 or later, for `stacked-prs` only
 - The `git` plugin, for `commit-push-pr` only
 
 ## License
