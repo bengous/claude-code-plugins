@@ -87,6 +87,9 @@ export const RULESET: Ruleset = {
 /** What the ruleset changes for whoever pushes, as the plan says it to the owner before his yes. */
 const BRANCH_HELD = "every change through a pull request, no force-push, no deletion";
 
+/** What the factory's own pull_request rule adds, where the ruleset holds none for `mergedRuleset` to complete. */
+const PULL_REQUEST_HELD = "squash alone, a code owner's review on the paths of CODEOWNERS";
+
 export type Rule = { readonly type: string; readonly parameters?: Record<string, unknown> };
 
 export type Ruleset = {
@@ -383,6 +386,8 @@ export function plan(state: State): Step[] {
     : null;
 
   const signedName = signer === null ? "" : `, ${SIGNED_CHECK} from the App ${signer}`;
+  const holdsPullRequest = state.ruleset?.body.rules.some(({ type }) => type === "pull_request");
+  const merges = holdsPullRequest === true ? "squash allowed" : PULL_REQUEST_HELD;
 
   const ruleset: Step[] =
     merged === null
@@ -390,7 +395,7 @@ export function plan(state: State): Step[] {
       : state.ruleset === null
         ? [
             {
-              name: `create the ruleset ${RULESET.name} on ${defaultBranch}: ${BRANCH_HELD}, squash alone, a code owner's review on the paths of CODEOWNERS, the checks ${REQUIRED_CHECKS.join(", ")} from GitHub Actions${signedName}, resolved threads, no bypass actor: the owner is held too`,
+              name: `create the ruleset ${RULESET.name} on ${defaultBranch}: ${BRANCH_HELD}, ${PULL_REQUEST_HELD}, the checks ${REQUIRED_CHECKS.join(", ")} from GitHub Actions${signedName}, resolved threads, no bypass actor: the owner is held too`,
               method: "POST",
               path: `repos/${repo}/rulesets`,
               body: merged,
@@ -398,7 +403,7 @@ export function plan(state: State): Step[] {
           ]
         : [
             {
-              name: `add to the ruleset ${state.ruleset.id} what it lacks of these: ${BRANCH_HELD}, the checks ${REQUIRED_CHECKS.join(", ")} from GitHub Actions${signedName}, resolved threads, squash; and empty its bypass actors: the owner is held too; its other rules stay`,
+              name: `add to the ruleset ${state.ruleset.id} what it lacks of these: ${BRANCH_HELD}, the checks ${REQUIRED_CHECKS.join(", ")} from GitHub Actions${signedName}, resolved threads, ${merges}; and empty its bypass actors: the owner is held too; its other rules stay`,
               method: "PUT",
               path: `repos/${repo}/rulesets/${state.ruleset.id}`,
               body: merged,
