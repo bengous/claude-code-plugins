@@ -19,7 +19,7 @@ Agents review the pull request first. The body is for the reader who opens it af
 
 ## Protocol
 
-1. **Branch.** On `dev`, `main`, the repo's default branch, or no branch: stop, show `git status --short`, ask for a branch name; with no user to ask, report `no branch` and stop. Uncommitted changes: stop and say so; the commit comes first (`/git:commit`).
+1. **Branch.** On `dev`, `main`, the repo's default branch, or no branch: stop, show `git status --short`, ask for a branch name; with no user to ask, report `no branch` and stop. Uncommitted changes: stop and say so; the commit comes first.
 2. **Base.** The base of the pull request already open on the branch (`gh pr view --json baseRefName`), else `dev` when `origin/dev` exists, else `gh repo view --json defaultBranchRef`. `gh` takes that bare name; `git` and the scripts take `origin/<base>`, since a local branch may be missing or stale.
 3. **Evidence.** Read before citing.
    - `git log --oneline origin/<base>..HEAD`, `git diff --stat origin/<base>...HEAD`, and the tests the branch adds.
@@ -33,7 +33,7 @@ Agents review the pull request first. The body is for the reader who opens it af
    - a behaviour the session cannot run: named as not played, with no regression claimed;
    - a change the reader sees (a page, a component, a stylesheet), when the input gave no image: two stills, Before then After, taken with the session's browser from the base (the live page, else the base branch served) and from the branch, in a directory from `mktemp -d`. No reachable base: After alone, and the caption says what it shows. A transition two stills cannot show adds a clip: `references/video.md`.
 6. **Decisions.** A file of the diff that the issue rules out, a form the diff leaves open, or a behaviour read but not run whose answer would change the branch.
-   - A user in the session: all of them in one `AskUserQuestion`, the option you would take first. An answer that changes the code is committed (`/git:commit`).
+   - A user in the session: all of them in one `AskUserQuestion`, the option you would take first. An answer that changes the code is committed.
    - No user, a subagent, a `/loop` run or a scheduled task: decide, never ask. A file the issue rules out goes back to its base state in a commit (`git restore --source origin/<base> -- <file>`).
 7. **Review.** Only a hot branch: past about 400 changed lines, or a change to authentication, permissions, secrets, input parsing or a hook that guards tools. Run `/code-review medium` against `origin/<base>`, and the agent `plugin-dev:skill-reviewer`, when it is installed and a `SKILL.md` or an `agents/*.md` changed; wait for their reports, then fix and commit each finding, or settle it under **Decided**. A commit made here or in step 6 makes the proofs it touches stale: run them again. The body recaps no review.
 8. **Body.** Write it as [Body](#body) says, in a directory from `mktemp -d`, the title after the convention of `git log --oneline -10`, then check it:
