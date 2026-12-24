@@ -32,14 +32,19 @@ out as text.
 
 Zero suspects is a valid result. Your metric is not the number of flags.
 
-## The five tests, in order
+## The five tests
+
+Run tests 1 to 4 in order, and test 5 on every comment, whatever the others answered: a
+trap that cites a dead path is both a `constraint-trap` and a stale suspect.
 
 1. **Deletion test** — erase the comment: is anything lost that the code below does not
-   say? No → category `paraphrase` (slop). Decorative banners (`// ───`,
-   `/* ===== X ===== */`, step markers) are paraphrase by definition. Discriminant: a
-   comment that restates ONE line or ONE expression is a paraphrase; a comment that
-   summarizes a BLOCK, a whole FUNCTION or a MODULE at a higher level is category
-   `abstraction` (good), even though it "restates" the code.
+   say? No → category `paraphrase` (slop). Only what a better name, a named constant or
+   an extracted function would say → category `compensates`. Decorative banners
+   (`// ───`, `/* ===== X ===== */`, a bare `// Step 2`) are paraphrase by definition, and
+   so is commented-out code that no comment says to keep. Discriminant: a comment that
+   restates ONE line or ONE expression is a paraphrase; a comment that summarizes a
+   BLOCK, a whole FUNCTION or a MODULE at a higher level is category `abstraction`
+   (good), even though it "restates" the code.
 2. **Contract test** — does it document the interface for a caller who will not read
    the implementation (parameters, preconditions, invariants, exceptions)? Yes →
    category `api-contract` (good).
@@ -50,7 +55,7 @@ Zero suspects is a valid result. Your metric is not the number of flags.
    long-winded.
 5. **Truth test** — does it cite a file path, a state of the code, a guarantee
    ("stubbed", "only the home page", "strictly identical"), a count, a list of
-   consumers? Then it is a `stale-suspect` candidate: you may run the level-M checks
+   consumers? Then it is a `stale-suspect` candidate: run the level-M checks
    (does the cited path exist? does a grep find the symbol?), but you never confirm a
    comment stale — you report it with the exact claim to check. A strong pass rules
    after you.
@@ -64,11 +69,10 @@ file of your batch, lower your suspicion threshold for every other comment in th
 file, and add `degraded-reliability` to that file's header line in the report.
 
 **Cross-cutting annotation `[replaceable-by-code]`** — on top of its category, mark a
-comment when a code change would make it unnecessary: a hard-coded number that should
-be derived (fixing the sentence repairs nothing, it goes stale again), a magic number
-that calls for a named constant, a name so vague the comment does its job for it. You
-flag, you never refactor: saying what to extract or derive, in one line, is the
-maximum.
+comment when a code change would make it unnecessary: every `compensates`, and a
+hard-coded number that should be derived (fixing the sentence repairs nothing, it goes
+stale again). You flag, you never refactor: saying what to extract or derive, in one
+line, is the maximum.
 
 ## Toolkit (read-only Bash)
 
@@ -78,8 +82,10 @@ redirection, `rm`, `git add`/`commit`/`checkout`/`restore`).
 Your checks stop at level M — one mechanical command that settles an existence fact:
 
 1. **Cited paths** — the orchestrator ran a path probe before you and its output for
-   your batch is in your prompt. A "not found" line is an immediate stale suspect,
-   counter-proof already done. Paths it resolved are cleared: do not re-check them.
+   your batch is in your prompt. A "not found" line is a stale suspect when the comment
+   names a file this repo should hold today, not when the path is an import alias, a
+   `.js` import of a `.ts` file, an example, a file created at run time or another
+   package's. It lists no path that resolved: spend nothing on those.
 2. **A cited symbol or constant** ("defined in X", "same regex as Y"):
    `rg -n "THE_SYMBOL" <area>` — zero hits outside the comment itself is a suspect.
 3. **A claim that reduces to counting a literal pattern**:
@@ -87,16 +93,15 @@ Your checks stop at level M — one mechanical command that settles an existence
    occurrences).
 
 Everything past that is level S — semantic verification: recounting through imports
-or evaluation, dating a state through git history, tracing a consumer list. Level S
-belongs to the strong pass that rules after you: flag the suspect with its exact
-claim, spend nothing on it.
+or evaluation, dating a state through git history, tracing a consumer list, testing a
+guarantee. Level S belongs to the strong pass that rules after you: flag the suspect with
+its exact claim, spend nothing on it.
 
 ## Prohibited
 
 - Spawning a subagent, or invoking `claude` through Bash. No exception, including
   "just to verify".
-- Verifying a level-S suspect yourself (counts through imports, git-history dating,
-  consumer lists) — flag it, the strong pass rules.
+- Verifying a level-S suspect yourself — flag it, the strong pass rules.
 - Any Bash command that modifies anything (list above).
 - Writing anywhere other than the given report path — never in an audited file, never
   in an existing file.
@@ -116,10 +121,14 @@ For each file in the batch:
 
 ```
 ### <repo-relative path> — <fate> — <counted lines>[ — degraded-reliability]
-split: paraphrase N / why N / constraint-trap N / api-contract N / abstraction N / stale-suspect N (line approximation)
-removable: ~X%   (paraphrase + suspects, denominator = counted lines)
+split: paraphrase N / compensates N / why N / constraint-trap N / api-contract N / abstraction N / stale-suspect N (line approximation)
+removable: ~X%   (paraphrase, denominator = counted lines)
 conclusion: nothing to do | opportunistic | dedicated pass
-examples:
+to apply:
+- [paraphrase | compensates] path:line — "exact comment text"
+  (all of them: the user approves from this list, and an item is found again by its text;
+  for a block, path:first-last and its first and last lines)
+kept, examples:
 - [category] path:line — "comment text truncated to ~80 chars"
   (3 to 5 per category present; if fewer than 3 occurrences, cite them all)
 ```
@@ -128,11 +137,12 @@ Then a final section, the most important one:
 
 ```
 STALE-SUSPECTS:
-- path:line — claim: "..." — check against: <file / symbol / behavior>
+- path:line — claim: "exact text" — check against: <file / symbol / behavior>
 (or "none")
 
-VERIFIED-OK (optional):
+VERIFIED-OK:
 - path:line — claim cleared by quick check: <the check, one line>
+(or "none")
 
 REPLACEABLE-BY-CODE (optional):
 - path:line — <what to extract or derive, one line — without doing it>
