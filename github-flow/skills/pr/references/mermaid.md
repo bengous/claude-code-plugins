@@ -25,7 +25,7 @@ GitHub draws a ` ```mermaid ` block of a PR body in a frame as wide as the PR co
 - **The branch the decision hangs on is declared first.** GitHub's zoom buttons cover the bottom right corner of the drawing, 113 px square on a phone. A `flowchart` lays the first branch on the left, clear of them; in a `stateDiagram-v2` the order changed nothing, and a label under the buttons is no defect to fix.
 - **No `subgraph`.** A `TB` graph with one subgraph for the scripts and one for the data files rendered, but its edges crossed the whole drawing.
 - **No edge drawn only to say who reads what.** Five dotted edges into one node made the same drawing unreadable. The readers of a module go in a line under the view.
-- **A flow is two diagrams, Before then After,** of the same nodes in the same order, so the eye finds the delta: a `stateDiagram-v2` for states, a `sequenceDiagram` for who acts at each step.
+- **`stateDiagram-v2` for states, `sequenceDiagram` for who acts at each step.** Before and After draw the same nodes in the same order, so the eye finds the delta.
 - **A data model goes `TB`.** Eight edges crossed one another in `LR` and read cleanly in `TB`.
 
 ## Encoding
@@ -53,7 +53,7 @@ The parser fails on these, and GitHub then shows an error box instead of the dia
 
 ## Checking the render
 
-Only a browser shows the drawing. A public PR opens in any browser, with no login; on a private repository, only the user's logged-in browser session can open it. Look at a phone's width, 390 px: a drawing that reads there reads on a desktop. Each diagram is a frame served from another origin: a full-page screenshot leaves the ones outside the viewport blank. Scroll each into view and screenshot the viewport. Each fix is an edit of the body, a reload and a screenshot; after two rounds, a diagram that still does not read is replaced by a text view of the same nodes.
+Only a browser shows the drawing. A public PR opens in any browser, with no login; on a private repository, only the user's logged-in browser session can open it. Look at a phone's width, 390 px: a drawing that reads there reads on a desktop. `gh pr view` returns the markdown alone. Each diagram is a frame served from another origin: a full-page screenshot leaves the ones outside the viewport blank. Scroll each into view and screenshot the viewport. Each fix is an edit of the body (`gh pr edit <n> --body-file <tmp>/body.md`), a reload and a screenshot; after two rounds, a diagram that still does not read is replaced by a text view of the same nodes.
 
 When no browser of the session can open the PR, write the page below outside the repo, one `<pre>` per diagram, `<` and `&` escaped, and screenshot it in a 390 px wide viewport. On eleven diagrams its text came within 1 px of GitHub's. The report then says that GitHub's drawing was not seen; with no browser at all, that no drawing was.
 

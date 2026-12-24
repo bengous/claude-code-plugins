@@ -1,10 +1,10 @@
 # Views
 
-One worked example per row of the views table in `SKILL.md`, then the line a decision hangs on and the stills of a UI proof. Most come from bengous/arbre-genealogique-bengolea-src#76: 152 files, about 120 of them moved into `archive/`, a pipeline taken out of every tool, a data model changed. Its first body was six sections of prose; the shape below is what it should have led with. The call tree and the component tree come from Matt Pocock's `pr` and Dex Horthy's `show-me`: `../CREDITS.md`.
+Worked examples: the diagrams, one per row of the views table in `SKILL.md`, then the line a decision hangs on and the stills of a UI proof. Most come from bengous/arbre-genealogique-bengolea-src#76: 152 files, about 120 of them moved into `archive/`, a pipeline taken out of every tool, a data model changed. Its first body was six sections of prose; the shape below is what it should have led with. The call tree and the component tree come from Matt Pocock's `pr` and Dex Horthy's `show-me`: `../CREDITS.md`.
 
 ## A flow: before and after
 
-A change that moves a flow, a state or who acts at a step shows the flow twice, first under **Start at**: `**Before**` then `**After**`, each a diagram, the delta coloured in the After. A `stateDiagram-v2` for states, a `sequenceDiagram` for who acts. The worked body: `bodies/flow.md`.
+In a whole body: `bodies/flow.md`.
 
 **Before**: the agent hands the review to the factory, and the owner learns nothing.
 
@@ -36,7 +36,7 @@ sequenceDiagram
 
 ## A relation the decision hangs on: one diagram
 
-No flow moves, but the reader decides on who calls whom, in what order, where a piece of data goes or which state follows which. One diagram of that relation comes first under **Start at**, the delta coloured, and one other view may follow it. The worked body: `bodies/cross-module.md`, where two scripts now read a plan through one function.
+In a whole body: `bodies/cross-module.md`, where two scripts now read a plan through one function.
 
 ## An architecture: the shape changes
 
@@ -176,4 +176,4 @@ The union words its own refusal, then hands back to the shared wording for every
 ![The language menu fits under the header](<capture dir>/after.png)
 ```
 
-These stills are the **Proof** of a UI change, not its view. `<capture dir>` is the absolute path of the directory the captures went to, outside the repo, the same string as in the `--attach` arguments. A transition gets a clip for the After, with its protocol line and its e2e test: `references/video.md`.
+`<capture dir>` is the absolute path given to `--attach`. A transition gets a clip for the After: `video.md`.

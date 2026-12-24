@@ -3,10 +3,14 @@
 A clip proves a transition: an animation, a navigation, a sequence of gestures. Two stills prove a
 state. Record only what a pair of images cannot show, three clips at most.
 
-Under **Proof**, each clip comes with a protocol line and the e2e test that asserts what it shows;
-`scripts/check-pr.ts` refuses a clip without them:
+Under **Proof**, a still comes first, then the clip, with a protocol line and the e2e test that
+asserts what it shows: a clip no test asserts proves one run. `scripts/check-pr.ts` refuses a clip
+without them. It takes no alt text, so that GitHub renders a player; the line above it says what to
+watch for:
 
 ```markdown
+The menu slides in under the header:
+
 ![](<capture dir>/after.mp4)
 
 Protocol: build `a1b2c3d`, viewport 393×830, page `/settings`, action open the language menu.
