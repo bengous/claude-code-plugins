@@ -19,11 +19,7 @@ const EXCLUDED_PREFIXES = ["archive/"] as const;
 const MAX_LINES = 150;
 
 /** Over the limit before a gate held it; nothing is added here. */
-const LONG_SCRIPTS: ReadonlySet<string> = new Set([
-  "plugin-cache-sync/scripts/plugin-cache-sync",
-  "repo-bootstrap/skills/submodule-setup/scripts/setup-dev.sh",
-  "repo-bootstrap/skills/submodule-setup/scripts/test-scripts.sh",
-]);
+const LONG_SCRIPTS: ReadonlySet<string> = new Set(["plugin-cache-sync/scripts/plugin-cache-sync"]);
 
 /** The scripts over the limit, each as `<path>: <lines> lines`. */
 async function overlong(paths: readonly string[]): Promise<string[]> {

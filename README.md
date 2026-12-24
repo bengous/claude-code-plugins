@@ -22,7 +22,7 @@ A curated marketplace of Claude Code plugins for development workflow automation
 |--------|---------|-------------|
 | [git](git/) | 1.2.3 | Local history without an editor: commit with an optional issue-closing trailer, interactive rebase, squash by pattern or hash, GPG re-signing of past commits |
 | [github-flow](github-flow/) | 4.0.2 | GitHub lifecycle through gh: agent-ready issues, review-ready PRs that show the change in diagrams, images and video, issue and PR triage, commit-push-PR in one step, and stacked PRs with gh stack |
-| [repo-bootstrap](repo-bootstrap/) | 1.0.6 | One-shot repo setup: the dev-trunk/main-release linear model, branches migrated to submodules with GitHub Actions sync |
+| [repo-bootstrap](repo-bootstrap/) | 1.0.6 | One-shot setup of a GitHub repository for coding agents: one check on every pull request, a trunk no one pushes to, pull requests that merge themselves once green, and a proof that a red one stays out |
 | [code-quality](code-quality/) | 2.1.0 | Code quality and cleanup commands for maintaining clean, maintainable code |
 | [clean-comments](clean-comments/) | 1.1.6 | Audit and clean code comments: protects why/constraint comments, hunts comments that lie |
 | [mermaid-diagrams](mermaid-diagrams/) | 1.0.3 | Create and edit Mermaid diagrams for software engineering work, architectural ideas, and technical documentation |
