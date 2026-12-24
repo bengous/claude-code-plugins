@@ -5,7 +5,8 @@
  * `pr` skill runs on its body before it publishes, and what
  * `bun check-pr.ts <body.md>...` prints. It checks the sections, their order,
  * the caps, and that the body asks nothing; what the prose says is the
- * review's to judge. `SKILL.md` beside this directory says the shape.
+ * review's to judge. A body with no diagram passes with a reminder on stderr.
+ * `SKILL.md` beside this directory says the shape.
  *
  * It imports only `node:` modules, so the skill directory copied whole into
  * another repository runs it there.
@@ -397,8 +398,8 @@ const DIAGRAM = /^mermaid\b/u;
 /**
  * A diagram GitHub renders, under **Start at**, comes ahead of every other
  * view, and a diagram labelled **Before** is followed by one labelled
- * **After**: a flow is shown before and after. Whether the change moves a
- * flow is the skill's to judge; a body with no diagram is asked for none.
+ * **After**: a flow is shown before and after. A body with no diagram is no
+ * finding: `reminderOf` speaks of it.
  */
 function flow(lines: readonly Line[]): Finding[] {
   const findings: Finding[] = [];
@@ -636,6 +637,16 @@ function capsFrom(file: string, source: string): Caps {
   return { ...DEFAULT_CAPS, ...own };
 }
 
+/**
+ * What a body with no diagram is reminded of, or null when it holds one. Never
+ * a finding: only the writer knows whether the change hangs on a relation.
+ */
+export function reminderOf(body: string): string | null {
+  return classify(body).some((l) => DIAGRAM.test(l.info ?? ""))
+    ? null
+    : "no Mermaid diagram. When the decision hangs on a relation (who calls whom, in what order, where a piece of data goes, which state follows which), draw it first under **Start at**; a text, a value or a local fix needs none.";
+}
+
 /** One finding per line: `<file>:<line>: <check>: <message>`. */
 export function formatFindings(findings: readonly Finding[], file: string): string {
   return findings
@@ -678,6 +689,11 @@ if (import.meta.main) {
     found += findings.length;
 
     if (findings.length > 0) console.log(formatFindings(findings, file));
+
+    // On stderr: stdout holds the findings alone, and the exit code counts them alone.
+    const reminder = reminderOf(body);
+
+    if (reminder !== null) console.error(`${file}: reminder: ${reminder}`);
   }
 
   process.exit(found > 0 ? 1 : 0);

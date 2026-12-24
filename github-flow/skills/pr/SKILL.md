@@ -29,9 +29,10 @@ Agents review the PR first. The body is for the reader who opens it afterwards, 
    - When the issue has an Out of scope section: every file of `git diff --name-only origin/<base>...HEAD` that it names.
    - The validation commands: the repository's `AGENTS.md` or `CLAUDE.md` names them. Its `GLOSSARY.md` or `CONTEXT.md` when one exists: the words that name the nodes of a view.
 4. **View.** One, the smallest that makes the key point clear, from the table under [Views](#views).
-   - A change that moves a flow (a state machine, a loop, a sequence of steps, a handoff between actors), a state, or who acts at a step: the flow before and after, two Mermaid diagrams labelled `**Before**` then `**After**`, first under **Start at**, ahead of any other view. A change that moves no flow gets no diagram: a picture that shows no change is noise.
+   - A change that moves a flow (a state machine, a loop, a sequence of steps, a handoff between actors), a state, or who acts at a step: the flow before and after, two Mermaid diagrams labelled `**Before**` then `**After**`, first under **Start at**, ahead of any other view.
+   - A change that moves no flow, but whose decision hangs on a relation between its parts (who calls whom, in what order, where a piece of data goes, which state follows which): one Mermaid diagram of that relation, in the same place, the delta coloured. A text, a value or a local fix hangs on no relation and gets no diagram.
    - Moved, added or deleted directories: `${CLAUDE_PLUGIN_ROOT}/scripts/tree-diff.ts origin/<base>` prints the tree diff. A directory moved, added or deleted whole is one line, and a directory where more than three files changed, all of them only modified, is a count. Keep the lines the reader needs and comment each one with what it owns now. Where the skill runs outside its plugin, with no `scripts/tree-diff.ts` beside it, write that tree by hand from `git diff --name-status origin/<base>...HEAD`, by the same rules.
-   - A Mermaid diagram, for a flow or a topology only: read `references/mermaid.md` first. GitHub's renderer has traps a terminal never shows.
+   - A Mermaid diagram: read `references/mermaid.md` first. GitHub's renderer has traps a terminal never shows, and a phone shrinks a wide drawing past reading.
    - Worked examples of every view: `references/views.md`.
 5. **Proof.** The issue's situations, before → after: a table, one row per situation, the before observed on the base and the after on the branch. Each before and after is a run, and the body shows its command and what it returned:
    - a new behaviour, or a bug fix from the input that reproduces it: its test red on the base and green on the branch;
@@ -58,7 +59,7 @@ Agents review the PR first. The body is for the reader who opens it afterwards, 
    bun ${CLAUDE_SKILL_DIR}/scripts/check-pr.ts <tmp>/body.md
    ```
 
-   Each finding is `<file>:<line>: <check>: <message>`, exit 1. Fix the line and run it again until it exits 0; never publish a body it refuses. Exit 2: the file or the repository's settings could not be read, and the message says which.
+   Each finding is `<file>:<line>: <check>: <message>`, exit 1. Fix the line and run it again until it exits 0; never publish a body it refuses. Exit 2: the file or the repository's settings could not be read, and the message says which. A `reminder` on stderr says the body holds no diagram and changes no exit code: answer it with the diagram step 4 asks for, or publish as it is when no relation is in play.
 9. **Publish.** No question about publishing: the skill is the guard, and a caller that wants a look first passes `--dry-run`. Without `--dry-run`, push with `git push -u origin HEAD`. A rejected push: report it verbatim and stop; never force. A PR already open on the branch (`gh pr view --json number,body`) is edited, else one is created:
 
    ```bash
@@ -67,22 +68,23 @@ Agents review the PR first. The body is for the reader who opens it afterwards, 
    ```
 
    `--body-file` keeps the markdown intact. A `![alt](<path>)` in the body is rewritten to the uploaded asset when `<path>` is the same string as in `--attach`, and the alt text in the body wins. The image files stay outside the repo, so both strings are the absolute path of the capture, `<capture dir>` that `mktemp -d` directory; `--attach` is their only path to GitHub.
-10. **Render check.** A body with a Mermaid block, after a publish. Only GitHub shows the drawing: `gh pr view` returns the markdown. When the session's browser can open the PR (on a private repository, only the user's logged-in browser can), screenshot the diagram, fix what does not read, `gh pr edit <n> --body-file <tmp>/body.md`, and look again: two rounds at most. A diagram that still does not read after them is replaced by a text view of the same nodes.
-11. **Report.** The title and the URL.
+10. **Render check.** A body with a Mermaid block, after a publish. Only GitHub shows the drawing: `gh pr view` returns the markdown. When the session's browser can open the PR (a public one opens with no login; on a private repository, only the user's logged-in browser can), screenshot the diagram at a phone's width, fix what does not read, `gh pr edit <n> --body-file <tmp>/body.md`, and look again: two rounds at most. A diagram that still does not read after them is replaced by a text view of the same nodes. When no browser of the session can open the PR, the same look is taken at a local render, as `references/mermaid.md` says, and the report says that GitHub's drawing was not seen.
+11. **Report.** The title and the URL. When GitHub's drawing of a diagram was not seen, say so and name what was looked at instead.
 
 ## Views
 
 | The change | The view |
 |---|---|
 | Logic, an algorithm | pseudocode as a `diff` |
-| A flow, a state, or who acts at a step | a Mermaid `stateDiagram-v2` or `sequenceDiagram`, **Before** then **After**, ahead of any other view |
+| A flow, a state, or who acts at a step, that moves | a Mermaid `stateDiagram-v2` or `sequenceDiagram`, **Before** then **After**, ahead of any other view |
+| A relation the decision hangs on, with no flow moved | one Mermaid diagram of it, ahead of any other view |
 | Runtime control flow | a call tree, as a `diff` when it changes |
 | Moved, added or deleted directories | the tree diff of step 4, in a `diff` block |
 | UI structure | a component tree, with the state and module boundaries that matter |
 | A topology: an architecture, a data flow, a data model | a Mermaid `flowchart TB` |
 | Contrasts that share no shape | a Before / After table, one line per cell |
 
-**One view.** A flow that moves is the exception: its two diagrams come first, and one other view may follow them. Use `diff` when the point is what changes and the surrounding shape already exists; match the diff shape to the topic: a tree, a call tree, a component tree, pseudocode. A topology whose shape changes is one Mermaid diagram, the delta marked by a `classDef` colour.
+**One view.** A flow or a relation is the exception: its diagrams come first, and one other view may follow them. Use `diff` when the point is what changes and the surrounding shape already exists; match the diff shape to the topic: a tree, a call tree, a component tree, pseudocode. A topology whose shape changes is one Mermaid diagram, the delta marked by a `classDef` colour.
 
 Place each visual next to the short text it supports. Keep only the calls, files, props, states, and boundaries needed to answer the reader's question; a table cell that runs past one line is prose in a grid. What a user sees is not the view: its stills and clips are the proof.
 
@@ -97,7 +99,7 @@ Closes #N.
 **Why** one sentence: why the change exists.
 **Danger** one-way door or two-way door · reach: what breaks if the change is wrong.
 **Start at** the test or the contract the reader opens first; for a change across modules, "read in this order:" then the files.
-<the flow before and after, when the change moves one; then the view of step 4>
+<the flow before and after, when the change moves one; else one diagram of the relation the decision hangs on, when there is one; then the other view, when one is needed>
 **Proof** the situations, before → after; for a UI change, the stills, the clips with their protocol line and their e2e test.
 **Decided** three facts at most, never a question. Omitted when empty.
 <sub>Written by <the model that wrote the body></sub>
@@ -108,7 +110,7 @@ Closes #N.
 - **Proof** writes the stills as `**Before**, <where>:` then `![<what the reader sees>](<capture dir>/before.png)`, the same string as its `--attach`, the same for After. The alt text names what is in the picture, not the file. A clip is `![](<capture dir>/after.mp4)`, with no alt text: GitHub renders it as a player, and the line above it says what to watch for.
 - **Proof** shows a changed output (an error message, a printed report) before and after, and the command of each run beside what it returned. That the build, the linter and the whole suite pass goes without saying: the checks of the pull request show it.
 
-The check, `scripts/check-pr.ts`, reads the structure, not the prose: a required section missing, out of order or twice, a heading or a section the shape does not have (*Ask*, *Left open*, *Checks*...), no view under **Start at**, a Mermaid diagram under **Start at** after another view, a `**Before**` diagram with no `**After**` one under it, no footer, a question anywhere outside code, more than 120 words of prose outside views, tables and code, more than three facts under **Decided**, more than three clips, and a clip with no protocol line or no e2e test named under it. Whether the change moves a flow, and so needs its diagrams, is the skill's to judge: a body with no diagram is asked for none. What the prose says is the review's to judge. A repository sets its own caps in `.github/github-flow.json`, under the key `pr`: `{ "pr": { "proseWords": 120, "decided": 3, "clips": 3 } }`; a cap it leaves out keeps its default.
+The check, `scripts/check-pr.ts`, reads the structure, not the prose: a required section missing, out of order or twice, a heading or a section the shape does not have (*Ask*, *Left open*, *Checks*...), no view under **Start at**, a Mermaid diagram under **Start at** after another view, a `**Before**` diagram with no `**After**` one under it, no footer, a question anywhere outside code, more than 120 words of prose outside views, tables and code, more than three facts under **Decided**, more than three clips, and a clip with no protocol line or no e2e test named under it. Whether the change moves a flow or hangs on a relation (who calls whom, in what order, where a piece of data goes, which state follows which), and so needs a diagram, is the writer's to judge: a body with no diagram passes, with a reminder on stderr. What the prose says is the review's to judge. A repository sets its own caps in `.github/github-flow.json`, under the key `pr`: `{ "pr": { "proseWords": 120, "decided": 3, "clips": 3 } }`; a cap it leaves out keeps its default.
 
 **Session line.** Under the footer, rendered by GitHub as nothing:
 

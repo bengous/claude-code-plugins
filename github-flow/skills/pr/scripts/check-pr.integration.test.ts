@@ -392,7 +392,7 @@ describe("flow", () => {
     ).toEqual([]);
   });
 
-  test("a body with no diagram is asked for none", () => {
+  test("a body with no diagram is no finding", () => {
     expect(checks(body())).toEqual([]);
   });
 
@@ -490,6 +490,27 @@ describe("the CLI", () => {
     expect(result.stdout).toMatch(/^-:20: question: /u);
   });
 
+  test("a body with no diagram gets a reminder on stderr, and the exit code and stdout stay the findings'", () => {
+    const repo = repoWith();
+    const passed = run(["-"], repo, SCRIPT, body());
+    const refused = run(["-"], repo, SCRIPT, body({ extra: ["Is it done?", ""] }));
+
+    expect(passed).toMatchObject({ code: 0, stdout: "" });
+    expect(passed.stderr).toMatch(/^-: reminder: no Mermaid diagram\./u);
+    expect(refused.code).toBe(1);
+    expect(refused.stdout).toMatch(/^-:20: question: [^\n]*\n$/u);
+    expect(refused.stderr).toBe(passed.stderr);
+  });
+
+  test("a diagram anywhere in the body ends the reminder, one quoted in another fence does not", () => {
+    const repo = repoWith();
+    const drawn = body({ extra: diagram("Before", "ready") });
+    const quoted = body({ extra: ["````text", ...diagram("Before", "ready"), "````", ""] });
+
+    expect(run(["-"], repo, SCRIPT, drawn)).toEqual({ code: 0, stdout: "", stderr: "" });
+    expect(run(["-"], repo, SCRIPT, quoted).stderr).toContain("-: reminder: ");
+  });
+
   test("exits 2 on a file it cannot read, and with no file", () => {
     const repo = repoWith();
 
@@ -503,7 +524,7 @@ describe("the CLI", () => {
     cpSync(SKILL_DIR, copy, { recursive: true });
 
     const result = run(
-      [join(copy, "references", "bodies", "ui.md")],
+      [join(copy, "references", "bodies", "flow.md")],
       repo,
       join(copy, "scripts", "check-pr.ts"),
     );

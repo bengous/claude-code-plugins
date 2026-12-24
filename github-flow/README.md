@@ -27,7 +27,7 @@ Closes #N.
 **Why**       one sentence
 **Danger**    one-way or two-way door · reach: what breaks if the change is wrong
 **Start at**  the test or the contract; "read in this order" when the change crosses modules
-<a moved flow before and after, as two Mermaid diagrams; then one view: pseudocode, call tree or file tree as a diff; Mermaid for a topology>
+<a moved flow before and after, as two Mermaid diagrams, or one diagram of the relation the decision hangs on; then one view: pseudocode, call tree or file tree as a diff; Mermaid for a topology>
 **Proof**     the issue's situations, before → after; for a UI change, stills, and clips
               each with a protocol line and the e2e test that asserts it
 **Decided**   three facts at most, never a question
@@ -42,7 +42,7 @@ The body repeats no CI check, which the pull request shows; its **Proof** shows 
 bun skills/pr/scripts/check-pr.ts <body.md>...   # or - to read the body from stdin
 ```
 
-Each finding prints as `<file>:<line>: <check>: <message>`; the exit code is 1 on a finding, 2 on a body it cannot read or on bad settings.
+Each finding prints as `<file>:<line>: <check>: <message>`; the exit code is 1 on a finding, 2 on a body it cannot read or on bad settings. A body with no Mermaid diagram also prints `<file>: reminder: …` on stderr, which changes no exit code.
 
 | Check | Refuses |
 |---|---|
@@ -58,7 +58,7 @@ A repository sets its own caps in `.github/github-flow.json`, found from the cur
 
 A hot branch, a large diff or a change to authentication, permissions, secrets, input parsing or a tool guard, is reviewed before the body is written, so the body describes the final head: `/code-review` against the base, and `plugin-dev:skill-reviewer` when a `SKILL.md` or an agent changes. Any other branch leaves the review to the pull request's own. The body recaps no review: the reviews live on the pull request.
 
-The view follows the kind of change: pseudocode as a diff for logic, a call tree for runtime control flow, a tree diff for moved directories, a component tree for UI structure, a Mermaid `flowchart TB` for a topology. A change that moves a flow, a state or who acts at a step shows that flow before and after, two Mermaid diagrams ahead of any other view, and `check-pr.ts` refuses a diagram after another view or a **Before** diagram with no **After**; a change that moves no flow gets no diagram. `scripts/tree-diff.ts origin/<base>` prints the tree diff: a directory moved, added or deleted whole is one line. `skills/pr/references/` holds a worked example of each view and the Mermaid traps measured on GitHub; a body with a diagram is checked in a browser that can open the PR, and a diagram that still does not read after two rounds becomes a text view. The menu of views and some of its wording come from Dex Horthy's `show-me` and Matt Pocock's `pr`, both MIT: `skills/pr/CREDITS.md`.
+The view follows the kind of change: pseudocode as a diff for logic, a call tree for runtime control flow, a tree diff for moved directories, a component tree for UI structure, a Mermaid `flowchart TB` for a topology. A change that moves a flow, a state or who acts at a step shows that flow before and after, two Mermaid diagrams ahead of any other view, and `check-pr.ts` refuses a diagram after another view or a **Before** diagram with no **After**; a change that moves no flow, but whose decision hangs on a relation (who calls whom, in what order, where a piece of data goes, which state follows which), gets one diagram of it, and a text, a value or a local fix gets none. `scripts/tree-diff.ts origin/<base>` prints the tree diff: a directory moved, added or deleted whole is one line. `skills/pr/references/` holds a worked example of each view and the Mermaid traps measured on GitHub; a body with a diagram is checked at a phone's width in a browser that can open the PR, else on a local page that draws it as GitHub does, and a diagram that still does not read after two rounds becomes a text view. The menu of views and some of its wording come from Dex Horthy's `show-me` and Matt Pocock's `pr`, both MIT: `skills/pr/CREDITS.md`.
 
 A visual change proves itself with a Before/After pair of stills under **Proof**: the agent captures both states with the session's browser tool when none is given, and `gh pr create --attach '<capture dir>/before.png#alt'` uploads them from a `mktemp -d` directory outside the repository; the alt text names what the reader sees. The footer is followed by `<!-- opened_by: <session id> -->`, joined by `<!-- updated_by: <session id> -->` on an update, so the session behind a PR is found with `claude --resume <id>` whether or not it had a plan; inside a subagent the id is the parent session's.
 
