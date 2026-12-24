@@ -20,11 +20,9 @@ git fetch origin && git merge-base --is-ancestor origin/main origin/dev
 
 Otherwise `main` holds commits `dev` lacks: merge `main` into `dev` with a merge commit, before the lock. A squash would copy those commits and leave `main` off the line.
 
-## After step 4: the rules
+## In steps 1 and 2: the guard and the rule
 
-Same call as the trunk's ruleset, on the user's yes, with the name `release`, `"include": ["refs/heads/main"]` and three rules: `deletion`, `non_fast_forward` and the same `required_status_checks`. No `pull_request` rule: a release is a push of commits the trunk already checked.
-
-GitHub accepts there any green commit that follows `main`, one of an unmerged branch included. So a step of CI, with `fetch-depth: 0` and `main` added to the workflow's `push` branches, turns red when `main` leaves the line:
+GitHub will accept on `main` any green commit that follows it, one of an unmerged branch included. So the workflow of step 1 also runs on `push` to `main`, and a step of it, with `fetch-depth: 0`, turns red when `main` leaves the line:
 
 ```yaml
 - name: Guard main as a prefix of dev
@@ -34,10 +32,18 @@ GitHub accepts there any green commit that follows `main`, one of an unmerged br
     git merge-base --is-ancestor origin/main origin/dev
 ```
 
+Add to the instruction file that `main` moves by the command of *The release* alone, and who runs it.
+
+## After step 4: the lock of the release branch
+
+Read what already holds `main`, as step 3 does for the trunk, and complete a ruleset that targets it instead of adding a second. Else the same call, on the user's yes, with the name `release` and `"include": ["refs/heads/main"]`. It takes three rules: `deletion`, `non_fast_forward` and the same `required_status_checks`. It takes no `pull_request` rule, and one found there goes: a release is a push of commits the trunk already checked.
+
 ## The release
+
+Once the check is green on `dev`'s last commit, which GitHub asks of it:
 
 ```bash
 git fetch origin && git push origin origin/dev:refs/heads/main
 ```
 
-Add to the instruction file that `main` moves by that command alone, and who runs it. Refused as non-fast-forward, it means someone moved `main` off the line. Never force it: ask the user which side holds the commits to keep.
+Refused as non-fast-forward, it means someone moved `main` off the line. Never force it: ask the user which side holds the commits to keep.

@@ -20,7 +20,7 @@ Ask the user both questions at once:
 
 ## 1. The check
 
-On a new branch. The check is one command that runs what the repository has, its tests first: reuse its own, and add no tool it lacks. A repository with no test gets one, on what the program must never break, since a check that tests nothing is always green.
+On a new branch. The check is one command that runs what the repository has, its tests first: reuse its own, and add no tool it lacks. A repository with no test gets one, on what the program must never break, since a check that tests nothing is always green. Where it is red on the trunk today, repair that on this branch first.
 
 A CI workflow runs that command on `pull_request` and on `push` to `<trunk>`. The job the lock will require:
 
