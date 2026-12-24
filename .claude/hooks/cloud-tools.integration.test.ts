@@ -6,7 +6,9 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -288,7 +290,7 @@ describe("cloud-tools.sh", () => {
 });
 
 /** The programs `setup.sh` starts beside the five each test stubs. */
-const SETUP_PROGRAMS = ["mktemp", "rm", "tee", "dirname", "jq", "cp"] as const;
+const SETUP_PROGRAMS = ["mktemp", "rm", "tee", "dirname", "chmod", "git"] as const;
 
 /** `setup.sh` as the clone holds it. */
 const setupText = (): string => readFileSync(join(REPOSITORY, SETUP), "utf8");
@@ -304,7 +306,9 @@ async function runSetup(env: Record<string, string> = {}, packages = "") {
   const text = setupText().replace("readonly PACKAGES=()", `readonly PACKAGES=(${packages})`);
 
   mkdirSync(join(project, ".claude/hooks"), { recursive: true });
+  writeFileSync(join(project, ".claude/hooks/cloud-tools.sh"), readFileSync(HOOK));
   writeFileSync(copy, asClaudeAiHoldsIt(text));
+  writeFileSync(join(project, SETUP), text);
 
   linkPrograms(SETUP_PROGRAMS);
 
@@ -317,17 +321,10 @@ async function runSetup(env: Record<string, string> = {}, packages = "") {
   stub("install", ': >"$4"');
   stub("claude", 'printf \'%s\\n\' "$*" >>"$HOME/claude.calls"\nexit "${STUB_CLAUDE_EXIT:-0}"');
 
-  const { exitCode } = await runScript(copy, env);
+  const { exitCode } = await runScript(copy, { GIT_TEMPLATE_DIR: join(home, "templates"), ...env });
 
   return { exitCode, log: readFileSync(join(home, ".cloud-env-setup.log"), "utf8") };
 }
-
-/** A call of the user settings `setup.sh` writes. */
-const threadHook = (args: string) => {
-  const script = `'${realpathSync(project)}/.claude/hooks/thread-hook.sh'`;
-
-  return { type: "command", command: `[ ! -f ${script} ] || bash ${script} ${args}` };
-};
 
 describe("setup.sh", () => {
   test("records the digest cloud-tools.sh takes of the clone's file, which then has nothing to say", async () => {
@@ -352,28 +349,57 @@ describe("setup.sh", () => {
     );
   });
 
-  test("adds the threads' hooks and an empty attribution to the user settings, and keeps the rest", async () => {
-    const settings = join(home, ".claude/settings.json");
-    const enabledPlugins = { "github-flow@bengous-plugins": true };
+  test("gives the clone it runs from the git pre-push hook, and each clone git makes after", async () => {
+    await runSetup();
 
-    mkdirSync(join(home, ".claude"));
-    writeFileSync(settings, JSON.stringify({ enabledPlugins, attribution: { pr: "old" } }));
+    const later = join(root, "later");
+    const env = { ...process.env, GIT_DIR: undefined, GIT_TEMPLATE_DIR: join(home, "templates") };
+
+    await Bun.spawn(["git", "clone", "--quiet", project, later], { env, stderr: "ignore" }).exited;
+
+    for (const clone of [project, later]) {
+      const hook = join(clone, ".git/hooks/pre-push");
+
+      expect(readFileSync(hook, "utf8")).toContain("exec bash .claude/hooks/pre-push.sh");
+      expect(statSync(hook).mode & 0o111).toBe(0o111);
+    }
+  });
+
+  test("replaces no pre-push hook the clone has", async () => {
+    const hook = join(project, ".git/hooks/pre-push");
+
+    await Bun.spawn(["git", "init", "--quiet", project], {
+      env: { ...process.env, GIT_DIR: undefined },
+    }).exited;
+    mkdirSync(join(project, ".git/hooks"), { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\nexit 0\n");
 
     await runSetup();
 
-    const written: unknown = JSON.parse(readFileSync(settings, "utf8"));
+    expect(readFileSync(hook, "utf8")).toBe("#!/bin/sh\nexit 0\n");
+  });
 
-    expect(written).toEqual({
-      enabledPlugins,
-      attribution: { commit: "", pr: "" },
-      hooks: {
-        SessionStart: [
-          { hooks: [{ ...threadHook("cloud-tools.sh"), timeout: 240 }] },
-          { hooks: [threadHook("require-verify.sh start")] },
-        ],
-        PostToolUse: [{ matcher: "Skill", hooks: [threadHook("require-verify.sh record")] }],
-      },
-    });
+  test("installs the clone's tools, which no hook installs for a project's thread", async () => {
+    installMise();
+    // Where setup.sh puts mise, off the PATH claude.ai gives it.
+    mkdirSync(join(home, ".local/bin"), { recursive: true });
+    renameSync(join(bin, "mise"), join(home, ".local/bin/mise"));
+
+    const { log } = await runSetup();
+
+    expect(calls()).toContain(`${realpathSync(join(project, TOOLS))} install --locked`);
+    expect(existsSync(join(home, ".local/bin/bun"))).toBe(true);
+    expect(log).not.toContain("FAILED  the tools");
+  });
+
+  test("lets the sessions start when a tool does not install, and logs why", async () => {
+    installMise();
+
+    const { exitCode, log } = await runSetup({ FAKE_MISE_FAILS: "1" });
+
+    expect(exitCode).toBe(0);
+    expect(log).toContain("no lockfile URL for linux-x64");
+    expect(log).toContain("FAILED  the tools of");
   });
 
   test("installs the github-flow plugin of the released marketplace for the sessions", async () => {
