@@ -36,7 +36,9 @@ Add to the instruction file that `main` moves by the command of *The release* al
 
 ## After step 4: the lock of the release branch
 
-Read what already holds `main`, as step 3 does for the trunk, and complete a ruleset that targets it instead of adding a second. Else the same call, on the user's yes, with the name `release` and `"include": ["refs/heads/main"]`. It takes three rules: `deletion`, `non_fast_forward` and the same `required_status_checks`. It takes no `pull_request` rule, and one found there goes: a release is a push of commits the trunk already checked.
+Read what already holds `main`, as step 3 does for the trunk. When a ruleset targets it, complete that one; else make a new one, with the name `release` and `"include": ["refs/heads/main"]`. It takes three rules: `deletion`, `non_fast_forward` and the same `required_status_checks`. It takes no `pull_request` rule, and one found there goes: a release is a push of commits the trunk already checked.
+
+Show the user the ruleset, and each rule that goes, and wait for a yes before either call.
 
 ## The release
 
