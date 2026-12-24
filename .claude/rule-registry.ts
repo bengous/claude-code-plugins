@@ -172,9 +172,9 @@ export const REGISTRY: Registry = {
     },
   },
   ".claude/rules/function-hooks.md": {
-    "475429f7": {
-      quote: "The generated types say what `$` and `on` accept;",
-      prose: "a pointer to the cheat sheet",
+    "8e9ad3db": {
+      quote: "The generated types say what `$` and `on` accept; the [mods",
+      prose: "a pointer to the official documentation",
     },
   },
   ".claude/rules/hook-ladder.md": {

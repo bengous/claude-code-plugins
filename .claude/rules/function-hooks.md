@@ -6,4 +6,4 @@ paths:
 
 # Function hooks
 
-The generated types say what `$` and `on` accept; `docs/function-hooks-cheat-sheet.md` says what they mean: the tiers, the failure rules, which events carry a side effect, how `ui.render` draws.
+The generated types say what `$` and `on` accept; the [mods documentation](https://code.claude.com/docs/en/plugins/mods/reference) says what they mean: [events](https://code.claude.com/docs/en/plugins/mods/events) for their order and a hook that fails, [interface](https://code.claude.com/docs/en/plugins/mods/interface) for how `ui.render` draws, [admin](https://code.claude.com/docs/en/plugins/mods/admin) for the tiers.
