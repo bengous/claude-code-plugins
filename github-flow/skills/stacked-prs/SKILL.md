@@ -69,7 +69,7 @@ The layers are chained by their bases alone, never grouped in a stack on GitHub,
                   ◀── layer 3   the same, once layer 2 is in
 ```
 
-1. Open each layer, bottom to top: `git push -u origin <layer>`, then `gh pr create --base <layer-below>`, `--base <trunk>` for the first. This plugin's `pr` skill comes after, for the body: on a branch with no PR yet it takes the trunk as base. From then on a layer takes new commits only, pushed with `git push`.
+1. Open each layer, bottom to top: `git push -u origin <layer>`, then `gh pr create --head <layer> --base <layer-below> --fill`, `--base <trunk>` for the first. This plugin's `pr` skill comes after, for the title and the body: on a branch with no PR yet it takes the trunk as base. From then on a layer takes new commits only, pushed with `git push`.
 2. The bottom layer, based on `<trunk>`, lands like any pull request: ready, not a draft (`gh pr ready <n>`), then its checks, its review, its auto-merge.
 3. A layer above stays red on `owner-gate` and `review` while its base is the layer below: expected, push nothing for it and arm no auto-merge on it, which would merge it into the layer below.
 4. Once the layer below is merged, read the layer's base: `gh api repos/<owner>/<repo>/pulls/<n> --jq .base.ref`. When it still names the merged branch, move it: `gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -f base=<trunk>`.

@@ -52,7 +52,10 @@ describe("stacked-prs under the factory gate", () => {
   });
 
   test("opens each layer on the one below, with the default branch as trunk, whatever its name", () => {
-    expect(gatedSteps().join("\n")).toContain("gh pr create --base <layer-below>");
+    // Without `--fill`, gh asks for a title, which an agent's terminal cannot answer.
+    expect(gatedSteps().join("\n")).toContain(
+      "gh pr create --head <layer> --base <layer-below> --fill",
+    );
     expect(gatedSection()).toContain("`<trunk>` is the repository's default branch");
     expect(gatedSection()).not.toContain("`dev`");
   });
