@@ -24,8 +24,9 @@ Each one edits the same files, so pick by what drives the change:
 
 Audit and improve CLAUDE.md, AGENTS.md and `.claude/rules/` files.
 
-- **Instruction budget**: counts directives across the always-on surface (root + `@`-imports +
-  always-on rules + global CLAUDE.md) against the ~100-directive comfortable band
+- **Instruction budget**: counts directives across the always-on surface, judges the project's
+  own part (root + `@`-imports + always-on rules) against the ~100-directive comfortable band, and
+  reports the user scope (`~/.claude/`) apart
 - **Deterministic checks**: stale paths and commands verified against git and `package.json`,
   symlink and import resolution, linter overlap, architecture claims, undocumented env vars (it reads
   `.env.example`, never your `.env`)
