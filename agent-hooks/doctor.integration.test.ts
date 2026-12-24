@@ -8,6 +8,7 @@ import {
   commitFiles,
   createTempRepo,
   fakeTool,
+  git,
   removeTempRepo,
   scrubGitEnv,
   writeConfig,
@@ -72,7 +73,9 @@ describe("doctor", () => {
       `ok      lane check: ${path.join(temp.repo, "node_modules/.bin/check")}`,
       "ok      fixer fmt runs on README.md, package.json",
     ]);
-    expect(lines[5]).toBe("WARN    claude wiring: the agent-hooks plugin is not enabled");
+    expect(lines[5]).toBe(
+      "WARN    claude wiring: the agent-hooks plugin is not enabled in the user's or the project's settings",
+    );
     expect(lines[6]).toMatch(/^photo: \d+ dirty files in \d+ ms$/u);
     expect(lines[7]).toBe("last stop: none");
     expect(lines).toHaveLength(8);
@@ -313,6 +316,52 @@ describe("doctor", () => {
     expect(code).toBe(1);
   });
 
+  test("a `pkg` lane is looked up in each package it runs in, as the Stop does", async () => {
+    commitFiles(temp.repo, {
+      "packages/a/package.json": '{ "scripts": { "types": "true" } }\n',
+      "packages/a/x.ts": "1\n",
+      "packages/b/package.json": '{ "scripts": { "types": "true" } }\n',
+      "packages/b/x.ts": "1\n",
+    });
+    fakeTool(path.join(temp.repo, "packages/a"), "lint", "exit 0");
+    writeConfig(
+      temp.repo,
+      `{
+        "lanes": {
+          "types": { "on": "**/*.ts", "takes": "project", "cwd": "pkg", "run": "bun run types" },
+          "lint": { "on": "**/*.ts", "takes": "files", "cwd": "pkg", "run": "lint {files}" },
+        },
+      }`,
+    );
+
+    const { code, lines } = await doctor();
+
+    expect(lines.filter((line) => line.includes(" lane "))).toEqual([
+      `ok      lane types: ${Bun.which("bun")}`,
+      "MISSING lane lint [packages/b]: lint",
+    ]);
+    expect(code).toBe(1);
+  });
+
+  test("a `pkg` lane whose script the top alone holds is MISSING in the package", async () => {
+    commitFiles(temp.repo, {
+      "package.json": '{ "scripts": { "types": "true" } }\n',
+      "packages/a/package.json": "{}\n",
+      "packages/a/x.ts": "1\n",
+    });
+    writeConfig(
+      temp.repo,
+      '{ "lanes": { "types": { "on": "**/*.ts", "takes": "project", "cwd": "pkg", "run": "bun run types" } } }',
+    );
+
+    const { code, lines } = await doctor();
+
+    expect(lines).toContain(
+      `MISSING lane types [packages/a]: no "types" script in ${path.join(temp.repo, "packages/a/package.json")}`,
+    );
+    expect(code).toBe(1);
+  });
+
   test("a failure of the kit itself ends as one line and exit 1", async () => {
     const broken = path.join(temp.dir, "broken");
     writeRepoFile(broken, ".git", "gitdir: /nowhere/at/all\n");
@@ -360,6 +409,28 @@ describe("doctor", () => {
     expect(
       lines.some((line) => line.startsWith("FAIL    fixer slow fails on README.md")),
     ).toBeTrue();
+  });
+
+  test("a worktree session's wiring counts the main checkout's local settings", async () => {
+    commitFiles(temp.repo, { ".claude/agent-hooks.jsonc": "{}\n" });
+    const worktree = path.join(temp.dir, "worktree");
+    git(temp.repo, "worktree", "add", "-q", "-b", "side", worktree);
+    writeRepoFile(
+      temp.repo,
+      ".claude/settings.local.json",
+      '{ "enabledPlugins": { "agent-hooks@market": true } }',
+    );
+    const lines: string[] = [];
+
+    await runDoctor({
+      cwd: worktree,
+      home,
+      print: (line) => {
+        lines.push(line);
+      },
+    });
+
+    expect(lines).toContain("ok      claude wiring: plugin agent-hooks@market");
   });
 
   test("the plugin enabled alone is the wiring", async () => {

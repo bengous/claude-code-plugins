@@ -27,10 +27,15 @@ afterEach(() => {
 
 type Ran = { readonly code: number; readonly stdout: string; readonly stderr: string };
 
-async function cli(args: readonly string[], stdin = "", cwd = temp.repo): Promise<Ran> {
+async function cli(
+  args: readonly string[],
+  stdin = "",
+  cwd = temp.repo,
+  env: Readonly<Record<string, string>> = {},
+): Promise<Ran> {
   const proc = Bun.spawn([process.execPath, ENTRY, ...args], {
     cwd,
-    env: { ...process.env, AGENT_HOOKS_STATE_DIR: temp.stateDir },
+    env: { ...process.env, AGENT_HOOKS_STATE_DIR: temp.stateDir, ...env },
     stdin: new Response(stdin),
     stdout: "pipe",
     stderr: "pipe",
@@ -176,6 +181,21 @@ describe("agent-hooks verify", () => {
 });
 
 describe("agent-hooks doctor", () => {
+  test("reads the user's settings from CLAUDE_CONFIG_DIR, as Claude Code does", async () => {
+    writeConfig(temp.repo, "{}");
+    writeRepoFile(
+      temp.dir,
+      "claude-config/settings.json",
+      '{ "enabledPlugins": { "agent-hooks@market": true } }',
+    );
+
+    const ran = await cli(["doctor"], "", temp.repo, {
+      CLAUDE_CONFIG_DIR: path.join(temp.dir, "claude-config"),
+    });
+
+    expect(ran.stdout).toContain("ok      claude wiring: plugin agent-hooks@market\n");
+  });
+
   test("reads --config and exits 1 on a fixer that fails", async () => {
     fakeTool(temp.repo, "fmt", 'echo "cannot format" >&2; exit 4');
     const elsewhere = path.join(temp.dir, "v2.jsonc");
