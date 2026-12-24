@@ -17,7 +17,8 @@ Content: "[section or directive]"
 Reason: [applies to <20% of codebase / only relevant in specific context]
 Suggested target file:
   ---
-  paths: [glob pattern]
+  paths:
+    - "[glob pattern]"
   ---
   [moved content]
 Budget impact: Recovers ~N directive slots from always-on surface
@@ -38,7 +39,7 @@ Grounded in: [the Phase 3 artefact: undocumented script / env var / package / ar
 Reason: [what this saves a future agent from re-discovering]
 Budget impact: Costs +N directive slots
 Financed by: [REMOVE/MOVE proposal #X | projected budget headroom]
-Confidence: HIGH/MEDIUM
+Confidence: MEDIUM
 Source: [Phase 3b/3d/3e/3f]
 
 FLAG: Line X
@@ -52,12 +53,17 @@ Source: [Phase 3a/3b/4.6/5]
 `Budget impact` is signed against the always-on surface: REMOVE and MOVE recover slots, ADD
 costs them. An ADD with no `Grounded in:` artefact is not a valid proposal.
 
+Keep the quotes and the list in `paths:`. A rule written `paths: [**/*.ts]` never loads.
+
 Any proposal whose validity depends on resolving a FLAG carries `Contingent on: FLAG #N` and its
 budget impact is excluded from the projected total until that FLAG is settled. When including or
 excluding a contingent recovery moves the projection across a band boundary, report both figures
 under a `Sensitivity:` line, because the band is what gates ADD, so the ambiguity is decision-relevant.
 
 ## Tier 1: Executive Summary (always show)
+
+`Result` holds a per-check verdict: Pass / Warn / Fail. It is never counted, ratioed, or
+summed: "4/10 passing" is an aggregate score by another name, and the constraint forbids it.
 
 ```
 ## Context Audit: [file path]
@@ -66,16 +72,14 @@ under a `Sensitivity:` line, because the band is what gates ADD, so the ambiguit
 Root directives:       ~X  (confidence: HIGH/MEDIUM)
 Via @imports:          ~X  (N files)
 Always-on rules:       ~X  (N files)
-Global CLAUDE.md:      ~X
 ────────────────────────────
-Total always-on:       ~X / ~100 recommended   [Comfortable / Elevated / High pressure]
+Project-owned:         ~X / ~100 recommended   [Comfortable / Elevated / High pressure]
+User scope:            ~X  (~/.claude/, not proposed against)
+Total always-on:       ~X
 
 File size: X lines
 
 ### Health Checks
-
-`Result` holds a per-check verdict: Pass / Warn / Fail. It is never counted, ratioed, or
-summed: "4/10 passing" is an aggregate score by another name, and the constraint forbids it.
 
 | Check                | Type          | Result | Details |
 |----------------------|---------------|--------|---------|
@@ -86,13 +90,14 @@ summed: "4/10 passing" is an aggregate score by another name, and the constraint
 | Progressive disc.    | Deterministic | ...    | N rules files, M path-scoped |
 | Negative w/o alt     | Heuristic     | ...    | N dead-end negatives |
 | Generic advice       | Heuristic     | ...    | N directives fail deletion test |
+| Content decay        | Mixed         | ...    | N lines or files to check |
 
 ### Quick Wins (top 3 by budget impact)
 1. [proposal summary] (~N slots recovered)
 2. [proposal summary] (~N slots recovered)
 3. [proposal summary] (~N slots recovered)
 
-Projected after quick wins: ~X / ~100
+Projected project-owned after quick wins: ~X / ~100
 ```
 
 ## Tier 2: Full Proposals
@@ -119,25 +124,24 @@ named, with their slot cost, but not offered for application]
 ### Action Plan (N proposals)
 
 #### Phase 1: Remove (HIGH confidence first)
-1. [stale reference removals: deterministic]
-2. [linter overlap removals: high confidence]
-3. [generic advice removals: medium confidence]
+1. [linter overlap removals: high confidence]
+2. [generic advice removals: medium confidence]
 
 #### Phase 2: Move to progressive disclosure
-4. [non-universal instructions → path-scoped rules]
+3. [non-universal instructions → path-scoped rules]
 
 #### Phase 3: Rewrite
-5. [verbose → concise]
-6. [negative → positive with alternative]
+4. [verbose → concise]
+5. [dead-end negative → same prohibition with its alternative]
 
 #### Phase 4: Financed additions
-7. [ADD proposals, applied last so they land against the real post-pruning budget]
+6. [ADD proposals, applied last so they land against the real post-pruning budget]
 
 #### Phase 5: Manual Review
-8. [FLAG items needing human judgment]
+7. [FLAG items needing human judgment, stale references first; then the proposals `Contingent on:` them]
 
 ### Projected Budget After All Changes
-Total always-on: ~X / ~100 recommended   [new status]
+Project-owned: ~X / ~100 recommended   [new status]
 ```
 
 ## Post-apply summary (Phase 8)
@@ -145,7 +149,7 @@ Total always-on: ~X / ~100 recommended   [new status]
 ```
 Applied: N proposals
 Skipped: M proposals
-New always-on budget: ~X / ~100 recommended
+New project-owned budget: ~X / ~100 recommended
 
 Consider committing these changes and running the audit again to verify.
 ```
