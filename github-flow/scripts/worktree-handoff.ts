@@ -309,7 +309,8 @@ async function run(options: Options): Promise<Result> {
 
   const install = resolveInstall(options.install, new Set(await readdir(root)));
 
-  const added = await git("worktree", "add", "-b", branch, worktree, base);
+  // Tracking the base would have a plain `git push` suggest pushing onto the layer below, or the trunk.
+  const added = await git("worktree", "add", "--no-track", "-b", branch, worktree, base);
 
   if (added.exitCode !== 0) return fail("worktree-add-failed", added.stderr);
 
@@ -354,7 +355,7 @@ async function run(options: Options): Promise<Result> {
     links_missing: linksMissing,
     install,
     launch: `cd ${worktree} && claude "Execute the handoff ${handoff}"`,
-    cleanup: `git worktree remove --force ${worktree}`,
+    cleanup: `git worktree remove ${worktree}`,
   };
 }
 

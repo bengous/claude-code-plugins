@@ -10,7 +10,7 @@ the issue lines of Required reading and Deliverables with the local spec.
 ## Required reading, in this order
 
 1. <local epic (draft in the orchestration folder): direction and guardrails>
-2. <child issue: specification and plan>
+2. <child issue: its goal, its *Done when*, what it rules out>
 3. `gh issue view N --comments`: late instructions, if any.
 
 ## Input required from the user
@@ -38,10 +38,11 @@ is a choice and not an omission.>
 ## Deliverables
 
 1. Commits on **the branch of this worktree**, green verification gate,
-   push of THIS branch, never the trunk. No `gh stack add` from the
-   worktree: the orchestrator appends the branch to the top of the stack
-   with `gh stack link <n> <branch>` from the main checkout.
+   `git push -u origin <branch>`, never the trunk. No `gh stack` command
+   from the worktree: the orchestrator attaches the branch to the stack
+   and opens its PR from the main checkout.
 2. <measurements and proofs expected, as a comment on issue #N>
-3. Tick the line in the local epic, and report your state in the final
-   message: the handoffs README belongs to the orchestrator, which writes
-   that line.
+3. Report your state in the final message: the local epic and the handoffs
+   README are one file for every worktree, and the orchestrator writes
+   them. A file you create in the orchestration folder is deleted with this
+   worktree: put what must outlive it in the final message.

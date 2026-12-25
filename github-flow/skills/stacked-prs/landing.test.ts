@@ -26,12 +26,13 @@ function gatedSteps(): string[] {
   return gatedSection()
     .split("\n")
     .filter(
-      (line) => /^\d+\. /u.test(line) || line.startsWith("When `dev` or a layer takes a commit"),
+      (line) =>
+        /^\d+\. /u.test(line) || line.startsWith("When `<trunk>` or a layer takes a commit"),
     );
 }
 
 const REWRITES = [
-  /gh stack (rebase|sync|push|modify|merge)/u,
+  /gh stack (submit|link|sync|rebase|push|modify|merge)/u,
   /git rebase/u,
   /--force/u,
   /gh pr merge(?! <n> --auto --squash)/u,
@@ -42,7 +43,7 @@ describe("stacked-prs under the factory gate", () => {
     expect(gatedSection()).toContain("git ls-files :/.github/factory");
   });
 
-  test("no step rewrites a pushed layer or lands the stack at once", () => {
+  test("no step groups the layers, rewrites a pushed one or lands the stack at once", () => {
     const steps = gatedSteps();
 
     expect(steps.length).toBeGreaterThanOrEqual(7);
@@ -50,10 +51,19 @@ describe("stacked-prs under the factory gate", () => {
     for (const step of steps) for (const rewrite of REWRITES) expect(step).not.toMatch(rewrite);
   });
 
-  test("lands bottom to top: base to dev, dev in by merge, plain push", () => {
+  test("opens each layer on the one below, with the default branch as trunk, whatever its name", () => {
+    // Without `--fill`, gh asks for a title, which an agent's terminal cannot answer.
+    expect(gatedSteps().join("\n")).toContain(
+      "gh pr create --head <layer> --base <layer-below> --fill",
+    );
+    expect(gatedSection()).toContain("`<trunk>` is the repository's default branch");
+    expect(gatedSection()).not.toContain("`dev`");
+  });
+
+  test("lands bottom to top: base to the trunk, the trunk in by merge, plain push", () => {
     const steps = gatedSteps().join("\n");
 
-    const order = ["-f base=dev", "git merge origin/dev", "`git push`, plain"].map((s) =>
+    const order = ["-f base=<trunk>", "git merge origin/<trunk>", "`git push`, plain"].map((s) =>
       steps.indexOf(s),
     );
 
@@ -62,7 +72,7 @@ describe("stacked-prs under the factory gate", () => {
     expect(order).toEqual(order.toSorted((a, b) => a - b));
   });
 
-  test("a layer carries every commit of the layer below before it takes dev", () => {
+  test("a layer carries every commit of the layer below before it takes the trunk", () => {
     const steps = gatedSteps();
     const merge = steps.find((step) => step.startsWith("5. "));
 
@@ -72,13 +82,13 @@ describe("stacked-prs under the factory gate", () => {
 
     expect(merge).toContain("git fetch origin pull/<n-below>/head");
     expect(below).toBeGreaterThan(-1);
-    expect(below).toBeLessThan(merge?.indexOf("git merge origin/dev") ?? -1);
+    expect(below).toBeLessThan(merge?.indexOf("git merge origin/<trunk>") ?? -1);
     expect(steps.join("\n")).toContain(
       "merges the layer below (`git merge <layer-below>`) as soon as that one takes a commit",
     );
   });
 
-  test("forbids every command that rewrites or lands at once", () => {
+  test("forbids every command that groups, rewrites or lands at once", () => {
     const never = gatedSection()
       .split("\n")
       .find((line) => line.startsWith("Never, on a pushed layer"));
@@ -88,6 +98,8 @@ describe("stacked-prs under the factory gate", () => {
       "gh stack sync",
       "gh stack push",
       "gh stack submit",
+      "gh stack link",
+      "gh stack modify",
       "gh stack merge",
       "git rebase",
       "--force-with-lease",
