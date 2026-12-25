@@ -30,6 +30,7 @@ case "$method $path" in
   "GET repos/o/r/rules/branches/main") jq -r "$filter" rules.json ;;
   "GET repos/o/r/environments/factory") echo '{"deployment_branch_policy":{"custom_branch_policies":true}}' | jq -r "$filter" ;;
   "GET repos/o/r/environments/factory/deployment-branch-policies") echo '{"branch_policies":[{"name":"main","type":"branch"}]}' | jq -r "$filter" ;;
+  "GET ") [[ "$(tail -n 1 calls)" == "secret list --env factory "* ]] || exit 1 ;;
   "GET ${LIMIT_PATH}") [[ ! -f limit.json ]] || cat limit.json ;;
   "PUT ${LIMIT_PATH}")
     jq -c --arg ends "$FAKE_GH_ENDS" '{limit, origin: "repository", expires_at: $ends}' >limit.json
@@ -83,8 +84,14 @@ function repository(isPrivate: boolean): void {
 }
 
 /** Runs `github.ts <action>` with the fake `gh`, whose PUT sets a limit that ends in `days`. */
-async function github(action: string, days = 182): Promise<{ code: number; stdout: string }> {
-  const result = await run(["bun", join(import.meta.dir, "github.ts"), action, "--repo", "o/r"], {
+async function github(
+  action: string,
+  days = 182,
+  flags: readonly string[] = [],
+): Promise<{ code: number; stdout: string }> {
+  const script = join(import.meta.dir, "github.ts");
+
+  const result = await run(["bun", script, action, "--repo", "o/r", ...flags], {
     env: { ...process.env, PATH: `${dir}:${process.env.PATH ?? ""}`, FAKE_GH_ENDS: inDays(days) },
   });
 
@@ -99,6 +106,10 @@ const limit = (): string => readFileSync(join(dir, "limit.json"), "utf8");
 const calls = (): string => readFileSync(join(dir, "calls"), "utf8");
 
 const STEP = "let collaborators alone comment, open issues and open pull requests, for six months";
+
+/** The factory's App as `apply --app-id` waits for it: the environment lists no secret. */
+const UNSIGNED =
+  "not yet      the check owner-gate (signed) from the App 7: the environment factory does not hold AGENTS_APP_ID and AGENTS_APP_KEY; run apply with --app-id again once they are in\n";
 
 const IDENTICAL = "identical  every automatic step this token can read is in place\n";
 
@@ -120,6 +131,14 @@ describe("github.ts on a repository that lacks its interaction limit alone", () 
     expect(JSON.parse(first)).toMatchObject({ limit: "collaborators_only" });
     expect(await github("apply", 400)).toEqual({ code: 0, stdout: IDENTICAL });
     expect(limit()).toBe(first);
+  });
+
+  test("apply says the signed check still waits, beside a step it took and once nothing is left", async () => {
+    expect(await github("apply", 182, ["--app-id", "7"])).toEqual({
+      code: 0,
+      stdout: `done       ${STEP}: none is set\n${UNSIGNED}`,
+    });
+    expect((await github("apply", 182, ["--app-id", "7"])).stdout).toBe(`${IDENTICAL}${UNSIGNED}`);
   });
 
   test("apply renews a limit close to its end, and fails when GitHub keeps the old end date", async () => {
