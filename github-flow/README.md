@@ -166,6 +166,7 @@ The hook matches the whole command with two regexes, with no git or network call
 ## Requirements
 
 - GitHub CLI (`gh`) authenticated, 2.99.0 or later for `pr` to attach images
+- The `gh pr-artifact` extension (`gh extension install github/gh-pr-artifact`), for an HTML page of `pr` only
 - The `gh stack` extension (`gh extension install github/gh-stack`), v0.3.0 or later, for `stacked-prs` only
 - The `git` plugin, for `commit-push-pr` only
 
