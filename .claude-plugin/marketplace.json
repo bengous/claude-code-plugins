@@ -128,9 +128,7 @@
         "configuration",
         "hooks",
         "lefthook",
-        "husky",
-        "schema",
-        "documentation"
+        "husky"
       ],
       "source": "./claude-settings-manager"
     },

@@ -16,8 +16,6 @@
     "configuration",
     "hooks",
     "lefthook",
-    "husky",
-    "schema",
-    "documentation"
+    "husky"
   ]
 }
