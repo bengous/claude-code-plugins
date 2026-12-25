@@ -9,7 +9,7 @@ Do not reinvent plugin patterns. Delegate:
 - `/plugin-dev:create-plugin` and the `plugin-dev` skills (structure, skills, hooks, agents, settings) to build or modify a plugin
 - `plugin-dev:plugin-validator` agent to validate one
 - `claude-code-guide` agent for Claude Code behavior questions
-- Live doc search: the `claude-code-docs` MCP server (user scope, https://code.claude.com/docs/mcp)
+- Live doc search: the `claude-code-docs` MCP server (project scope, `.mcp.json`)
 - Official docs, the fallback when those are not installed: https://code.claude.com/docs/en/plugins
 
 New plugin: add its `marketplace.json` entry and its `README.md` table row by hand; `validate-marketplace` refuses a plugin directory that lacks either. A plugin's version and description live in its `plugin.json` alone.
@@ -23,15 +23,16 @@ For plugin tests, permissions and the catalog lifecycle, start at [Plugin testin
 ## Commands
 
 ```bash
-bun test --parallel                                    # every suite outside dot directories and `archive/`
+bun test --parallel                                    # every suite outside dot directories and `archive/`, hooks modules' kits aside
 bun test --parallel ./.claude/hooks/*.test.ts          # the repo's own hooks; `bun test` skips them
+claude plugin test <plugin>                            # a hooks module's kit: `todos`, `secret-pane`, `pinpoint`, `atlas`, `griller`
 bun ./scripts/gates/run-gates.ts                       # CI's `validate` gates for what the change reaches (`--all`: everything)
 bun ./scripts/gates/affected.ts print                  # what the change reaches since origin/dev; `test` runs those suites
 bun ./factory/scripts/check.ts --repo bengous/claude-code-plugins              # what the factory lacks on GitHub, one line per item
 bun .github/factory/tier.ts replay --repo bengous/claude-code-plugins          # the tier cases, judged three times each; `--record` after an edit of `tier-prompt.md`
 ```
 
-`pinpoint/` and `atlas/` carry `package.json` + `bun.lock`: `bun install --cwd <plugin> --frozen-lockfile` once in a new checkout, before their tests or their server. After a pull, a merge or a rebase, lefthook brings these installs and the root's back in step with their lockfiles.
+`pinpoint/` and `atlas/` carry `package.json` + `bun.lock`: `bun install --cwd <plugin> --frozen-lockfile --ignore-scripts` once in a new checkout, before their tests or their server. After a pull, a merge or a rebase, lefthook brings these installs and the root's back in step with their lockfiles.
 
 `pre-commit` and `pre-push` run the gates; CI runs them all ([Local checks and CI](docs/repo-ops/checks.md)).
 
@@ -69,12 +70,12 @@ bun .github/factory/tier.ts replay --repo bengous/claude-code-plugins          #
 
 `dev` is the trunk and the repository's default branch; `main` is the release channel consumers install from, moved by fast-forward alone, by a release the owner approved (`daily-release.yml`, or `scripts/release.ts` he runs). A ruleset refuses every direct push to `dev`: a change reaches it as a pull request, squashed by GitHub's auto-merge once the checks `test`, `review` and `owner-gate` are green. History is linear on both: no merge commits, server-enforced. Every commit is signed: the remote refuses an unsigned one, so never pass `-c commit.gpgsign=false`. `origin/dev` is the source of truth; a local `dev` goes stale each time a pull request merges.
 
-Claude Code's built-in "Commit or push only when the user asks" does not hold here: agents commit and push to their own `feature/`|`fix/` branches without asking, and a session on the owner's machine opens the pull request and turns its auto-merge on; a cloud session's end-of-turn hook opens its pull request, and the factory's App arms its auto-merge; `main` moves with a release, which no agent starts, and the owner's global `guard-git-push` hook refuses a push to `main` of a public repository; no hook of this repository guards it.
+Claude Code's built-in "Commit or push only when the user asks" does not hold here: agents commit and push to their own `feature/`|`fix/` branches without asking, and a session on the owner's machine opens its pull request; a cloud session's end-of-turn hook opens its own; the factory's App arms the auto-merge of each once it is ready, so no session does; `main` moves with a release, which no agent starts, and the owner's global `guard-git-push` hook refuses a push to `main` of a public repository; no hook of this repository guards it.
 
 Two ways in, one gate:
 
 - An issue the owner labels `ready`: the factory starts a cloud session on it, which implements it, verifies it and opens its pull request. `factory/README.md` describes that loop.
-- A session on the owner's machine: a `feature/`|`fix/` branch from `origin/dev`, pushed, its pull request opened with `github-flow:pr`, then `gh pr merge <n> --auto --squash`. Pull requests that depend on each other form a stack (`github-flow:stacked-prs`), which lands one layer at a time, the one based on `dev` first: [Git procedures](docs/repo-ops/git.md) says how, since the skill's `gh stack sync`, `gh stack rebase` and `gh stack merge` do not pass this gate.
+- A session on the owner's machine: a `feature/`|`fix/` branch from `origin/dev`, pushed, its pull request opened with `gh pr create --draft --fill`, given its title and body by `github-flow:pr`, which edits the one already open, then marked ready (`CLAUDE.md`, *Work*). Pull requests that depend on each other form a stack (`github-flow:stacked-prs`), which lands one layer at a time, the one based on `dev` first: [Git procedures](docs/repo-ops/git.md) says how, since the skill's `gh stack sync`, `gh stack rebase` and `gh stack merge` do not pass this gate.
 
 During a feature the branch ignores `dev`. Bring `dev` in only to pick up a commit the feature needs or to resolve a conflict, and with a merge: a pull request's branch is never rebased or force-pushed, which stops it (`CLAUDE.md`, *Stop*).
 
