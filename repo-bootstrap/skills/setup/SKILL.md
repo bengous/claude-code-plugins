@@ -39,7 +39,7 @@ Commit, push, open the pull request.
 
 ## 3. The lock
 
-Lock only once the check is green on that pull request. Red, `gh run view <run id> --log-failed` says what to repair; with no log, GitHub never started the job, and `gh run view <run id>` says why, such as a payment to settle, which only the user can clear.
+Lock only once the check is green on that pull request. `gh run list --branch <branch>` gives the id of its run. Red, `gh run view <run id> --log-failed` says what to repair. With no log, GitHub never started the job, and `gh run view <run id>` says why, such as a payment to settle, which only the user can clear.
 
 Read the check's name and the App that reports it. Copy them, never guess: a required name that nothing reports blocks every pull request.
 
@@ -59,7 +59,8 @@ GitHub applies all of them together, the strictest winning. When a ruleset of th
 Show the user the settings and the ruleset, say that it binds them too, and wait for a yes:
 
 ```bash
-gh repo edit --enable-auto-merge --enable-squash-merge --delete-branch-on-merge
+gh repo edit --enable-auto-merge --delete-branch-on-merge \
+  --enable-squash-merge --squash-merge-commit-message pr-title-description
 gh api -X POST "repos/{owner}/{repo}/rulesets" --input - <<'EOF'
 {
   "name": "trunk",
@@ -87,6 +88,7 @@ gh api -X POST "repos/{owner}/{repo}/rulesets" --input - <<'EOF'
 EOF
 ```
 
+- `pr-title-description`: each pull request is one commit of the trunk, with its title and its body. GitHub's default lists every commit of the branch instead, the break of step 4 among them.
 - `bypass_actors` stays empty: an agent acts with the user's account, so an exception for the user is one for every agent.
 - `required_review_thread_resolution`: a comment left open on a line holds the merge, which is how the user stops a pull request.
 - `strict_required_status_checks_policy` stays false: true wants each branch up to date with the trunk, and an auto-merge waits for someone to update it. The run on `push` shows two changes that break only together.
@@ -96,8 +98,8 @@ EOF
 A lock that reads right can still let a red change in, so play one on the open pull request:
 
 1. Break a test on purpose, commit, push, and wait until the check is red. `gh run view <run id> --log-failed` must show that test failing: a job that never started is red too, and proves nothing. Green means the check tests nothing: back to step 1.
-2. `gh pr merge --auto --squash --body "<what the pull request does>"`: without that body, the squash's message lists every commit, the break among them. `gh pr view --json state,mergeStateStatus` must say `OPEN` and `BLOCKED`. When the user or a teammate merges, run the same command without `--auto`, which GitHub must refuse.
+2. `gh pr merge --auto --squash`. `gh pr view --json state,mergeStateStatus` must say `OPEN` and `BLOCKED`. When the user or a teammate merges, run `gh pr merge --squash` instead, which GitHub must refuse.
 3. `gh api "repos/{owner}/{repo}/rulesets/<id>" --jq .current_user_can_bypass` must say `never`.
-4. Revert the break and push. The check turns green and the pull request merges with no other gesture, or waits for the merge or the approval the user chose. When someone merges by hand, give them that body too.
+4. Revert the break and push. The check turns green and the pull request merges with no other gesture, or waits for the merge or the approval the user chose. Its commit on the trunk does not mention the break.
 
 Report what each of the four showed. Where one showed something else, the lock does not hold: name it, fix it, play the four again.
