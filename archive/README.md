@@ -32,7 +32,6 @@ it. `git log --follow -- archive/<name>/<file>` reaches the commits made before 
 | 2026-12-25 | [github-flow-legacy](github-flow-legacy/) | Committed, pushed and opened the pull request | `/git:commit` then `/github-flow:pr`; Claude Code: `/ship` |
 | 2026-12-24 | [agents-bridge-legacy](agents-bridge-legacy/) | Had Codex attack a change before it shipped | OpenAI's Codex plugin: `/codex:adversarial-review` |
 | 2026-12-24 | [claude-settings-manager-legacy](claude-settings-manager-legacy/) | Listed the settings of a Claude Code version | Claude Code: the settings reference |
-| 2026-12-24 | [repo-bootstrap-legacy](repo-bootstrap-legacy/) | Set up a linear history, moved branches into submodules | `/repo-bootstrap:setup`; GitHub's Dependabot |
 | 2026-12-24 | [understanding-legacy](understanding-legacy/) | Traced a command step by step | `/understanding:explain` |
 | 2026-07-26 | [git-legacy](git-legacy/) | Listed and deleted stale branches, bisected CI runs | [git-sweep](../git-sweep/); nothing for the CI |
 | 2026-07-26 | [planning-legacy](planning-legacy/) | Drove a plan through a checklist | Claude Code: plan mode |
