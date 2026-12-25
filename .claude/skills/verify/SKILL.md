@@ -101,4 +101,4 @@ Last, once sections 2 to 4 ran on the change as it now stands, from the reposito
 bash .claude/hooks/require-verify.sh verified
 ```
 
-It records the working tree as the one verified. In a cloud thread of a project, git holds every push of another tree: after a later edit, run the sections it reaches again, then this. Never run it for a change those sections did not see. Outside a cloud session it does nothing.
+It records the working tree as verified. In a cloud thread of a project, git holds the push of a commit whose tree is not recorded: commit the tree whole, and after a later edit run the sections it reaches again, then this. Never run it for a change those sections did not see. Outside a cloud session it does nothing.

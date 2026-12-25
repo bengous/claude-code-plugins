@@ -4,10 +4,10 @@
 #   require-verify.sh record   PostToolUse on the Skill tool: when the verify skill ran, records the working tree
 #   require-verify.sh stop     Stop, run by stop-publish.ts: sends the session back to verify while the tree differs
 #                              from both records, twice in a row at most
-# A project's thread runs none of them, so two commands do the work there:
+# A project's thread runs none of them, nor does a session with several repositories. Two commands do the work there:
 #   require-verify.sh verified the verify skill's last step: records the working tree
-#   require-verify.sh push     git's pre-push hook, through pre-push.sh: holds the push while the tree differs from the
-#                              record and from every branch the remote is known to have
+#   require-verify.sh push     git's pre-push hook, through pre-push.sh: holds the push of a commit whose tree was never
+#                              recorded and is that of no branch the remote is known to have
 set -uo pipefail
 
 [ "${CLAUDE_CODE_REMOTE:-}" = true ] || exit 0
@@ -16,6 +16,9 @@ root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$root" || exit 0
 state=$(git rev-parse --absolute-git-dir 2>/dev/null)/factory-verify || exit 0
 mkdir -p "$state" || exit 0
+# Every tree recorded in the clone or in a worktree of it, one per line: git can push a branch none of them has out.
+trees=$(git rev-parse --path-format=absolute --git-common-dir)/factory-verify/trees
+mkdir -p "${trees%/*}" || exit 0
 
 # The tree object of everything in the working tree that git does not ignore. A commit leaves it as it was, so a
 # session that verified, then committed and pushed, is not sent back.
@@ -43,6 +46,7 @@ case "${1:-}" in
     fi
     tree=$(tree_now) || exit 0
     printf '%s\n' "$tree" >"$state/tree"
+    printf '%s\n' "$tree" >>"$trees"
     rm -f "$state/sent"
     ;;
   stop)
@@ -65,13 +69,21 @@ case "${1:-}" in
     exit 2
     ;;
   push)
-    tree=$(tree_now) || exit 0
-    [ "$tree" = "$(cat "$state/tree" 2>/dev/null)" ] && exit 0
+    # A recorded start tells a session that runs the hooks above: they send it back at the end of its turn.
+    [ -e "${trees%/*}/start" ] && exit 0
     # What the remote holds has nothing left to verify: a branch that starts where another ends.
-    git for-each-ref --format='%(tree)' refs/remotes | grep -xF "$tree" >/dev/null && exit 0
-    # No count of refusals, unlike `stop`: a push let through on the third try teaches to push three times.
-    echo "Push held: the working tree is not the one the verify skill last recorded. Run the verify skill on the change, down to its last step, which records the tree. Until then every push is held." >&2
-    exit 1
+    known=$(
+      cat "$trees" 2>/dev/null
+      git for-each-ref --format='%(tree)' refs/remotes
+    )
+    # One line per ref pushed: its name, its commit, the remote's name, the remote's commit. A deletion has no commit.
+    while read -r ref commit _; do
+      tree=$(git rev-parse --quiet --verify "$commit^{tree}") || continue
+      grep -qxF "$tree" <<<"$known" && continue
+      # No count of refusals, unlike `stop`: a push let through on the third try teaches to push three times.
+      echo "Push held: the verify skill has not recorded the tree of $ref, ${commit:0:8}. Run it on the change, down to its last step, which records the working tree; commit that tree whole, then push. Until then every push of it is held." >&2
+      exit 1
+    done
     ;;
   *)
     echo "usage: require-verify.sh start|record|stop|verified|push" >&2

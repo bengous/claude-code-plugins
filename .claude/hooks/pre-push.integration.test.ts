@@ -16,8 +16,8 @@ import { join } from "node:path";
 /** What git exports to a hook it runs, which would send these commands to the repository under test's caller. */
 const NO_GIT_ENV = { GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined };
 
-/** What a project's thread has in its environment, and no other cloud session. */
-const THREAD = { CLAUDE_CODE_REMOTE: "true", CLAUDE_CODE_PROJECTS_SESSION: "1" };
+/** What a cloud session has in its environment. */
+const CLOUD = { CLAUDE_CODE_REMOTE: "true" };
 
 /** The hook setup.sh gives the clones: the text it writes in git's templates. */
 function hookText(): string {
@@ -59,19 +59,25 @@ async function git(...args: string[]): Promise<string> {
   return stdout;
 }
 
-const push = (cwd = clone, env: Record<string, string | undefined> = THREAD) =>
-  run(["git", "push", "origin", "HEAD"], cwd, env);
+/** Pushes `refs` from `cwd`, in a cloud session unless told otherwise: the branch checked out by default. */
+const push = (cwd = clone, ...refs: string[]) =>
+  run(["git", "push", "origin", ...(refs.length === 0 ? ["HEAD"] : refs)], cwd, CLOUD);
 
 /** The verify skill's last step, run in `cwd`. */
 const verified = (cwd = clone) =>
-  run(["bash", ".claude/hooks/require-verify.sh", "verified"], cwd, THREAD);
+  run(["bash", ".claude/hooks/require-verify.sh", "verified"], cwd, CLOUD);
 
 /** What the PostToolUse hook of .claude/settings.json does once `skill` ran. */
 function ran(skill: string) {
   const payload = JSON.stringify({ tool_name: "Skill", tool_input: { skill } });
   const command = `bash .claude/hooks/require-verify.sh record <<<'${payload}'`;
 
-  return run(["bash", "-c", command], clone, THREAD);
+  return run(["bash", "-c", command], clone, CLOUD);
+}
+
+async function commit(): Promise<void> {
+  await git("add", ".");
+  await git("commit", "--quiet", "-m", "change");
 }
 
 function edit(content: string, directory = clone): void {
@@ -121,44 +127,84 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-describe("the pre-push hook of a project's thread", () => {
+describe("the pre-push hook of a session that runs no Claude Code hook", () => {
   test("lets a branch push that changes nothing the remote lacks", async () => {
     expect((await push()).code).toBe(0);
   });
 
-  test("holds the push of an edit, then of its commit, and says what to do", async () => {
+  test("holds a commit verify did not see, and says what to do", async () => {
     edit("export const a = 1;\n");
-
-    expect((await push()).code).toBe(1);
-
-    await git("commit", "--quiet", "--all", "-m", "change");
+    await commit();
 
     const { code, stderr } = await push();
 
     expect(code).toBe(1);
-    expect(stderr).toContain("Run the verify skill on the change, down to its last step");
+    expect(stderr).toContain("the verify skill has not recorded the tree of HEAD, ");
     expect(await git("ls-remote", "origin", "work")).toBe("");
   });
 
   test("holds it however often the push is tried again", async () => {
     edit("export const a = 1;\n");
+    await commit();
 
     for (const _ of Array.from({ length: 5 })) expect((await push()).code).toBe(1);
   });
 
-  test("lets it through once verify recorded that tree, and holds the next edit", async () => {
+  test("lets it through once verify recorded that tree, and holds the next commit", async () => {
     edit("export const a = 1;\n");
 
     expect(await verified()).toEqual({ code: 0, stdout: "", stderr: "" });
 
-    await git("commit", "--quiet", "--all", "-m", "change");
+    await commit();
 
     expect((await push()).code).toBe(0);
     expect(await git("ls-remote", "origin", "work")).toContain(await git("rev-parse", "HEAD"));
 
     edit("export const a = 2;\n");
+    await commit();
 
     expect((await push()).code).toBe(1);
+  });
+
+  test("holds a commit that leaves out a file verify saw", async () => {
+    edit("export const a = 1;\n");
+    writeFileSync(join(clone, "new.ts"), "export {};\n");
+    await verified();
+    await git("commit", "--quiet", "--all", "-m", "part");
+
+    expect((await push()).code).toBe(1);
+
+    await commit();
+
+    expect((await push()).code).toBe(0);
+  });
+
+  test("reads the branch pushed, not the one checked out", async () => {
+    edit("export const a = 1;\n");
+    await commit();
+    await git("switch", "--quiet", "dev");
+
+    expect((await push(clone, "work")).code).toBe(1);
+    expect((await push(clone, "dev:known", "work")).code).toBe(1);
+
+    await git("switch", "--quiet", "work");
+    await verified();
+    await git("switch", "--quiet", "-c", "next");
+    edit("export const a = 2;\n");
+    await verified();
+    await commit();
+
+    // A stack: each branch was verified in its turn.
+    expect((await push(clone, "work", "next")).code).toBe(0);
+  });
+
+  test("lets a branch be deleted, and a push with nothing to send", async () => {
+    await push();
+    edit("export const a = 1;\n");
+    await commit();
+
+    expect((await push(clone, "--delete", "work")).code).toBe(0);
+    expect((await push(clone, "dev")).code).toBe(0);
   });
 
   test("sees an edit of the same size, in the second git last read the file", async () => {
@@ -171,18 +217,20 @@ describe("the pre-push hook of a project's thread", () => {
 
     edit("export const a = 1;\n");
     date("file.ts");
-    await git("commit", "--quiet", "--all", "-m", "change");
-    await verified();
+    await commit();
     edit("export const a = 2;\n");
     date("file.ts");
     date(".git/index");
+    await verified();
 
+    // What verify recorded is the edit, not the commit.
     expect((await push()).code).toBe(1);
   });
 
   test("takes no other skill for verify, where a hook records it", async () => {
     edit("export const a = 1;\n");
     await ran("pr");
+    await commit();
 
     expect((await push()).code).toBe(1);
 
@@ -191,18 +239,18 @@ describe("the pre-push hook of a project's thread", () => {
     expect((await push()).code).toBe(0);
   });
 
-  test("holds a worktree's push until verify ran in that worktree", async () => {
+  test("knows in the clone what verify recorded in a worktree of it", async () => {
     const worktree = join(root, "worktree");
 
     await git("worktree", "add", "--quiet", "-b", "side", worktree);
     edit("export const side = 1;\n", worktree);
-    await verified();
+    await run(["git", "commit", "--quiet", "--all", "-m", "side"], worktree);
 
     expect((await push(worktree)).code).toBe(1);
 
     await verified(worktree);
 
-    expect((await push(worktree)).code).toBe(0);
+    expect((await push(clone, "side")).code).toBe(0);
   });
 
   test("lets a branch older than the hook's script push", async () => {
@@ -212,13 +260,23 @@ describe("the pre-push hook of a project's thread", () => {
     expect((await push()).code).toBe(0);
   });
 
-  test("leaves alone a cloud session that reads the clone's settings, and one outside the cloud", async () => {
+  test("leaves alone a session whose hooks recorded its start", async () => {
     edit("export const a = 1;\n");
+    await commit();
 
-    const worker = { ...THREAD, CLAUDE_CODE_PROJECTS_SESSION: undefined };
-    const machine = { ...worker, CLAUDE_CODE_REMOTE: undefined };
+    expect((await push()).code).toBe(1);
 
-    expect((await push(clone, worker)).code).toBe(0);
-    expect((await push(clone, machine)).code).toBe(0);
+    await run(["bash", ".claude/hooks/require-verify.sh", "start"], clone, CLOUD);
+
+    expect((await push()).code).toBe(0);
+  });
+
+  test("leaves alone a push outside the cloud", async () => {
+    edit("export const a = 1;\n");
+    await commit();
+
+    const machine = { CLAUDE_CODE_REMOTE: undefined };
+
+    expect((await run(["git", "push", "origin", "HEAD"], clone, machine)).code).toBe(0);
   });
 });
