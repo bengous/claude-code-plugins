@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Setup script of this repository's cloud environment, which .github/factory/environment.json declares.
+# Setup script of this repository's cloud environment.
 #
 # claude.ai runs it from the clone, through bootstrap.sh beside it, as root before Claude Code starts, with the
 # environment's variables unset, and caches its filesystem for the sessions that follow; .claude/hooks/cloud-tools.sh

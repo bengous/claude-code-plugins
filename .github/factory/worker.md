@@ -36,7 +36,7 @@ Auto-fix wakes you on what happens to the pull request. Read its labels before a
 
 When something outside the issue stops you, such as a test that already fails on `dev` before your change, do not repair it and push nothing. On a `trunk-red` or a `renovate-red` issue that failing test is the issue itself, not something outside it: repair it. Write one comment on the issue that says what blocks it, with the failing test or the error. Replace the label `in-progress` with `needs-human`, and end the run. The owner labels the issue `ready` again once the way is clear, which takes `needs-human` off.
 
-When what stops you is a host this session cannot reach or a system package it lacks, name it in that comment, and commit, on a branch of its own from `dev` and verified with the `verify` skill, a change that adds it to `.github/factory/environment.json` or to `PACKAGES` in `.github/factory/setup.sh` and changes nothing else: it waits for the owner's `human-approved`. Once it lands, a change to `setup.sh` reaches the next session through the clone; the owner applies a change to `environment.json` to the cloud environment, which a session cannot change.
+When what stops you is a host this session cannot reach, name it in that comment: the owner adds it to the cloud environment, which a session cannot change and this public repository does not declare. When it is a system package it lacks, name it there too, and commit, on a branch of its own from `dev` and verified with the `verify` skill, a change that adds it to `PACKAGES` in `.github/factory/setup.sh` and changes nothing else: it waits for the owner's `human-approved`. Once it lands, it reaches the next session through the clone.
 
 ## 6. Owner
 

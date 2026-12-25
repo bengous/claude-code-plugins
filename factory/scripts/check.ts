@@ -594,16 +594,24 @@ export function evaluate(facts: Facts): Item[] {
       : "run install.ts repo";
   };
 
+  /** A public repository may keep its declaration where only its owner reads it. */
+  const declaredElsewhere = (path: string): boolean =>
+    path === ENVIRONMENT && !facts.isPrivate && !facts.files.has(path);
+
   const owner: Judged[] = [
-    ...requiredFiles().map((path) => {
+    ...requiredFiles().flatMap((path) => {
+      if (declaredElsewhere(path)) return [];
+
       const place = placeOf(path, facts.files);
       const fix = place === path ? fileFix(path) : `write the script ${RUN_BY.get(path)} runs`;
 
-      return {
-        name: `${place} on ${branch}`,
-        ok: facts.files.has(place),
-        fix: `${fix}, then land it on ${branch}`,
-      };
+      return [
+        {
+          name: `${place} on ${branch}`,
+          ok: facts.files.has(place),
+          fix: `${fix}, then land it on ${branch}`,
+        },
+      ];
     }),
     ...CONTENT_RULES.flatMap(({ path, says, holds, fix }) => {
       const text = facts.files.get(path);

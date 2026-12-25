@@ -169,7 +169,7 @@ describe("evaluate", () => {
 
   test("sends a missing declaration file to install.ts environment, the one subject that writes it", () => {
     const files = new Map([...FILES].filter(([path]) => !path.startsWith(".github/factory/")));
-    const lines = format(evaluate({ ...COMPLETE, files }));
+    const lines = format(evaluate({ ...COMPLETE, isPrivate: true, files }));
 
     expect(lines).toContain(
       `missing  ${ENVIRONMENT} on main: run install.ts environment, then land it on main`,
@@ -377,6 +377,13 @@ describe("what the required files say", () => {
     ]) {
       expect(text).toContain(line);
     }
+  });
+
+  test("a public repository may leave its declaration out, a private one may not", () => {
+    const files = new Map([...FILES].filter(([path]) => path !== ENVIRONMENT));
+
+    expect(missing({ ...COMPLETE, files })).toEqual([]);
+    expect(missing({ ...COMPLETE, isPrivate: true, files })).toEqual([`${ENVIRONMENT} on main`]);
   });
 
   test("an environment.json that holds a secret's value is missing, and its line says what to write", () => {

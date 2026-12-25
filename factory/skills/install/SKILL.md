@@ -48,6 +48,8 @@ A cloud session gets nothing of the owner's machine: no user `CLAUDE.md`, skill,
 
 It writes `.github/factory/environment.json`, `.github/factory/bootstrap.sh` and `.github/factory/setup.sh`. Read how the repository builds and tests itself, its CI workflow first, then write with the owner what a session needs there and the cloud image lacks. Add nothing a run of the code does not need.
 
+In a public repository, ask the owner whether anyone may read the hosts and the variables. When he keeps them to himself, he holds `environment.json` in a private repository of his, it is not committed here, and the last paragraph of section 5 of `worker.md` has a session name the host it lacks in its comment, with no pull request for it.
+
 - `allowed_hosts` in `environment.json`: each host the build, the tests or the documentation the Worker must read are fetched from, beyond GitHub and the package registries, which `allow_package_managers` covers. A domain alone, with no scheme and no path.
 - `environment_variables`: plain values. The file is as public as the repository: a variable whose name has a word ending in `secret`, `token`, `password`, `credential` or `key`, as `NPM_TOKEN` has and `MAX_OUTPUT_TOKENS` has not, is written with the value `"<redacted>"`, which `check.ts` holds it to, and its real value goes on the environment alone. A secret under another name stays out of the file. Whoever uses the environment reads its variables, the Worker included. So a key that a request carries to an API is rather a network secret, below, which the file does not name; keep a variable for a secret the program itself must read.
 - `PACKAGES` in `setup.sh`: the system packages CI installs with apt.
