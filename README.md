@@ -45,8 +45,7 @@ See each plugin's README for detailed documentation and usage.
 ## Development Setup
 
 ```bash
-# Clone with submodules
-git clone --recurse-submodules https://github.com/bengous/claude-code-plugins.git
+git clone https://github.com/bengous/claude-code-plugins.git
 cd claude-code-plugins
 
 # Install tools and hooks
@@ -55,14 +54,8 @@ mise install && lefthook install
 
 Requires [mise](https://mise.jdx.dev) for tool management.
 
-After committing and pushing a plugin change, deploy exact installed plugins:
-
-```bash
-scripts/releasing/publish-live.sh <plugin-name>...
-```
-
-The publisher refuses dirty or unpushed repositories and never installs or
-enables a plugin implicitly.
+To run a plugin from the checkout, start Claude Code with `claude --plugin-dir <plugin>`: it reads the
+source, with no install and no version bump.
 
 ## License
 
