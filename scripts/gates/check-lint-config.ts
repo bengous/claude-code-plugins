@@ -62,7 +62,6 @@ const ALLOWED_IGNORE_PATTERNS = new Set([
   "node_modules/**",
   "tools/oxlint/anti-slop/**",
   "tools/claude-code-types/**",
-  "goalify/evals/run-eval.mjs",
 ]);
 
 const ANTI_SLOP_PREFIX = "anti-slop/";

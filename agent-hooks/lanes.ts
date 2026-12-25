@@ -68,7 +68,11 @@ export function greenSlot(lane: string, pkg: string): string {
  * The scope files a lane takes: `on` minus `exclude`, and for a `files` lane only those still on disk and outside
  * the config's `exclude`. A `project` lane keeps the generated and vendored files: a change there can still break it.
  */
-function selectFiles(lane: Lane, scope: readonly string[], options: LaneOptions): string[] {
+export function selectFiles(
+  lane: Lane,
+  scope: readonly string[],
+  options: Pick<LaneOptions, "root" | "exclude">,
+): string[] {
   const selected = scope.filter((relativePath) => matchesFilter(lane, relativePath));
 
   return lane.takes === "files"
@@ -80,7 +84,8 @@ function selectFiles(lane: Lane, scope: readonly string[], options: LaneOptions)
     : selected;
 }
 
-function groupsOf(lane: Lane, selected: readonly string[], root: string): LaneGroup[] {
+/** The groups a lane runs once for: one at the top, or for a `pkg` lane one per package of the selected files. */
+export function groupsOf(lane: Lane, selected: readonly string[], root: string): LaneGroup[] {
   if (lane.cwd === "root") {
     return [{ pkg: path.resolve(root), files: selected }];
   }
@@ -89,7 +94,13 @@ function groupsOf(lane: Lane, selected: readonly string[], root: string): LaneGr
 
   for (const relativePath of selected) {
     const pkg = pkgOf(root, relativePath);
-    groups.set(pkg, [...(groups.get(pkg) ?? []), relativePath]);
+    const files = groups.get(pkg);
+
+    if (files === undefined) {
+      groups.set(pkg, [relativePath]);
+    } else {
+      files.push(relativePath);
+    }
   }
 
   return [...groups].map(([pkg, files]) => ({ pkg, files }));
@@ -309,9 +320,14 @@ export function formatReport(failures: readonly LaneResult[], verdict: LaneVerdi
   return [REPORT_HEADERS[verdict], ...sections].join("\n\n");
 }
 
+/** A lane's name, and its package's when it does not run at the top: how `verify` and `doctor` name a group. */
+export function titleOf(lane: Lane, pkg: string): string {
+  return pkg === "." ? lane.name : `${lane.name} [${pkg}]`;
+}
+
 /** One line per lane run, its output indented: what `verify` prints. */
 export function describe(result: LaneResult): string {
-  const name = result.pkg === "." ? result.lane.name : `${result.lane.name} [${result.pkg}]`;
+  const name = titleOf(result.lane, result.pkg);
   const timing = result.ms > 0 ? ` (${result.ms} ms)` : "";
   const headline = `${name}: ${result.run}${timing}`;
 

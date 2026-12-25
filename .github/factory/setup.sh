@@ -16,9 +16,8 @@
 # ~/.cloud-env-setup.log and the script exits 0.
 set -uo pipefail
 
-# The system packages this repository's sessions need and the image lacks, as apt names them. openssh-client: the
-# agent-docs-drift tests sign a commit with ssh-keygen.
-readonly PACKAGES=(openssh-client)
+# The system packages this repository's sessions need and the image lacks, as apt names them.
+readonly PACKAGES=()
 
 readonly MISE_VERSION="2026.11.2"
 readonly MISE_SHA256="c914dc3be1ad3588c3a7fa8ddae86c65e77eaf1777aa4a900c215e467f4c94a4"

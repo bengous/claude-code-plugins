@@ -69,7 +69,7 @@ The service executes the catalog's copy of the script. The live sequence is:
    removes their enable flags. Adding the same name at a new path preserves
    them, as measured in the approved plan's throwaway config.
 4. Inspect a new session's debug log for catalog paths. Check
-   `plugin-cache-sync status` and `try-plugin`, then observe a real landing.
+   `try-plugin`, then observe a real landing.
 
 These live checks remain unmeasured by the disposable-repository tests in
 `scripts/sessions/plugin-catalog.integration.test.ts`. In particular, those tests use command

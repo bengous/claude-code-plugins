@@ -1,6 +1,6 @@
 # Hook runtime behavior
 
-[Plugin testing index](../plugin-testing.md). Read after the [hook test procedure](hooks.md) when engine behavior needs explanation. The [upstream cheat sheet](../function-hooks-cheat-sheet.md) is a separate verbatim reference.
+[Plugin testing index](../plugin-testing.md). Read after the [hook test procedure](hooks.md) when engine behavior needs explanation. The [mods reference](https://code.claude.com/docs/en/plugins/mods/reference) is the official description.
 
 ## Module loader
 

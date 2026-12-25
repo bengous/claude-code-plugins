@@ -360,16 +360,36 @@ describe("plan", () => {
     expect(steps.map(({ method, path }) => `${method} ${path}`)).toEqual([
       "POST repos/o/r/rulesets",
     ]);
+    expect(steps[0]?.name).toBe(
+      "create the ruleset factory on main: every change through a pull request, no force-push, no deletion, squash alone, a code owner's review on the paths of CODEOWNERS, the checks test, review, owner-gate from GitHub Actions, resolved threads, no bypass actor: the owner is held too",
+    );
   });
 
-  test("an existing ruleset of the default branch is completed in place by its id", () => {
-    const current: Ruleset = { ...RULESET, name: "mine", rules: [{ type: "deletion" }] };
-    const steps = plan({ ...SET_UP, rules: NO_RULES, ruleset: { id: "9", body: current } });
+  test.each([
+    [
+      "no pull_request rule",
+      { type: "deletion" },
+      "squash alone, a code owner's review on the paths of CODEOWNERS",
+    ],
+    [
+      "a pull_request rule",
+      { type: "pull_request", parameters: { allowed_merge_methods: ["merge"] } },
+      "squash allowed",
+    ],
+  ])(
+    "an existing ruleset with %s is completed in place by its id, and the plan names what it adds",
+    (_, rule, merges) => {
+      const current: Ruleset = { ...RULESET, name: "mine", rules: [rule] };
+      const steps = plan({ ...SET_UP, rules: NO_RULES, ruleset: { id: "9", body: current } });
 
-    expect(steps.map(({ method, path }) => `${method} ${path}`)).toEqual([
-      "PUT repos/o/r/rulesets/9",
-    ]);
-  });
+      expect(steps.map(({ method, path }) => `${method} ${path}`)).toEqual([
+        "PUT repos/o/r/rulesets/9",
+      ]);
+      expect(steps[0]?.name).toBe(
+        `add to the ruleset 9 what it lacks of these: every change through a pull request, no force-push, no deletion, the checks test, review, owner-gate from GitHub Actions, resolved threads, ${merges}; and empty its bypass actors: the owner is held too; its other rules stay`,
+      );
+    },
+  );
 });
 
 const limitSteps = (interactionLimit: InteractionLimit | null) =>

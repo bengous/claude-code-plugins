@@ -7,14 +7,24 @@
 // appraisal. Having an LLM rule on it costs tokens and invents false positives. The
 // agent gets the list of broken pointers and spends its context on what only it can do.
 //
-// Always exits 0, writes nothing: this is an audit probe, not a gate step. A stale
-// pointer gets fixed by hand, with the comment in view.
+// Exits 0 whatever it finds, writes nothing: this is an audit probe, not a gate step. A
+// stale pointer gets fixed by hand, with the comment in view.
 //
-// Blind spots, by design: a bare filename with no directory, a path inside a hidden
-// directory, and a path relative to a project area this script did not derive (pass
-// --root for that one).
+// "Not found" is a fact about the path, not about the comment: an import alias, an
+// example or a file created at run time is not found either, and the comment is true.
+//
+// Blind spots, by design: a bare filename with no directory, a path with no extension or
+// with "[", "$" or "~" in it, a file under an excluded directory, and a comment written
+// as a string (a Python docstring).
 
-import { existsSync, readdirSync, readFileSync, statSync, type Dirent } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  type Dirent,
+} from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 
 import { isUnder } from "../../../lib/platform/pure.ts";
@@ -37,17 +47,18 @@ Options:
                        (default: scanned extensions plus md, json, css, sql, yml...)
   --exclude <dir>      directory name to skip, repeatable
                        (default: ${DEFAULT_EXCLUDE})
-  --root <path>        extra resolution root, repeatable. Use it when the repo cites
-                       modules relative to a directory this script does not derive.
+  --root <path>        extra resolution root, absolute or relative to the repo root,
+                       repeatable. Use it when the repo cites modules relative to a
+                       directory this script does not derive.
   --external <regex>   citation to ignore, repeatable. Use it for paths that live
                        outside the repo by design (a ported theme, vendored sources).
   --count              output comment-line counts per file instead of checking
-                       citations: the hunters' denominator and the guard's estimate
+                       citations: the hunters' denominator
   -h, --help           this text
 
-Resolution: a citation is innocent as soon as it resolves against the repo root, any
-ancestor directory of the citing file, any top-level directory, any top-level "src"
-directory, or any --root you passed.
+Resolution: a citation is cleared as soon as it resolves against the repo root, any
+ancestor directory of the citing file, any directory down to depth 3 (hidden and excluded
+ones aside), or any --root you passed.
 
 Exits 0 whatever it finds.`;
 
@@ -131,8 +142,8 @@ function parseArgs(argv: string[]) {
 
 const opts = parseArgs(process.argv.slice(2));
 
-if (!existsSync(opts.repoRoot)) {
-  console.error(`Error: ${opts.repoRoot} does not exist`);
+if (!statSync(opts.repoRoot, { throwIfNoEntry: false })?.isDirectory()) {
+  console.error(`Error: ${opts.repoRoot} is not a directory: pass the repository's root`);
   process.exit(2);
 }
 
@@ -149,8 +160,7 @@ const citedPathPattern = new RegExp(
 );
 
 // A directory entry reports a symlink as a symlink, never as its target, so only a
-// symlink still costs a stat. Following one is deliberate: a symlinked directory is
-// part of the tree, and a broken symlink belongs to neither branch.
+// symlink still costs a stat. A broken symlink belongs to neither branch.
 function classify(entry: Dirent, full: string): "dir" | "file" | "broken" {
   if (entry.isDirectory()) return "dir";
 
@@ -163,13 +173,35 @@ function classify(entry: Dirent, full: string): "dir" | "file" | "broken" {
   }
 }
 
+const REAL_ROOT = realpathSync(opts.repoRoot);
+
+const followed = new Set<string>();
+
+// A symlink to a directory outside the repo is followed once. One to a directory of the
+// repo is not, since the walk reaches that directory by its own path, and neither is one
+// to a parent of the repo: two such links would have the walk double at every level.
+function follows(link: string): boolean {
+  const target = realpathSync(link);
+
+  if (target === REAL_ROOT || isUnder(REAL_ROOT, target, sep) || isUnder(target, REAL_ROOT, sep)) {
+    return false;
+  }
+
+  if (followed.has(target)) return false;
+  followed.add(target);
+
+  return true;
+}
+
 function collect(dir: string, out: string[]): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     const kind = classify(entry, full);
 
     if (kind === "dir") {
-      if (!opts.exclude.has(entry.name)) collect(full, out);
+      if (opts.exclude.has(entry.name)) continue;
+
+      if (!entry.isSymbolicLink() || follows(full)) collect(full, out);
     } else if (kind === "file" && opts.ext.some((e) => entry.name.endsWith(e))) {
       out.push(full);
     }
@@ -201,8 +233,8 @@ const HTML_LANGS = new Set([".astro", ".vue", ".svelte", ".html", ".md", ".mdx",
 // inside a string never opens a segment. Without this, an unterminated /* inside a
 // glob string turned every remaining line of the file into "comments" and inflated
 // the --count denominators. Per-line only: a template literal spanning lines is not
-// tracked, and an apostrophe in code prose can mask the rest of its own line — either
-// way the damage is one line, never the file.
+// tracked, and an apostrophe in code prose can mask the rest of its own line. The damage
+// stays on that line, since BLOCK_START takes no glob for a comment.
 function maskStrings(line: string): string {
   let out = "";
   let quote: string | null = null;
@@ -229,6 +261,11 @@ function maskStrings(line: string): string {
   return out;
 }
 
+// Where a block comment opens: after a space, or after the punctuation code leaves before
+// one. A glob or a regex the masking missed (src/*.ts in a template, /^\/*$/) has another
+// character there, and would turn the rest of the file into a comment.
+const BLOCK_START = /(?<![^\s([{,;:=>)])\/\*/u;
+
 // Extracts the comment segments of a line. Markers are searched on the string-masked
 // line (skipped for HTML/Markdown, where quotes are prose, not syntax); the segment
 // text is sliced from the original, indices align because masking preserves length.
@@ -252,7 +289,7 @@ function commentSegments(source: string, file: string): { line: number; text: st
     }
 
     const masked = html ? line : maskStrings(line);
-    const blockStart = masked.indexOf("/*");
+    const blockStart = masked.search(BLOCK_START);
 
     const starts = [
       hash ? -1 : masked.indexOf("//"),
@@ -324,7 +361,7 @@ function exists(cited: string, file: string): boolean {
 
   if (existsSync(resolve(join(file, ".."), cited))) return true;
 
-  if (ROOTS.some((r) => existsSync(join(opts.repoRoot, r, cleaned)))) return true;
+  if (ROOTS.some((r) => existsSync(join(resolve(opts.repoRoot, r), cleaned)))) return true;
 
   return ancestors(file).some((a) => existsSync(join(a, cleaned)));
 }

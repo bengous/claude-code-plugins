@@ -8,8 +8,7 @@
     "archive/**",
     "node_modules/**",
     "tools/oxlint/anti-slop/**",
-    "tools/claude-code-types/**",
-    "goalify/evals/run-eval.mjs"
+    "tools/claude-code-types/**"
   ],
   "jsPlugins": [
     {
