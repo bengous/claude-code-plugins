@@ -153,9 +153,9 @@ Claude model. Parallel write runs need `isolation: 'worktree'`.
 ## When to use
 
 A second opinion (code review, debugging, architecture) on a prompt or on
-conversation context that never hit disk, or work delegated to Codex. For
-local git changes, uncommitted work or a branch against its base, use
-`/agents-bridge:adversarial-review`, which reads the diff directly.
+conversation context that never hit disk, or work delegated to Codex. To
+review local git changes, use the `audit` role and name the diff in the prompt,
+`git diff HEAD` or `git diff <base>...HEAD`: Codex reads it itself.
 
 Keep runs bounded: `low` or `medium` effort for quick probes; high effort plus
 a docs MCP can rabbit-hole. To stop a runaway turn, `cancel <dir>`.

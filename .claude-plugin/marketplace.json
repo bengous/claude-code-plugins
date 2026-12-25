@@ -5,6 +5,13 @@
     "email": "bengous@protonmail.com"
   },
   "renames": {
+    "context-management": null,
+    "design-studio": null,
+    "goalify": null,
+    "mermaid-diagrams": null,
+    "plugin-cache-sync": null,
+    "research-tools": null,
+    "software-craft": null,
     "vellum": null
   },
   "plugins": [
@@ -89,29 +96,6 @@
       "source": "./code-quality"
     },
     {
-      "name": "mermaid-diagrams",
-      "description": "Create and edit Mermaid diagrams for software engineering work, architectural ideas, and technical documentation",
-      "version": "1.0.3",
-      "author": {
-        "name": "Augustin BENGOLEA",
-        "email": "bengous@protonmail.com"
-      },
-      "homepage": "https://github.com/bengous/claude-code-plugins",
-      "license": "MIT",
-      "keywords": [
-        "mermaid",
-        "diagrams",
-        "visualization",
-        "documentation",
-        "architecture",
-        "flowchart",
-        "sequence",
-        "class-diagram",
-        "er-diagram"
-      ],
-      "source": "./mermaid-diagrams"
-    },
-    {
       "name": "claude-meta-tools",
       "description": "Hand off intent with meta-prompt, delegate verifiable outcomes with mission, or expand the scope with ambition",
       "version": "9.0.0",
@@ -130,7 +114,7 @@
     },
     {
       "name": "claude-settings-manager",
-      "description": "Manage Claude Code settings with JSONC support and schema extraction",
+      "description": "Manage Claude Code settings with JSONC support",
       "version": "2.0.1",
       "author": {
         "name": "Augustin BENGOLEA",
@@ -145,9 +129,7 @@
         "configuration",
         "hooks",
         "lefthook",
-        "husky",
-        "schema",
-        "documentation"
+        "husky"
       ],
       "source": "./claude-settings-manager"
     },
@@ -174,26 +156,6 @@
       "source": "./agents-bridge"
     },
     {
-      "name": "software-craft",
-      "description": "Opinionated design skills for software excellence: CLI design, system architecture, and more. Skills that push Claude toward intentional, high-quality output instead of generic patterns.",
-      "version": "3.0.2",
-      "author": {
-        "name": "Augustin BENGOLEA",
-        "email": "bengous@protonmail.com"
-      },
-      "homepage": "https://github.com/bengous/claude-code-plugins",
-      "license": "MIT",
-      "keywords": [
-        "design",
-        "architecture",
-        "cli",
-        "best-practices",
-        "software-craft",
-        "skills"
-      ],
-      "source": "./software-craft"
-    },
-    {
       "name": "understanding",
       "description": "Understand a topic, a bug, a Claude Code workflow, or the last reply: minimal explanations, root-cause diagnosis, execution traces, layered recaps",
       "version": "1.3.0",
@@ -212,45 +174,6 @@
         "workflow-trace"
       ],
       "source": "./understanding"
-    },
-    {
-      "name": "design-studio",
-      "description": "Generate 5 unique website redesigns using Theo's pattern: one agent, sequential creation, natural differentiation",
-      "version": "1.1.5",
-      "author": {
-        "name": "Augustin BENGOLEA",
-        "email": "bengous@protonmail.com"
-      },
-      "homepage": "https://github.com/bengous/claude-code-plugins",
-      "license": "MIT",
-      "keywords": [
-        "design",
-        "frontend",
-        "redesign",
-        "website",
-        "ui"
-      ],
-      "source": "./design-studio"
-    },
-    {
-      "name": "plugin-cache-sync",
-      "description": "Sync Claude Code plugin cache from local sources",
-      "version": "2.2.6",
-      "author": {
-        "name": "Augustin BENGOLEA",
-        "email": "bengous@protonmail.com"
-      },
-      "homepage": "https://github.com/bengous/claude-code-plugins",
-      "license": "MIT",
-      "keywords": [
-        "plugin",
-        "development",
-        "sync",
-        "cache",
-        "marketplace",
-        "devtools"
-      ],
-      "source": "./plugin-cache-sync"
     },
     {
       "name": "git-sweep",
@@ -272,67 +195,6 @@
         "squash-merge"
       ],
       "source": "./git-sweep"
-    },
-    {
-      "name": "goalify",
-      "description": "Turn a rough task into the completion condition a /goal evaluator can judge: end state, proof command, constraints, blocker, turn cap. Draft-first by default, or interactive clause by clause.",
-      "version": "2.0.3",
-      "author": {
-        "name": "Augustin BENGOLEA",
-        "email": "bengous@protonmail.com"
-      },
-      "homepage": "https://github.com/bengous/claude-code-plugins",
-      "license": "MIT",
-      "keywords": [
-        "goal",
-        "prompt",
-        "intent",
-        "orchestration",
-        "loop",
-        "subagent",
-        "task-spec"
-      ],
-      "source": "./goalify"
-    },
-    {
-      "name": "context-management",
-      "description": "Lifecycle of Claude Code instruction files: audit CLAUDE.md/AGENTS.md/.claude/rules instruction budget, capture session learnings, and resync docs with codebase evolution",
-      "version": "2.0.7",
-      "author": {
-        "name": "Augustin BENGOLEA",
-        "email": "bengous@protonmail.com"
-      },
-      "homepage": "https://github.com/bengous/claude-code-plugins",
-      "license": "MIT",
-      "keywords": [
-        "claude.md",
-        "agents-md",
-        "audit",
-        "instruction-budget",
-        "documentation",
-        "context"
-      ],
-      "source": "./context-management"
-    },
-    {
-      "name": "research-tools",
-      "description": "Documentation research through optimal MCP sources and claim verification: research agents, source routing, web and codebase fact-checking",
-      "version": "1.2.5",
-      "author": {
-        "name": "Augustin BENGOLEA",
-        "email": "bengous@protonmail.com"
-      },
-      "homepage": "https://github.com/bengous/claude-code-plugins",
-      "license": "MIT",
-      "keywords": [
-        "research",
-        "documentation",
-        "fact-check",
-        "mcp",
-        "context7",
-        "agents"
-      ],
-      "source": "./research-tools"
     },
     {
       "name": "clean-comments",

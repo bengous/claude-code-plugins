@@ -299,11 +299,12 @@ const setupText = (): string => readFileSync(join(REPOSITORY, SETUP), "utf8");
  * arguments ask, so a script that skipped the checksum would leave a `mise` behind; `claude` records its call and
  * answers as the test says.
  */
-async function runSetup(env: Record<string, string> = {}) {
+async function runSetup(env: Record<string, string> = {}, packages = "") {
   const copy = join(project, TOOLS, "setup-as-claude-ai-runs-it.sh");
+  const text = setupText().replace("readonly PACKAGES=()", `readonly PACKAGES=(${packages})`);
 
   mkdirSync(join(project, ".claude/hooks"), { recursive: true });
-  writeFileSync(copy, asClaudeAiHoldsIt(setupText()));
+  writeFileSync(copy, asClaudeAiHoldsIt(text));
 
   linkPrograms(SETUP_PROGRAMS);
 
@@ -400,9 +401,9 @@ describe("setup.sh", () => {
   });
 
   test("lets the sessions start when a package does not install", async () => {
-    const { exitCode, log } = await runSetup({ STUB_APT_EXIT: "1" });
+    const { exitCode, log } = await runSetup({ STUB_APT_EXIT: "1" }, "jq");
 
     expect(exitCode).toBe(0);
-    expect(log).toContain("FAILED  apt-get install openssh-client");
+    expect(log).toContain("FAILED  apt-get install jq");
   });
 });

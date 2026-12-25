@@ -174,8 +174,14 @@ export function diagramsOf(body: string | null): Diagram[] {
   return [first];
 }
 
+/** A fenced block, a diagram or an example: what it shows is no statement of the body. */
+const FENCED = /^[ \t]*(`{3,}|~{3,})[\s\S]*?^[ \t]*\1[ \t]*\r?$/gmu;
+
 const linesOf = (body: string | null): string[] =>
-  (body ?? "").split(/\r?\n/u).map((line) => line.trim());
+  (body ?? "")
+    .replaceAll(FENCED, "")
+    .split(/\r?\n/u)
+    .map((line) => line.trim());
 
 const OWNERS_CALL = /^(?:[-*]\s+)?(?:\*\*)?Owner['’]s call:?(?:\*\*)?:?\s+(.+)$/u;
 
@@ -196,7 +202,7 @@ const partsNamedIn = (text: string | null): string[] =>
 export function notPlayedOf(body: string | null): string[] {
   const named = partsNamedIn(body);
 
-  return named.length === 0 && /\bnot played\b/iu.test(body ?? "")
+  return named.length === 0 && linesOf(body).some((line) => /\bnot played\b/iu.test(line))
     ? ["what its page names under Proof"]
     : named;
 }

@@ -84,6 +84,12 @@ export const RULESET: Ruleset = {
   ],
 };
 
+/** What the ruleset changes for whoever pushes, as the plan says it to the owner before his yes. */
+const BRANCH_HELD = "every change through a pull request, no force-push, no deletion";
+
+/** What the factory's own pull_request rule adds, where the ruleset holds none for `mergedRuleset` to complete. */
+const PULL_REQUEST_HELD = "squash alone, a code owner's review on the paths of CODEOWNERS";
+
 export type Rule = { readonly type: string; readonly parameters?: Record<string, unknown> };
 
 export type Ruleset = {
@@ -380,6 +386,8 @@ export function plan(state: State): Step[] {
     : null;
 
   const signedName = signer === null ? "" : `, ${SIGNED_CHECK} from the App ${signer}`;
+  const holdsPullRequest = state.ruleset?.body.rules.some(({ type }) => type === "pull_request");
+  const merges = holdsPullRequest === true ? "squash allowed" : PULL_REQUEST_HELD;
 
   const ruleset: Step[] =
     merged === null
@@ -387,7 +395,7 @@ export function plan(state: State): Step[] {
       : state.ruleset === null
         ? [
             {
-              name: `create the ruleset ${RULESET.name} on ${defaultBranch}: the checks ${REQUIRED_CHECKS.join(", ")} from GitHub Actions${signedName}, resolved threads, squash alone, no bypass actor`,
+              name: `create the ruleset ${RULESET.name} on ${defaultBranch}: ${BRANCH_HELD}, ${PULL_REQUEST_HELD}, the checks ${REQUIRED_CHECKS.join(", ")} from GitHub Actions${signedName}, resolved threads, no bypass actor: the owner is held too`,
               method: "POST",
               path: `repos/${repo}/rulesets`,
               body: merged,
@@ -395,7 +403,7 @@ export function plan(state: State): Step[] {
           ]
         : [
             {
-              name: `add to the ruleset ${state.ruleset.id} what it lacks of the checks ${REQUIRED_CHECKS.join(", ")} from GitHub Actions${signedName}, resolved threads and squash, and empty its bypass actors; its other rules stay`,
+              name: `add to the ruleset ${state.ruleset.id} what it lacks of these: ${BRANCH_HELD}, the checks ${REQUIRED_CHECKS.join(", ")} from GitHub Actions${signedName}, resolved threads, ${merges}; and empty its bypass actors: the owner is held too; its other rules stay`,
               method: "PUT",
               path: `repos/${repo}/rulesets/${state.ruleset.id}`,
               body: merged,
@@ -455,7 +463,8 @@ export function targetsDefaultBranchAlone(ruleset: Ruleset, branch: string): boo
   );
 }
 
-export function formatPlan(steps: readonly Step[], state: State): string {
+/** What the plan cannot take: each step this token may not read, or that waits for a gesture of the owner. */
+export function pending(state: State): string[] {
   const hidden =
     state.environment.kind === "hidden"
       ? [
@@ -483,15 +492,17 @@ export function formatPlan(steps: readonly Step[], state: State): string {
         ]
       : [];
 
+  return [...limited, ...hidden, ...unsigned];
+}
+
+export function formatPlan(steps: readonly Step[], state: State): string {
   const lines = steps.map((step) => `would      ${step.name}`);
 
   return [
     ...(lines.length === 0
       ? ["identical  every automatic step this token can read is in place"]
       : lines),
-    ...limited,
-    ...hidden,
-    ...unsigned,
+    ...pending(state),
   ].join("\n");
 }
 
@@ -550,7 +561,7 @@ export function gestures(
     {
       name: GESTURE.claudeApp,
       link: "https://github.com/apps/claude/installations/new",
-      value: `the repository ${repo} alone; from Claude Code, /install-github-app does the same and may stop at "Skip for now" once the App is installed`,
+      value: `the repository ${repo} alone; from Claude Code, /install-github-app does the same: decline the GitHub Actions workflows it then offers, since the factory brings its own`,
       why: "the Worker pushes its branch and opens its pull request under your login through this App; a routine created before it cannot read the repository",
       unlocks: "the routine, and the Worker's pushes",
     },
@@ -578,14 +589,14 @@ export function gestures(
     {
       name: GESTURE.cloudEnvironment,
       link: "https://claude.ai/code",
-      value: `the environment selector, New environment: the name ${name}, no repository, Limited network with the hosts of .github/factory/environment.json, Setup script .github/factory/bootstrap.sh, the variables of environment.json, a secret with its real value`,
+      value: `the environment selector, New environment: the name ${name}, no repository, Limited network with the hosts of .github/factory/environment.json, Setup script .github/factory/bootstrap.sh, the variables of environment.json, a secret with its real value. Then edit it, Network secrets, Add secret: each key a request carries, with the hosts it goes to, so no session holds it`,
       why: "a cloud session gets nothing of your machine: what the Worker reaches and installs is that environment, which only you can edit",
       unlocks: "the routine, which runs in it",
     },
     {
       name: GESTURE.routineTrigger,
       link: "https://claude.ai/code/routines",
-      value: `on the routine's page: Edit, the Trigger row, +, API, Generate token, shown once. In your terminal: gh secret set ROUTINE_FIRE_TOKEN --repo ${repo} and paste it`,
+      value: `on the routine's page, the menu next to its name: Edit, the Trigger row, +, API, Generate token, shown once. In your terminal: gh secret set ROUTINE_FIRE_TOKEN --repo ${repo} and paste it`,
       why: "dispatch.yml fires the routine with it when you label an issue ready; nothing else starts a Worker",
       unlocks: "the label ready",
     },
@@ -880,6 +891,8 @@ async function main(argv: readonly string[]): Promise<number> {
       failed = true;
     }
   }
+
+  for (const line of pending(state)) console.log(line);
 
   return failed ? 1 : 0;
 }

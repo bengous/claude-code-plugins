@@ -38,7 +38,7 @@ export const REGISTRY: Registry = {
       quote: "For plugin tests, permissions and the catalog lifecycle,",
       prose: "a pointer to the pages that hold the detail",
     },
-    b9b7c54a: {
+    "419e0613": {
       quote: "`pinpoint/` and `atlas/` carry `package.json` + `bun.lock`:",
       held: ["test scripts/gates/install-after-pull.integration.test.ts"],
     },
@@ -136,7 +136,7 @@ export const REGISTRY: Registry = {
       prose:
         "lefthook's `block-commit-to-main` refuses a commit to `main` and the owner's global `guard-git-push` hook a push to it from his machine, but the pull request, its required checks, the fast-forward, the linear history and the signed commits are the GitHub rulesets', which no gate of this repo reads; `factory/scripts/check.ts` reports the required checks, the resolved threads, a bypass actor and the merge settings, not those rules",
     },
-    "864c9ab1": {
+    "73c3f2ec": {
       quote: "Claude Code's built-in \"Commit or push only when the user",
       prose:
         "who commits and pushes where is a convention; the `guard-git-push` hook that refuses a push to `main` is the owner's machine's, outside this repository, which no check of it reads",
@@ -150,7 +150,7 @@ export const REGISTRY: Registry = {
       prose:
         "`dispatch.yml` and the routine it fires run on GitHub and on claude.ai, where no gate of this repo reaches; `factory/scripts/check.ts` reports what they lack",
     },
-    "30f260e6": {
+    ca69dd88: {
       quote: "A session on the owner's machine: a `feature/`|`fix/` branch",
       prose:
         "which skill opens the pull request and how a stack is split are judgements; the ruleset is what refuses any other way into `dev`",
@@ -172,9 +172,9 @@ export const REGISTRY: Registry = {
     },
   },
   ".claude/rules/function-hooks.md": {
-    "475429f7": {
-      quote: "The generated types say what `$` and `on` accept;",
-      prose: "a pointer to the cheat sheet",
+    "8e9ad3db": {
+      quote: "The generated types say what `$` and `on` accept; the [mods",
+      prose: "a pointer to the official documentation",
     },
   },
   ".claude/rules/hook-ladder.md": {

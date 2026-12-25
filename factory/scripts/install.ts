@@ -99,7 +99,7 @@ export function report(decisions: readonly Decision[]): string {
   return decisions
     .map(({ placement, outcome }) =>
       outcome === "refused"
-        ? `refused    ${placement.shown}: its content differs; --force overwrites it`
+        ? `refused    ${placement.shown}: its content differs; to take the template's, remove it and run again: --force overwrites every file that differs`
         : `${outcome.padEnd(10)} ${placement.shown}`,
     )
     .join("\n");

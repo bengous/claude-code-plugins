@@ -9,6 +9,7 @@ A change that moves a flow, a state or who acts at a step shows the flow twice, 
 **Before**: the agent hands the review to the factory, and the owner learns nothing.
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 100, "actorMargin": 30}}}%%
 sequenceDiagram
   autonumber
   participant A as agent
@@ -21,6 +22,7 @@ sequenceDiagram
 **After**: the third failed round hands it to the owner.
 
 ```mermaid
+%%{init: {"sequence": {"wrap": true, "width": 100, "actorMargin": 30}}}%%
 sequenceDiagram
   autonumber
   participant A as agent
@@ -31,6 +33,10 @@ sequenceDiagram
   F->>O: third failed round: needs-human
   O->>A: a comment that says what to do
 ```
+
+## A relation the decision hangs on: one diagram
+
+No flow moves, but the reader decides on who calls whom, in what order, where a piece of data goes or which state follows which. One diagram of that relation comes first under **Start at**, the delta coloured, and one other view may follow it. The worked body: `bodies/cross-module.md`, where two scripts now read a plan through one function.
 
 ## An architecture: the shape changes
 

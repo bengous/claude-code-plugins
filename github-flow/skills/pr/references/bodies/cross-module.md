@@ -6,6 +6,17 @@ Closes #470.
 
 **Start at** the contract, `scan()` in `plan-lint.ts`; read in this order: `plan-lint.ts`, `gate-plan.ts`, `plan-comment.ts`.
 
+Blue: new. Both scripts now read a plan through one function.
+
+```mermaid
+flowchart TB
+  gate["gate-plan.ts"] --> scan["scan() in plan-lint.ts"]
+  comment["plan-comment.ts"] --> scan
+  scan --> heading["one reading of the headings"]
+  classDef new fill:#e2eef4,stroke:#1d5b78,color:#0f3346
+  class scan,heading new
+```
+
 ```diff
   gate-plan.ts
 -   headingsOf(plan)            its own regex

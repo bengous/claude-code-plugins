@@ -1,4 +1,7 @@
-# Claude Mods — the $ cheat sheet
+# Claude Mods — the $ cheat sheet (archived)
+
+> Archived 2026-12-24. A snapshot of an early access, from before the API had a documentation:
+> [Mods reference](https://code.claude.com/docs/en/plugins/mods/reference) describes it now.
 
 > Source: https://github.com/anthropics/claude-code/issues/91870 (community update, Anthropic).
 > Function hooks early access (`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`); a snapshot of the early-access API.

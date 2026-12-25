@@ -86,7 +86,7 @@ docs/superpowers/specs/
 # Personal idea notes, beside TODO.md
 /IDEAS.md
 
-# goalify eval runs (.claude/hillclimb/<flow>/): derived and bulk output stays out; _state.json, results.jsonl and errors.jsonl are kept
+# Eval runs (.claude/hillclimb/<flow>/): derived and bulk output stays out; _state.json, results.jsonl and errors.jsonl are kept
 .claude/hillclimb/**/traces/
 .claude/hillclimb/**/ref/
 .claude/hillclimb/**/report.html

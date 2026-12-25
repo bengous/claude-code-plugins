@@ -13,7 +13,7 @@ Blue: new. Red: what the change takes out of the flow.
 ```mermaid
 stateDiagram-v2
   direction TB
-  draft --> ready: agent marks ready
+  draft --> ready: marked ready
   ready --> round: factory starts a review
   round --> draft: an Important finding
   round --> merged: no finding
@@ -26,10 +26,10 @@ stateDiagram-v2
 ```mermaid
 stateDiagram-v2
   direction TB
-  draft --> ready: agent marks ready
+  draft --> ready: marked ready
   ready --> handback: a thread unanswered
-  handback --> draft: factory, no round counted
-  ready --> round: every thread answered
+  handback --> draft: no round counted
+  ready --> round: all answered
   round --> draft: an Important finding
   round --> merged: no finding
   classDef new fill:#e2eef4,stroke:#1d5b78,color:#0f3346

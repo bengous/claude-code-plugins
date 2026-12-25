@@ -1,25 +1,31 @@
 # Understanding Plugin
 
-v1.1.0
-
 Understand a topic, a bug, a Claude Code workflow, or the last reply: minimal explanations,
 root-cause diagnosis, execution traces, layered recaps.
 
 `/explain` and `/troubleshoot` moved from software-craft 1.1.0 (originally claude-meta-tools).
-`/explain-workflow` moved from claude-meta-tools 6.0.0.
 
 ## Commands
 
 ### `/explain`
 
-Explain a concept, code pattern, or topic — the minimum that makes it understood.
-Grounds in the codebase with `file:line` when relevant, verifies contested or precise
-claims with the research tools, and draws at most one diagram, only when it shows a
-mechanism prose can't hold.
+Explain a concept, a piece of code, or what happens when something runs, in the minimum that makes
+it understood. It cites `file:line` when the topic touches the codebase and verifies contested or
+precise claims with the research tools. The topic decides the shape:
+
+- what it is, or why it is so: prose, with at most one sketch, only when it shows a mechanism prose
+  can't hold;
+- what happens when it runs (a command, a skill, an agent, a hook, a script, a plan that describes
+  one): a trace, followed into each file it hands over to, as one sketch and numbered steps.
 
 ```bash
 /explain event loop starvation in Node
+/explain git:commit                      # a trace: what runs, step by step
+/explain plans/release-pipeline.md
 ```
+
+The trace was `/explain-workflow` until the two merged
+([its last text](../archive/understanding-legacy/)).
 
 ### `/troubleshoot`
 
@@ -31,44 +37,23 @@ statements, then reports Root Cause / Evidence / Context / Next Steps.
 /troubleshoot login form silently drops the session cookie
 ```
 
-### `/explain-workflow`
+### `/didnt-read`
 
-Trace the execution flow of a Claude Code command, skill, or agent: every tool call,
-branch, delegation, and script, followed into its source file, rendered as an ASCII flow
-diagram with `file:line` references. Not a concept explanation; use `/explain` for that.
-
-```bash
-/explain-workflow git:commit
-/explain-workflow plans/release-pipeline.md
-```
-
-### `/recap`
-
-Re-explain the last reply from zero, for a user who did not read it, in three layers that
-each stand alone: the decision waiting for the user and what changed in the world; the shape
-of what happened, as one pseudocode, call tree, Mermaid diagram, table or short argument;
-the numbered steps, each with what checked it. Read-only and user-invoked only.
+Re-explain the last reply from zero, for a user who did not read it, in layers that each stand
+alone: the decision waiting for the user and what changed in the world; the shape of what happened,
+as one pseudocode, call tree, Mermaid diagram, table or short argument; the numbered steps, each
+with what checked it. Read-only and user-invoked only.
 
 ```bash
-/recap
-/recap decisions        # layer 1 only; also: steps, diagram
-/recap why did the push fail?
+/didnt-read                 # layers 1 and 3; also: steps
+/didnt-read all             # the three layers; also: decisions, diagram
+/didnt-read why did the push fail?
 ```
+
+It took over `/recap`, a name Claude Code now gives to its own one-line summary of the session.
 
 Known gaps: the model sometimes shortens a quoted command or inlines a constant in the diagram.
 Not worth a rule unless it misleads a decision.
-
-### `/didnt-read`
-
-Alias of `/recap steps`: layers 1 and 3. Both commands inject `shared/recap-body.md` with
-`` !`cat` ``, so they never drift apart; the body sits outside `commands/`, where every file
-becomes a command. `cat`, not `sed`: the permission check reads `sed` as an edit and refuses
-it. The `Read(//**/understanding/shared/recap-body.md)` rule lets `cat` reach the plugin
-folder, which lies outside the session's working directory.
-
-```bash
-/didnt-read
-```
 
 ## Skills
 
@@ -87,7 +72,7 @@ whether it can be undone).
 ```
 
 Claude also invokes it on its own, when you ask to see something or when an approval would take
-paragraphs to explain. `/explain` keeps its own rule: no diagram by default.
+paragraphs to explain. `/explain` keeps its own rule: a sketch for a trace, none by default elsewhere.
 
 The widget needs the two tools of the Claude desktop app's `visualize` server, `read_me` and
 `show_widget`. Claude Code does not carry them itself, the app that hosts the session adds them:

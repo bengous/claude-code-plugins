@@ -206,6 +206,8 @@ describe("reasonOf and diagramsOf", () => {
   });
 });
 
+const SHOWN = '```mermaid\nflowchart LR\n  a["Not played: X"] --> b[merged]\n```';
+
 describe("ownersCallsOf and notPlayedOf", () => {
   test("read each line of a body that leads with the words, a bullet or a bold lead-in aside", () => {
     const body = [
@@ -229,6 +231,8 @@ describe("ownersCallsOf and notPlayedOf", () => {
     ["at the end of a line", "51 pass. Not played: a real model.", ["a real model."]],
     ["with a word more", "Not played here: Windows", ["Windows"]],
     ["in a table", "| the live flow | not played: no login |", ["what its page names under Proof"]],
+    ["beside a diagram that names it", `${SHOWN}\n\nNot played: Windows`, ["Windows"]],
+    ["in a diagram alone", SHOWN, []],
     ["nothing left unplayed", "Every case ran.", []],
     ["no body", null, []],
   ])("what was not played, %s", (_, body, expected) => {

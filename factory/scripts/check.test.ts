@@ -371,7 +371,7 @@ describe("what the required files say", () => {
     const text = format(evaluate(older));
 
     for (const line of [
-      "missing  .github/workflows/owner-gate.yml runs .github/factory/tier.ts and reads the label human-approved: run install.ts repo with --force, which writes the template over it, then land it on main",
+      "missing  .github/workflows/owner-gate.yml runs .github/factory/tier.ts and reads the label human-approved: remove it, run install.ts repo, which writes the template's (without --force, which overwrites every adapted file), then land it on main",
       "missing  .github/CODEOWNERS lists /.github/, /.claude/, and path prefixes from the root alone: add a line for each, owned by the owner, and remove every glob line and every path not written from the root: the owner gate reads path prefixes from the root alone, and holds every change for the owner when it meets another line, then land it on main",
       "missing  CLAUDE.md names the labels needs-human and human-approved: merge the factory's sections into CLAUDE.md, then land it on main",
     ]) {
@@ -663,12 +663,12 @@ describe("the CI workflow", () => {
     ).toEqual([]);
   });
 
-  test("merge_group is asked for only where the default branch has a merge queue", () => {
+  test("a merge queue is to be removed, never fed by the CI workflow", () => {
     const facts = withWorkflow("on: [push, pull_request]\njobs:\n  test: {}\n");
 
-    expect(missing({ ...facts, rules: QUEUE })).toContain(
-      'the CI workflow "CI" runs on merge_group',
-    );
+    expect(missing({ ...facts, rules: QUEUE })).toEqual([
+      "main has no merge queue, on which owner-gate (signed) never reports",
+    ]);
     expect(missing(facts)).toEqual([]);
   });
 
@@ -679,6 +679,26 @@ describe("the CI workflow", () => {
     expect(missing({ ...COMPLETE, ci: { kind: "absent", name: "Build" } })).toEqual([
       'the CI workflow "Build", which trunk-red.yml listens to, exists',
     ]);
+  });
+
+  test("no fix has --force overwrite the files adapted to the repository", () => {
+    const facts: Facts[] = [
+      { ...COMPLETE, files: new Map([...COMPLETE.files].map(([path]) => [path, ""])) },
+      { ...COMPLETE, ci: { kind: "unnamed" } },
+      { ...COMPLETE, ci: { kind: "absent", name: "Build" } },
+    ];
+
+    const fixes = facts
+      .flatMap((each) => evaluate(each))
+      .flatMap(({ ok, fix }) => (!ok && fix.includes("install.ts repo") ? [fix] : []));
+
+    expect(fixes.length).toBeGreaterThan(4);
+    expect(fixes.filter((fix) => /with --force|repo --force/u.test(fix))).toEqual([]);
+    expect(
+      fixes.filter(
+        (fix) => fix.includes("--ci") && !fix.includes("remove .github/workflows/trunk-red.yml"),
+      ),
+    ).toEqual([]);
   });
 
   test("ciNameOf reads the name the install wrote", () => {

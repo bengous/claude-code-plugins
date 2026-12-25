@@ -25,18 +25,11 @@ A curated marketplace of Claude Code plugins for development workflow automation
 | [repo-bootstrap](repo-bootstrap/) | 1.0.6 | One-shot setup of a GitHub repository for coding agents: one check on every pull request, a trunk no one pushes to, pull requests that merge themselves once green, and a proof that a red one stays out |
 | [code-quality](code-quality/) | 2.1.0 | Code quality and cleanup commands for maintaining clean, maintainable code |
 | [clean-comments](clean-comments/) | 1.1.6 | Audit and clean code comments: protects why/constraint comments, hunts comments that lie |
-| [mermaid-diagrams](mermaid-diagrams/) | 1.0.3 | Create and edit Mermaid diagrams for software engineering work, architectural ideas, and technical documentation |
 | [claude-meta-tools](claude-meta-tools/) | 9.0.0 | Hand off intent with meta-prompt, delegate verifiable outcomes with mission, or expand the scope with ambition |
-| [context-management](context-management/) | 2.0.7 | Lifecycle of Claude Code instruction files: audit CLAUDE.md/AGENTS.md/.claude/rules instruction budget, capture session learnings, and resync docs with codebase evolution |
-| [research-tools](research-tools/) | 1.2.5 | Documentation research through optimal MCP sources and claim verification: research agents, source routing, web and codebase fact-checking |
-| [claude-settings-manager](claude-settings-manager/) | 2.0.1 | Manage Claude Code settings with JSONC support and schema extraction |
+| [claude-settings-manager](claude-settings-manager/) | 2.0.1 | Manage Claude Code settings with JSONC support |
 | [agents-bridge](agents-bridge/) | 1.12.7 | Bridge to the OpenAI Codex CLI for cross-model collaboration |
-| [software-craft](software-craft/) | 3.0.2 | Opinionated design skills for software excellence: CLI design, system architecture, and more. Skills that push Claude toward intentional, high-quality output instead of generic patterns. |
 | [understanding](understanding/) | 1.3.0 | Understand a topic, a bug, a Claude Code workflow, or the last reply: minimal explanations, root-cause diagnosis, execution traces, layered recaps |
-| [design-studio](design-studio/) | 1.1.5 | Generate 5 unique website redesigns using Theo's pattern: one agent, sequential creation, natural differentiation |
-| [plugin-cache-sync](plugin-cache-sync/) | 2.2.6 | Sync Claude Code plugin cache from local sources |
 | [git-sweep](git-sweep/) | 3.7.0 | Git branch and worktree cleanup that proves a branch is contained before deleting it and reports what it kept and why: an interactive sweep that asks first, and an unattended one that frees finished agent worktrees and archives abandoned agent branches under refs/archive/ |
-| [goalify](goalify/) | 2.0.3 | Turn a rough task into the completion condition a /goal evaluator can judge: end state, proof command, constraints, blocker, turn cap. Draft-first by default, or interactive clause by clause. |
 | [architecture-audit](architecture-audit/) | 1.0.1 | Architecture audit that grants the existing code no authority: derive the requirements, design the minimal from-scratch architecture, then classify every component KEEP / SIMPLIFY / REPLACE / DELETE |
 | [todos](todos/) | 1.5.0 | Shows the repository's TODOs in a scrolling band above the prompt, newest first: TODO.md items, TODO/FIXME/HACK code comments dated with git blame, and the findings agents record with todos-finding for a batch review; a Mine filter, issue links, picks put in the prompt for Claude, and a toast when one is added |
 | [secret-pane](secret-pane/) | 0.3.5 | Claude asks for a secret in a masked box and gets a placeholder: the value stays in the session's memory, becomes real only inside a Bash command, is hidden again in every Bash and Read result and in the prompt, and never reaches the transcript; the mod writes nothing to disk |
@@ -52,8 +45,7 @@ See each plugin's README for detailed documentation and usage.
 ## Development Setup
 
 ```bash
-# Clone with submodules
-git clone --recurse-submodules https://github.com/bengous/claude-code-plugins.git
+git clone https://github.com/bengous/claude-code-plugins.git
 cd claude-code-plugins
 
 # Install tools and hooks
@@ -62,14 +54,8 @@ mise install && lefthook install
 
 Requires [mise](https://mise.jdx.dev) for tool management.
 
-After committing and pushing a plugin change, deploy exact installed plugins:
-
-```bash
-scripts/releasing/publish-live.sh <plugin-name>...
-```
-
-The publisher refuses dirty or unpushed repositories and never installs or
-enables a plugin implicitly.
+To run a plugin from the checkout, start Claude Code with `claude --plugin-dir <plugin>`: it reads the
+source, with no install and no version bump.
 
 ## License
 
