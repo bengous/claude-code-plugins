@@ -540,6 +540,8 @@ interface RoundRead {
   readonly failedBefore?: number;
   /** Whether the test is red on the head. */
   readonly redTest?: boolean;
+  /** Whether the trunk's CI was red when that test ended. */
+  readonly redTrunk?: boolean;
 }
 
 /**
@@ -553,6 +555,7 @@ async function recapOf({
   before = [],
   failedBefore = 0,
   redTest = false,
+  redTrunk = false,
 }: RoundRead): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "review-recap-"));
 
@@ -563,6 +566,14 @@ async function recapOf({
     const fake = join(bin, "gh");
     const earlier = Array.from({ length: failedBefore }, (_, index) => `earlier${index}`);
     const red = { check_runs: [checkRun("test", "failure", CI_SUITE)] };
+
+    const trunk: readonly TrunkRun[] = [
+      {
+        created_at: FIRST_ATTEMPT,
+        ended: FIRST_ATTEMPT,
+        conclusion: redTrunk ? "failure" : "success",
+      },
+    ];
 
     await Bun.write(
       reviews,
@@ -581,6 +592,8 @@ case "$*" in
   *--input*) cat >"${posted}" ;;
   *pulls/7/reviews*--jq*) jq -r "\${@: -1}" "${reviews}" ;;
   *pulls/7/commits*) printf '%s\\n' ${[...earlier, '"$HEAD"'].join(" ")} ;;
+  *actions/workflows?per_page*) echo 9 ;;
+  *actions/workflows/9/runs*) echo '${JSON.stringify(trunk)}' ;;
   *commits/earlier*) echo '${JSON.stringify([red])}' ;;
   *check_name=test*) echo '${JSON.stringify(redTest ? red : { check_runs: [] })}' ;;
 esac
@@ -678,10 +691,16 @@ describe("a round's recap", () => {
 
   test("with a red test and no Important finding, says the test failed the round, not that it is ready", async () => {
     expect(await recapOf({ redTest: true })).toBe(
-      "<!-- factory:round 42 --> Tour 1 failed (failure 1 of 3): no blocking finding. `test` is red on this commit: push a fix.",
+      "<!-- factory:round 42 --> Tour 1 failed (failure 1 of 3): no blocking finding. `test` is red on this commit: GitHub merges only once it is green.",
     );
     expect(await recapOf({ redTest: true, nits: 1 })).toContain(
-      "`test` is red on this commit: push a fix. 1 Nit(s): reply in each thread in one line and resolve it.",
+      "`test` is red on this commit: GitHub merges only once it is green. 1 Nit(s): reply in each thread in one line and resolve it.",
+    );
+  });
+
+  test("with a test red as the trunk's was, says it holds the merge, and that no round failed", async () => {
+    expect(await recapOf({ redTest: true, redTrunk: true })).toBe(
+      "<!-- factory:round 42 --> Tour 1: no blocking finding. `test` is red on this commit: GitHub merges only once it is green.",
     );
   });
 });

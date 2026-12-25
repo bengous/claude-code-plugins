@@ -447,14 +447,14 @@ jobs:
                 | length' <<<"$pages")
             if [ "$red" -gt 0 ]; then rounds=$((rounds + 1)); fi
           done <<<"$commits"
+          tests=$(gh api "repos/$REPO/commits/$HEAD/check-runs?check_name=test&per_page=100")
           this=0
           if [ "$findings" -gt 0 ]; then
             this=1
           else
-            this=$(gh api "repos/$REPO/commits/$HEAD/check-runs?check_name=test&per_page=100" \
-              | jq --arg since "$since" 'def own: .completed_at as $at | ([env.TRUNK // "[]" | fromjson | .[] | select(.ended <= $at)] | max_by(.created_at)) as $dev
+            this=$(jq --arg since "$since" 'def own: .completed_at as $at | ([env.TRUNK // "[]" | fromjson | .[] | select(.ended <= $at)] | max_by(.created_at)) as $dev
                   | $dev == null or ($dev.conclusion != "failure" and $dev.conclusion != "timed_out");
-                [.check_runs[] | select(.conclusion == "failure" and .completed_at > $since) | select(own)] | length | if . > 0 then 1 else 0 end')
+                [.check_runs[] | select(.conclusion == "failure" and .completed_at > $since) | select(own)] | length | if . > 0 then 1 else 0 end' <<<"$tests")
           fi
           rounds=$((rounds + this))
           echo "Failed rounds since the owner last restarted it: $rounds." >> "$GITHUB_STEP_SUMMARY"
@@ -503,9 +503,11 @@ jobs:
           fi
           # A Nit blocks no check, but its thread does: GitHub merges once every review thread is resolved, and the
           # owner's label then waits on the author's answers. So a round with no Important finding says what still
-          # holds the merge: a red test, which failed the round, and the Nits.
+          # holds the merge: a red test, be it the trunk's, which fails no round, and the Nits.
           holds=""
-          if [ "$this" -eq 1 ]; then holds=" \`test\` is red on this commit: push a fix."; fi
+          if [ "$(jq -r '.check_runs | max_by([.check_suite.id, .id]) | .conclusion' <<<"$tests")" = failure ]; then
+            holds=" \`test\` is red on this commit: GitHub merges only once it is green."
+          fi
           if [ "$nits" -gt 0 ]; then
             holds="$holds $nits Nit(s): reply in each thread in one line and resolve it. GitHub merges only once every thread is resolved."
           fi
