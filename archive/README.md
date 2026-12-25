@@ -29,6 +29,7 @@ it. `git log --follow -- archive/<name>/<file>` reaches the commits made before 
 | Retired | Skills | What they did | What does it now |
 |---|---|---|---|
 | 2026-07-26 | [git-legacy](git-legacy/) | Listed and deleted stale branches, bisected CI runs | [git-sweep](../git-sweep/); nothing for the CI |
+| 2026-12-24 | [repo-bootstrap-legacy](repo-bootstrap-legacy/) | Set up a linear history, moved branches into submodules | `/repo-bootstrap:setup`; GitHub's Dependabot |
 | 2026-07-26 | [planning-legacy](planning-legacy/) | Drove a plan through a checklist | Claude Code: plan mode |
 | 2026-04-23 | [effect-tooling](effect-tooling/) | Audited code written with Effect | Nothing: no project here uses Effect |
 | 2026-03-04 | [skill-creation](skill-creation/ARCHIVED.md) | Scaffolded, validated and packaged a skill | Anthropic's `skill-creator` plugin |

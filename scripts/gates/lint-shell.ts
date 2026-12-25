@@ -18,9 +18,6 @@ const EXCLUDED_PREFIXES = ["archive/"] as const;
 
 const MAX_LINES = 150;
 
-/** Over the limit before a gate held it; nothing is added here. */
-const LONG_SCRIPTS: ReadonlySet<string> = new Set(["plugin-cache-sync/scripts/plugin-cache-sync"]);
-
 /** The scripts over the limit, each as `<path>: <lines> lines`. */
 async function overlong(paths: readonly string[]): Promise<string[]> {
   const found: string[] = [];
@@ -28,7 +25,7 @@ async function overlong(paths: readonly string[]): Promise<string[]> {
   for (const path of paths) {
     const lines = (await Bun.file(path).text()).trimEnd().split("\n").length;
 
-    if (lines > MAX_LINES && !LONG_SCRIPTS.has(path)) found.push(`${path}: ${lines} lines`);
+    if (lines > MAX_LINES) found.push(`${path}: ${lines} lines`);
   }
 
   return found;

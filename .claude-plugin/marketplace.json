@@ -36,7 +36,7 @@
     },
     {
       "name": "github-flow",
-      "description": "GitHub lifecycle through gh: agent-ready issues, review-ready PRs that show the change in diagrams, images and video, issue and PR triage, commit-push-PR in one step, and stacked PRs with gh stack",
+      "description": "GitHub lifecycle through gh: agent-ready issues, review-ready PRs that show the change in diagrams, images and video, issue and PR triage, and stacked PRs with gh stack",
       "version": "4.0.2",
       "author": {
         "name": "Augustin BENGOLEA",
@@ -78,7 +78,7 @@
     },
     {
       "name": "code-quality",
-      "description": "Code quality and cleanup commands for maintaining clean, maintainable code",
+      "description": "Turn a mistake that must not come back into a control that fails on it: architecture, types, a lint, a test, then a hook",
       "version": "2.1.0",
       "author": {
         "name": "Augustin BENGOLEA",
