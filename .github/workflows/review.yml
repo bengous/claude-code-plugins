@@ -488,10 +488,11 @@ jobs:
             --jq '.[] | select(.user.login == "github-actions[bot]") | "\(.submitted_at) \(.body | contains("<!-- factory:round '"$GITHUB_RUN_ID"' -->")) \(.body | contains("'"$rethink"'")) \(.body | contains("<!-- factory:round "))"')
           posted=$(awk '$2 == "true"' <<<"$reviews" | wc -l)
           asked=$(awk -v since="$since" '$3 == "true" && $1 > since' <<<"$reviews" | wc -l)
-          # The recap gives two numbers: the round's own, which each recap raises, and the failed rounds out of the
-          # three allowed, which a clean round leaves where they are.
+          # Each recap gives the round's number. A failed round alone says so, with its rank among the three allowed:
+          # a count beside a clean round, be it of the failures before it, reads as a failure of this one.
           tour=$(($(awk '$4 == "true"' <<<"$reviews" | wc -l) + 1))
-          failed="failed rounds: $rounds/3"
+          failed=""
+          if [ "$this" -eq 1 ]; then failed=" failed (failure $rounds of 3)"; fi
           state=clean
           if [ "$rounds" -ge 4 ]; then
             state=stopped
@@ -501,15 +502,17 @@ jobs:
             state=blocked
           fi
           # A Nit blocks no check, but its thread does: GitHub merges once every review thread is resolved, and the
-          # owner's label then waits on the author's answers. So a round with Nits says what still holds the merge.
-          ready="Ready to merge."
+          # owner's label then waits on the author's answers. So a round with no Important finding says what still
+          # holds the merge: a red test, which failed the round, and the Nits.
+          holds=""
+          if [ "$this" -eq 1 ]; then holds=" \`test\` is red on this commit: push a fix."; fi
           if [ "$nits" -gt 0 ]; then
-            ready="$nits Nit(s): reply in each thread in one line and resolve it. GitHub merges only once every thread is resolved."
+            holds="$holds $nits Nit(s): reply in each thread in one line and resolve it. GitHub merges only once every thread is resolved."
           fi
           case "$state" in
-            clean) text="Tour $tour ($failed): no blocking finding. $ready" ;;
-            blocked) text="Tour $tour ($failed): $findings Important finding(s), $nits Nit(s). Fix the Important ones, answer every thread, then mark it ready: that starts Tour $((tour + 1))." ;;
-            rethink) text="$rethink Tour $tour ($failed): $findings Important finding(s), $nits Nit(s), and fixing finding after finding has not converged. Rethink the approach once: say on this pull request what you change and why, push it, then mark it ready. The next failed round goes to the owner." ;;
+            clean) text="Tour $tour$failed: no blocking finding.${holds:- Ready to merge.}" ;;
+            blocked) text="Tour $tour$failed: $findings Important finding(s), $nits Nit(s). Fix the Important ones, answer every thread, then mark it ready: that starts Tour $((tour + 1))." ;;
+            rethink) text="$rethink Tour $tour$failed: $findings Important finding(s), $nits Nit(s), and fixing finding after finding has not converged. Rethink the approach once: say on this pull request what you change and why, push it, then mark it ready. The next failed round goes to the owner." ;;
             stopped) text="<!-- factory:stopped --> Tour $tour: \`review\` or \`test\` failed on $rounds commits of this pull request, after the new approach the third round asked for; $findings Important finding(s) in this one. The factory stops here: a ready of the worker's is refused. @$OWNER: comment on this pull request what to do; a ready after your comment runs a round with a fresh count of three." ;;
           esac
           if [ "$posted" -eq 0 ]; then
