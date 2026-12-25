@@ -2,10 +2,9 @@
 
 Meta tooling for Claude Code: write prompts that prompt better.
 
-Since 5.0.0 this plugin is prompt-focused. Instruction-file maintenance moved to
-[context-management](../context-management/), research and fact-checking to
-[research-tools](../research-tools/), `/explain` and `/troubleshoot` to
-[understanding](../understanding/). 6.0.0 narrowed it to `/meta-prompt`: `/explain-workflow`
+Since 5.0.0 this plugin is prompt-focused. Instruction-file maintenance, research and
+fact-checking left it for two plugins [since retired](../archive/), `/explain` and
+`/troubleshoot` for [understanding](../understanding/). 6.0.0 narrowed it to `/meta-prompt`: `/explain-workflow`
 moved to [understanding](../understanding/), `/prompt-health` is covered by the native
 `/claude-api prompt-audit`, `/prompt-coach` and `/dump-system-prompt` were dropped (the npm
 package ships a native binary since Claude Code 2.1.113, so there is no `cli.js` to parse).
@@ -79,11 +78,11 @@ Choose by what crosses to the other agent, not by the model or harness that rece
 |---|---|
 | An intent, with the questions the user left open | `/meta-prompt` |
 | An assignment with verifiable outcomes and freedom of method | `/mission` |
-| An outcome with no open question, for a `/goal` evaluator to judge | `/goalify`, in the [goalify](../goalify/) plugin |
+| An outcome with no open question, for a `/goal` evaluator to judge | none: write the [condition](https://code.claude.com/docs/en/goal#write-an-effective-condition) itself |
 | The state of a session, to continue it elsewhere | a handoff skill; this plugin ships none |
 
-For a native `/goal` run, `/meta-prompt` writes the context and `/goalify`
-writes the condition. `/mission` is a standalone message for the agent.
+For a native `/goal` run, `/meta-prompt` writes the context to send before the
+condition. `/mission` is a standalone message for the agent.
 
 ## License
 

@@ -36,7 +36,7 @@ outside the repository, so it also works from `/tmp`.
   `--dangerously-skip-permissions` into every plain `claude` launch, and it
   does not check for `--permission-mode` before doing so.
 - `--plugin-dir` reads the plugin source at process launch. No version bump,
-  no cache write, no `plugin-cache-sync`.
+  no cache write.
 - The flag also accepts a folder of plugins: every child with a manifest
   loads, and children added or removed while running are picked up.
   It does nothing on this repo's root, whose `.claude-plugin/` holds only
