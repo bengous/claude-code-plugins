@@ -13,7 +13,7 @@ A cloud session of this repository, the factory's Worker among them, runs in the
 
 Nothing of the owner's machine reaches a session: no user `CLAUDE.md`, skill, plugin or MCP server. What a session needs is committed here.
 
-- The hosts, the variables and the secrets of the environment never enter this repository, an issue or a pull request: they are public. A secret lives on the environment on claude.ai, as a network secret or a variable.
+- The hosts and the variables of the environment stay out of this repository, which is public; the one host a session lacks is named in its comment on the issue. A secret enters neither the repository, an issue nor a pull request: it lives on the environment on claude.ai, as a network secret or a variable.
 - A system package a session lacks goes in `PACKAGES` of `setup.sh`.
 - `.github/factory/mise.toml` names the tools of the root `mise.toml` but Claude Code, which the cloud image ships; a test of `cloud-tools.integration.test.ts` holds the two lists together. A tool added to one is added to the other, then locked: from `.github/factory/`, `mise lock bun lefthook shellcheck shfmt --platform linux-x64`, with `--bump` to move the versions.
 - The lockfile holds each tool's download URL and checksum, and the install is locked: the session's GitHub proxy refuses the API calls that would resolve a version. It stays out of the repository's root: the mise action of CI installs in locked mode once it finds a lockfile there, and fails on Claude Code, which CI pins by `MISE_CLAUDE_VERSION`. So the workstation and CI still resolve `latest` themselves, and a cloud session runs the locked versions until the lockfile moves.

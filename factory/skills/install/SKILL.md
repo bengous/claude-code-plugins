@@ -232,7 +232,7 @@ Run `check.ts` again after the fixes; it exits 0 once everything is in place. Re
 
 ## 7. First run
 
-Have the owner label a small issue of his `ready`, then read its run with the `RemoteTrigger` tool, action `list_runs` then `get_run_log`. A host that does not resolve goes into `environment.json`: land it, and have the owner add it to the environment before the next issue. A command that is not found goes into `setup.sh` or `mise.toml`: land it, and the next session installs it.
+Have the owner label a small issue of his `ready`, then read its run with the `RemoteTrigger` tool, action `list_runs` then `get_run_log`. A host that does not resolve goes into `environment.json`: land it, and have the owner add it to the environment before the next issue. Where he keeps that file in a private repository of his, land nothing: give him the host, for his file and for the environment. A command that is not found goes into `setup.sh` or `mise.toml`: land it, and the next session installs it.
 
 That log does not show what a hook printed when the session started, and running the hook again shows nothing: at the start it already ran the clone's `setup.sh` when the environment had not. Ask the run's session, from a terminal:
 
