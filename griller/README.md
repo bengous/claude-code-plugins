@@ -27,7 +27,7 @@ Run `/griller:grill <topic>`, such as `/griller:grill the migration plan`. Claud
 ---
 ```
 
-The chat shows the questions and hides each ➡️ part that follows a question, up to its `---`, a part Claude writes after a tool call included: it hides exactly what the pane holds as a recommendation, so a ➡️ line outside a question stays in the chat. Once Claude's turn ends, a Grill pane opens beside the chat with one card per question:
+The chat shows the questions and hides each ➡️ part that follows a question, up to its `---`, a part Claude writes after a tool call included: it hides exactly what the pane holds as a recommendation, so a ➡️ line outside a question stays in the chat. While a round waits, the prompt box shows no suggestion of Claude Code's own, since it guesses your answers from the hidden recommendations. Once Claude's turn ends, a Grill pane opens beside the chat with one card per question:
 
 - **(a)**, **(b)**, **(c)**: a question that offers choices has a button per choice. A click records that choice.
 - **Record**: records what you wrote in the field, with Enter or the button. Typing alone records nothing. Once a question is answered, its text dims and Record becomes **Update**.

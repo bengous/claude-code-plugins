@@ -934,6 +934,14 @@ export const register: Register = (on) => {
     return text === shown ? done : { ...done, displayContent: text };
   });
 
+  // Claude Code guesses the person's next prompt from the whole reply, recommendations included, and
+  // can do so before the end of the turn has opened the round: the turn's text then says it is coming.
+  on("prompt.suggest", { origin: { kind: "suggestion" } }, async ($, e, next) => {
+    const isWaiting = round !== null || parseRound(await lastTurnText($, "")).length > 0;
+
+    return isWaiting ? { isShown: false } : await next(e);
+  }).catch(() => ({ isShown: false }));
+
   on("ui.render", { component: "Pane", requestId: PANE }, ($, e, next) => {
     if (e.surface === "mobile") return next(e);
 

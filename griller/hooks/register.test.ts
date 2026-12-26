@@ -1037,6 +1037,38 @@ test(
   },
 );
 
+test(
+  "Claude Code's guess at the next prompt shows only while no round waits",
+  { plugins: [HAND] },
+  async ($, on) => {
+    on("prompt.suggest", () => ({ isShown: true }));
+    const world = await started($, on);
+    const guess = { text: "Postgres, the platform team", origin: { kind: "suggestion" } } as const;
+
+    expect((await $.prompt.suggest(guess)).isShown).toBe(true);
+
+    world.messages.push(
+      message("user", "/griller:grill the migration"),
+      message("assistant", ROUND),
+    );
+
+    // The guess can come before the end of the turn has opened the round.
+    expect((await $.prompt.suggest(guess)).isShown).toBe(false);
+
+    await ended($, ROUND);
+    world.messages.push(
+      message("user", "What is a DBA?"),
+      message("assistant", "An administrator."),
+    );
+
+    expect((await $.prompt.suggest(guess)).isShown).toBe(false);
+
+    await closedByHand($);
+
+    expect((await $.prompt.suggest(guess)).isShown).toBe(true);
+  },
+);
+
 test("in the band, Drop round drops the round unsent, as the pane's close does", async ($, on) => {
   const world = await started($, on);
 
