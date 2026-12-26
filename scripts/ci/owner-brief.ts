@@ -19,8 +19,8 @@
  *   whose newest `test` and `review` runs are green, whose `owner-gate` has ended on its head and whose review
  *   threads are all resolved: its link, its head commit, the reason the gate gave (the `Tier human` notice of its
  *   run) and the diagrams of its body (`diagramsOf`);
- * - each pull request merged into the base since the previous brief without his `human-approved` label, nor his
- *   own merge of a Renovate `major`, with each choice its body leaves to him (`ownersCallsOf`).
+ * - each pull request merged into the base since the previous brief without his approval, by label or on a brief, nor
+ *   his own merge of a Renovate `major`, with each choice its body leaves to him (`ownersCallsOf`).
  *
  * His open issues that no `ready` or `in-progress` label moves yet are a count, which no comment starts. A brief with
  * nothing to list is not posted. A posted brief mentions him once, says how his comment approves the pull requests
@@ -246,10 +246,10 @@ export async function unplayedIn(
 }
 
 /**
- * The labels of a merged pull request the owner took part in: his approval, or a Renovate major, which nothing
- * arms and he merges himself.
+ * The labels of a merged pull request the owner took part in: his approval, by hand or by his comment on a brief, which
+ * a push takes off, or a Renovate major, which nothing arms and he merges himself.
  */
-const OWNERS_MERGE = ["human-approved", "major"];
+const OWNERS_MERGE = ["human-approved", "brief-approved", "major"];
 
 /** The pull requests merged into the base after `since` that the owner neither approved nor merged. */
 export function mergedSince(pulls: readonly ApiClosedPull[], since: Date): Merged[] {

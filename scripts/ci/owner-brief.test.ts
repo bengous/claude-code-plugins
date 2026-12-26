@@ -28,6 +28,7 @@ import {
   unplayedOf,
   untilNextHour,
 } from "./owner-brief.ts";
+import { RESTART_LABEL } from "./owner-decision.ts";
 import {
   type ApiBriefIssue,
   type ApiCheckRun,
@@ -271,13 +272,14 @@ describe("unplayedOf", () => {
   });
 });
 
-describe("mergedSince, unreadyOf and proposedOf", () => {
+describe("mergedSince and unreadyOf", () => {
   const since = new Date("2026-12-02T18:00:00Z");
 
   test("lists the merges after the previous brief the owner neither approved nor merged", () => {
     const pulls = [
       closed(1, "2026-12-03T07:00:00Z"),
       closed(2, "2026-12-03T07:00:00Z", ["tier:human", "human-approved"]),
+      closed(6, "2026-12-03T07:00:00Z", ["tier:human", RESTART_LABEL]),
       closed(5, "2026-12-03T07:00:00Z", ["tier:low", "major"]),
       closed(3, null),
       closed(4, "2026-12-02T17:59:00Z"),
