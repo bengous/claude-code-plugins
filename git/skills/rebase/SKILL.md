@@ -1,12 +1,13 @@
 ---
 name: rebase
-description: Interactive rebase of the current branch with a visual plan and reworked commit messages, no editor. Use when the user asks to rebase, rewrite, reorder, reword, or clean up commits, or to continue, skip, or abort a paused rebase.
-argument-hint: <branch|N|X..Y> | continue | skip | abort | status
+description: Interactive rebase of the current branch with a visual plan and reworked commit messages, and squash by pattern, hash list, or the last N, no editor. Use when the user asks to rebase, rewrite, reorder, reword, or clean up commits, to squash, fold, or combine them, to collapse fixup and WIP commits, or to continue, skip, or abort a paused rebase.
+argument-hint: <branch|N|X..Y> | --range <N> | --hashes <h1,h2,...> | --pattern <regex> [--dry-run] | continue | skip | abort | status
 allowed-tools:
   - Bash(${CLAUDE_PLUGIN_ROOT}/scripts/rebase.ts *)
   - Bash(printf:*)
   - Bash(git log:*)
   - Bash(git show:*)
+  - Bash(git rev-parse:*)
   - AskUserQuestion
 ---
 
@@ -14,18 +15,27 @@ allowed-tools:
 
 Rewrite the commits of the current branch: keep, squash, reword or drop each one.
 
-`$ARGUMENTS` selects the range, or names a follow-up:
+`$ARGUMENTS` selects the range, the commits to squash, or a follow-up:
 
 | Argument | Meaning |
 |----------|---------|
 | `N` | the last N commits (`HEAD~N`) |
 | `<rev>` | every commit since the merge base with `<rev>` — it edits those commits, it does not move the branch onto `<rev>` |
 | `X..Y` | every commit since `X` |
+| `--range N` | squash the last N commits into the oldest of them |
+| `--hashes h1,h2,...` | squash the listed commits into the oldest of them |
+| `--pattern <regex>` | squash the commits whose subject matches, case-insensitive, into the oldest match |
+| `--dry-run` | with any of the above: print the plan, rewrite nothing |
 | `continue` \| `skip` \| `abort` \| `status` | act on a rebase that stopped on a conflict |
 
 The backend never opens an editor and never prompts. It prints one JSON object
 per call; you ask the questions and feed the answers back in. You write the
 message suggestions in Phase 3, and the user sees every one before it is used.
+
+A squash argument, or a request that says which commits to squash, has already
+answered Phase 3. Read [Squash](#squash) first: its step 1 gives the argument of
+Phase 1, its steps 2 to 4 stand in for Phases 2 to 4, and Phase 5 runs the result.
+Its one message is printed before Phase 5, not asked about.
 
 ## Phase 0: Follow-ups
 
@@ -132,28 +142,63 @@ message rules — the backend rejects anything else:
 A `message` always names the commit that exists **after** that step: for a
 squash, that is the combined commit.
 
+## Squash
+
+1. **Argument of Phase 1.** `--range N`: `N`. Otherwise the branch: `origin/dev` when
+   it exists, else the remote default branch (`git rev-parse --abbrev-ref
+   origin/HEAD`). No remote, or on that branch itself: ask how far back to look, and
+   use `N`.
+
+2. **Targets.** From `plan.commits`: all of them for `--range`, else the commits whose
+   hash starts with a listed hash, whose subject matches the pattern, or that the
+   request names, the commit they fold into included. Fewer than two targets: say so
+   and stop. A listed hash outside the range: name it and stop.
+
+   The targets must be consecutive. The backend folds a `squash` into the commit
+   right above it, never across a kept commit: with `fixA, other, fixB` the second
+   fix would fold into `other`. When they are not, list the commits sitting between
+   them and stop.
+
+3. **Message.** Read each target with `git log -1 --format=%B <hash>` and compose one
+   message for the combined commit: a subject in the convention of
+   `git log --oneline -10`, then the bodies that still hold. Print all of it: the
+   plan shows its subject alone.
+
+4. **Steps.** One per commit of the range, in the order of `plan.commits`:
+
+   ```
+   pick         every commit outside the targets, message null
+   pick         the oldest target, message null
+   squash       every later target; message null, except the LAST one,
+                which carries the combined message
+   ```
+
 ## Phase 5: Execute
 
 ```
 run `printf '%s' '{"base": "{plan.base}", "steps": {steps_json}}' \
-  | "${CLAUDE_PLUGIN_ROOT}/scripts/rebase.ts" apply`
+  | "${CLAUDE_PLUGIN_ROOT}/scripts/rebase.ts" apply [--dry-run]`
 ```
 
-No question and no dry run before it: every action in the plan is an answer
-from Phase 3, the backend re-checks the plan against the branch before the
-first rewrite, and the backup branch it creates keeps the old history. The
-result carries `plan_text`, the visual plan: print it verbatim.
+With `--dry-run` in `$ARGUMENTS`, pass it through, print `plan_text` and stop.
+
+No question and no dry run otherwise: every action in the plan is an answer
+from Phase 3 or a squash the user asked for, the backend re-checks the plan
+against the branch before the first rewrite, and the backup branch it creates
+keeps the old history. The result carries `plan_text`, the visual plan: print it
+verbatim.
 
 On `ok: false`, report `error` and `detail`, then:
 
 ```
 plan-stale         the branch moved since Phase 1 — start over at Phase 1
 plan-invalid       the steps break a rule; detail says which. Fix them in
-                   Phase 4 and re-run this phase. Do not restart Phase 1:
-                   the plan is not stale and a fresh one repeats the fault.
+                   Phase 4 or in Squash and re-run this phase. Do not restart
+                   Phase 1: the plan is not stale and a fresh one repeats the
+                   fault.
 base-not-ancestor  the base is not behind HEAD; that is a transplant, not an
                    edit. Start over at Phase 1 to get a real base.
-invalid-plan       the JSON is malformed — rebuild it in Phase 4
+invalid-plan       the JSON is malformed — rebuild it in Phase 4 or in Squash
 ```
 
 Those four fire before the backup exists, so the branch is untouched. The
@@ -161,7 +206,7 @@ outcomes below come after it:
 
 ```
 if result.ok == true:
-  Report: {result.commits} commits now on the branch, backup at
+  Report: {result.commits} commits now since the base, backup at
   {result.backup_ref}. Add: delete it with `git branch -D {backup_ref}` once
   the history looks right.
 
