@@ -49,8 +49,10 @@ wait for the answers. They aim the full-size plan: every option is a different t
 a smaller or phased version of the request. With no such choice, say in one line how you
 read the request and go on.
 
-When no one can answer (a scheduled task, `claude -p`, a question tool that is missing or
-refused), take your recommended answers as assumptions and go on.
+A question left without an answer takes your recommended one, as an assumption. A user who
+declined it or let it pass is still there, and step 6 waits for their confirmation. A
+session is unattended only when it has no user: a scheduled task, `claude -p`, no question
+tool.
 
 ### 2. Place the rung
 
@@ -113,8 +115,8 @@ and kill date if experimental, the irreversible actions that wait for the user's
 and the definition of done as a checklist of objective evidence: tests, screenshots,
 benchmarks, telemetry. Then offer in one line to run it, starting with the missing checks,
 or to adjust the rung or constraints first. Run it only after the user confirms, under
-[Run rules](#run-rules). When no one can answer, run it at once and leave the irreversible
-actions undone.
+[Run rules](#run-rules). In an unattended session, run it at once and leave the
+irreversible actions undone.
 
 With `--prompt`, read [handoff.md](handoff.md) and write the prompt it describes instead.
 
@@ -129,8 +131,8 @@ With `--prompt`, read [handoff.md](handoff.md) and write the prompt it describes
   weakening, skipping, editing or re-baselining a check, or by hard-coding results, leave
   it unshipped, log it to `IMPOSSIBLE.md` as in [Log mode](#log-mode), and continue with
   the rest.
-- Final report: when no one could answer, its first lines are the assumptions you made, ahead
-  of the result. Then each done criterion with its evidence, every change outside the goal,
+- Final report: when you assumed answers, its first lines are those assumptions, ahead of
+  the result. Then each done criterion with its evidence, every change outside the goal,
   what remains, and last the access or information you lacked to do the work without the
   user (a credential, a log, a dashboard, a decision), each with what it would have allowed,
   or that nothing was missing.

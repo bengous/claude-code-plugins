@@ -63,11 +63,12 @@ and runs nothing until the user confirms. The final report ends with the access 
 information it lacked to do the work without the user.
 
 `--prompt` asks the same questions, then writes the prompt that runs the task, for an agent
-that has not seen the session. When no one can answer, as in a scheduled task or `claude -p`,
-it takes its recommended answers, runs without confirmation, leaves the irreversible actions
-undone and opens its report with those assumptions. `log` records a run that failed its
-checks in `IMPOSSIBLE.md` with its cause; `rerun` re-tests an open entry. User-invoked only,
-since it widens scope on purpose.
+that has not seen the session. A question you decline takes the recommended answer, and the
+run still waits for your confirmation. In a session with no user, a scheduled task or
+`claude -p`, it takes its recommended answers, runs without confirmation, leaves the
+irreversible actions undone and opens its report with those assumptions. `log` records a run
+that failed its checks in `IMPOSSIBLE.md` with its cause; `rerun` re-tests an open entry.
+User-invoked only, since it widens scope on purpose.
 
 ```bash
 /ambition add an index to the orders query
