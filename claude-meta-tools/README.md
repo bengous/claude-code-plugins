@@ -1,6 +1,7 @@
 # Claude Meta-Tools Plugin
 
-Meta tooling for Claude Code: write prompts that prompt better.
+Meta tooling for Claude Code: write prompts that prompt better, and the `/verify` that checks
+what they produced.
 
 Since 5.0.0 this plugin is prompt-focused. Instruction-file maintenance, research and
 fact-checking left it for two plugins [since retired](../archive/), `/explain` and
@@ -69,6 +70,28 @@ User-invoked only, since it widens scope on purpose.
 /ambition log           # record a failed run in IMPOSSIBLE.md
 /ambition rerun         # list the open IMPOSSIBLE.md entries and re-test one
 ```
+
+### `/verify-creator`
+
+Write the `/verify` of a product, so that an agent's "it's done" can be believed without
+retesting. It proposes the goal in one sentence and waits for your answer, plays the product
+in a throwaway copy, keeps only the traps it saw red on a real past bug, then hands two or
+three of those bugs and one sound change to agents that know nothing: each has to reach the
+right verdict with the skill alone.
+
+```text
+/claude-meta-tools:verify-creator             # the repository's product: writes /verify
+/claude-meta-tools:verify-creator apps/web    # one app of a monorepo: writes /verify-web
+```
+
+Run it again on a product that has one: it keeps the goal, replays each command and each
+trap, and changes only what is false.
+
+Claude Code ships two neighbours. `/run-skill-generator` records how to launch and drive an
+app, and the bundled `/verify` can record the recipe that worked for it: this skill builds on
+the first and adds what neither does, a goal you agreed to, traps from the product's own
+history and the trial on real bugs. See
+[Run and verify your app](https://code.claude.com/docs/en/skills#run-and-verify-your-app).
 
 ## Which brief
 
