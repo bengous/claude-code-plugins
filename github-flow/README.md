@@ -34,7 +34,7 @@ Closes #N.
 <sub>Written by <model></sub>
 ```
 
-`skills/pr/references/bodies/` holds a worked body for a fix, a feature, a UI change and a change across modules.
+`skills/pr/references/bodies/` holds a worked body for a fix, a feature, a flow, a UI change and a change across modules.
 
 The body repeats no CI check, which the pull request shows; its **Proof** shows each run of the change, the command and what it returned: a new test red on the base and green on the branch, a parser run on generated inputs, each assertion an edited test changed. `skills/pr/scripts/check-pr.ts` holds the structure of that shape as a contract, and the skill runs it on the body before it publishes; what the prose says is the review's to judge. It imports only `node:` modules, so `skills/pr/` copied whole into another repository runs it there.
 
@@ -58,7 +58,7 @@ A repository sets its own caps in `.github/github-flow.json`, found from the cur
 
 A hot branch, a large diff or a change to authentication, permissions, secrets, input parsing or a tool guard, is reviewed before the body is written, so the body describes the final head: `/code-review` against the base, and `plugin-dev:skill-reviewer` when a `SKILL.md` or an agent changes. Any other branch leaves the review to the pull request's own. The body recaps no review: the reviews live on the pull request.
 
-The view follows the kind of change: pseudocode as a diff for logic, a call tree for runtime control flow, a tree diff for moved directories, a component tree for UI structure, a Mermaid `flowchart TB` for a topology. A change that moves a flow, a state or who acts at a step shows that flow before and after, two Mermaid diagrams ahead of any other view, and `check-pr.ts` refuses a diagram after another view or a **Before** diagram with no **After**; a change that moves no flow, but whose decision hangs on a relation (who calls whom, in what order, where a piece of data goes, which state follows which), gets one diagram of it, and a text, a value or a local fix gets none. `scripts/tree-diff.ts origin/<base>` prints the tree diff: a directory moved, added or deleted whole is one line. `skills/pr/references/` holds a worked example of each view and the Mermaid traps measured on GitHub; a body with a diagram is checked at a phone's width in a browser that can open the PR, else on a local page that draws it as GitHub does, and a diagram that still does not read after two rounds becomes a text view. The menu of views and some of its wording come from Dex Horthy's `show-me` and Matt Pocock's `pr`, both MIT: `skills/pr/CREDITS.md`.
+The view follows the kind of change: pseudocode as a diff for logic, a call tree for runtime control flow, a tree diff for moved directories, a component tree for UI structure, a Mermaid `flowchart TB` for a topology. A change that moves a flow, a state or who acts at a step shows that flow before and after, two Mermaid diagrams ahead of any other view, and `check-pr.ts` refuses a diagram after another view or a **Before** diagram with no **After**; a change that moves no flow, but whose decision hangs on a relation (who calls whom, in what order, where a piece of data goes, which state follows which), gets one diagram of it, and a text, a value or a local fix gets none. `scripts/tree-diff.ts origin/<base>` prints the tree diff: a directory moved, added or deleted whole is one line. `skills/pr/references/` holds a worked example of each view and the Mermaid traps measured on GitHub; a body with a diagram is checked at a phone's width in a browser that can open the PR, else on a local page that draws it as GitHub does, and a diagram that still does not read after two rounds becomes a text view. An HTML page attached to the pull request, GitHub's *pull request artifact*, is published only when the user asks for one, as `skills/pr/references/html-page.md` says: a reader sees it once they turned the preview on, so the body stands without it. The menu of views and some of its wording come from Dex Horthy's `show-me` and Matt Pocock's `pr`, both MIT: `skills/pr/CREDITS.md`.
 
 A visual change proves itself with a Before/After pair of stills under **Proof**: the agent captures both states with the session's browser tool when none is given, and `gh pr create --attach '<capture dir>/before.png#alt'` uploads them from a `mktemp -d` directory outside the repository; the alt text names what the reader sees. The footer is followed by `<!-- opened_by: <session id> -->`, joined by `<!-- updated_by: <session id> -->` on an update, so the session behind a PR is found with `claude --resume <id>` whether or not it had a plan; inside a subagent the id is the parent session's.
 
@@ -165,7 +165,8 @@ The hook matches the whole command with two regexes, with no git or network call
 
 ## Requirements
 
-- GitHub CLI (`gh`) authenticated
+- GitHub CLI (`gh`) authenticated, 2.99.0 or later for `pr` to attach images
+- The `gh pr-artifact` extension (`gh extension install github/gh-pr-artifact`), for an HTML page of `pr` only
 - The `gh stack` extension (`gh extension install github/gh-stack`), v0.3.0 or later, for `stacked-prs` only
 - The `git` plugin, for `commit-push-pr` only
 
