@@ -54,6 +54,9 @@ and keep the commands that worked.
   of writing it again. Where opening the product is a job of its own (services,
   an env file, a desktop window) and nothing records it, ask the user to type
   `/run-skill-generator`, which you can't start, and build on what it writes.
+- Build what people receive. Where the CI or the release uses other versions,
+  fonts or settings than this machine, the verdict comes from a build with
+  theirs: the local one can hide a flaw the published product shows.
 - Give each tool a case it must refuse: a wrong address, a stopped server, a
   failed build that leaves the last result in place. One that still reports a
   success is repaired in the repository, beside the skill, or left out.
@@ -75,7 +78,7 @@ the next agent can copy.
 A **trap** is a way this product really broke that a normal look misses. List
 the fixes to what people met, from the commits, the reverts and the issues, and
 note how far back you read. For each one, undo the fix in a copy, code alone,
-and build:
+and build as people receive it:
 
 - The build or a test refuses it: no trap.
 - Otherwise open the product and write the check that is red with the bug and
