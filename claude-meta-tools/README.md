@@ -9,10 +9,6 @@ fact-checking left it for two plugins [since retired](../archive/), `/explain` a
 moved to [understanding](../understanding/), `/prompt-health` is covered by the native
 `/claude-api prompt-audit`, `/prompt-coach` and `/dump-system-prompt` were dropped (the npm
 package ships a native binary since Claude Code 2.1.113, so there is no `cli.js` to parse).
-The release after 7.1.0 replaced `/ambition`'s three directions (altitude, depth, range) with
-the 2x–100x ladder: the checks to build first, and the prompt that runs the scaled task.
-The release after 8.0.0 runs the scaled task in the current session by default; `--prompt` writes
-the prompt.
 
 ## Skills
 
@@ -54,30 +50,30 @@ and [How the Claude Code team thinks about verification](https://claude.dev/blog
 
 ### `/ambition`
 
-Scale a task, plan, roadmap or backlog to 10x–100x, only as fast as its checks can follow.
-It reads what it can find by itself, then asks at most three questions, each with a
-recommended answer, and only when the answer would change the plan; a clear request gets
-none. It places the request on a 2x / 5x / 10x / 100x ladder, divides the estimate by about
-thirty to sort the blockers into real, inherited and missing checks, picks a play (end-to-end
-by default), names the checks to build first, then offers to run it in the current session,
-and runs nothing until the user confirms. The final report ends with the access or
-information it lacked to do the work without the user.
-
-`--prompt` asks the same questions, then writes the prompt that runs the task, for an agent
-that has not seen the session. A question you decline takes the recommended answer, and the
-run still waits for your confirmation. In a session with no user, a scheduled task or
-`claude -p`, it takes its recommended answers, runs without confirmation, leaves the
-irreversible actions undone and opens its report with those assumptions. `log` records a run
-that failed its checks in `IMPOSSIBLE.md` with its cause; `rerun` re-tests an open entry.
-User-invoked only, since it widens scope on purpose.
+Go past what you would have thought to ask. A model's first idea is everybody's, and what a
+conversation already said pulls the next ideas back to it. So the ideas come from a separate
+`claude -p` that gets your want and nothing else, asked three times, each time forbidding the
+ideas it already has. This session then tries them on your real files and brings you one, short
+enough to read in ten seconds. Say it leaves you cold and the next one comes; say what you like
+in it and the search goes on from there. It asks one question at a time, as long as an answer
+would change the plan, and builds nothing before you say go.
 
 ```bash
 /ambition add an index to the orders query
-/ambition               # no arguments: the task discussed in this session
-/ambition --prompt add an index to the orders query   # write the prompt for another agent
-/ambition log           # record a failed run in IMPOSSIBLE.md
-/ambition rerun         # list the open IMPOSSIBLE.md entries and re-test one
+/ambition               # no arguments: the last thing you said you wanted in this session
+/ambition --prompt add an index to the orders query   # end on a prompt for another agent
 ```
+
+The report of a run ends with the access or information it lacked to do the work without you,
+and a part that could pass only by weakening a check is left out and logged in
+`IMPOSSIBLE.md`. With no user in the session (`claude -p`), nobody can take an idea: it builds
+what was asked on the answers it would bet on, leaves the irreversible actions undone, opens its
+report on what it assumed and ends it on the idea it would have brought. User-invoked only,
+since it widens scope on purpose.
+
+`scripts/far-ideas.ts` in the skill gets the ideas: it reads a brief on stdin, starts `claude` with
+`--safe-mode` and no tool, and keeps the ideas in a temporary file, which `--taken <file>` goes on
+from. It needs `bun` and a signed-in `claude` on the PATH.
 
 ### `/verify-creator`
 
