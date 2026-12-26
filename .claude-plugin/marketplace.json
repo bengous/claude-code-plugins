@@ -96,7 +96,7 @@
     },
     {
       "name": "claude-meta-tools",
-      "description": "Hand off intent with meta-prompt, delegate verifiable outcomes with mission, or expand the scope with ambition",
+      "description": "Hand off intent with meta-prompt, delegate verifiable outcomes with mission, expand the scope with ambition, or keep AI slop out of product UI with deslop-ui",
       "version": "9.0.0",
       "author": {
         "name": "Augustin BENGOLEA",
