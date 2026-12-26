@@ -25,7 +25,7 @@ A curated marketplace of Claude Code plugins for development workflow automation
 | [repo-bootstrap](repo-bootstrap/) | 1.0.6 | One-shot repo setup: the dev-trunk/main-release linear model, branches migrated to submodules with GitHub Actions sync |
 | [code-quality](code-quality/) | 2.1.0 | Code quality and cleanup commands for maintaining clean, maintainable code |
 | [clean-comments](clean-comments/) | 1.1.6 | Audit and clean code comments: protects why/constraint comments, hunts comments that lie |
-| [claude-meta-tools](claude-meta-tools/) | 9.0.0 | Hand off intent with meta-prompt, delegate verifiable outcomes with mission, expand the scope with ambition, or write a product's /verify and prove it on its past bugs with verify-creator |
+| [claude-meta-tools](claude-meta-tools/) | 9.0.0 | Hand off intent with meta-prompt, delegate verifiable outcomes with mission, expand the scope with ambition, write a product's /verify and prove it on its past bugs with verify-creator, or keep AI slop out of product UI with deslop-ui |
 | [claude-settings-manager](claude-settings-manager/) | 2.0.1 | Manage Claude Code settings with JSONC support |
 | [agents-bridge](agents-bridge/) | 1.12.7 | Bridge to the OpenAI Codex CLI for cross-model collaboration |
 | [understanding](understanding/) | 1.3.0 | Understand a topic, a bug, a Claude Code workflow, or the last reply: minimal explanations, root-cause diagnosis, execution traces, layered recaps |

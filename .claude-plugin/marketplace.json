@@ -96,7 +96,7 @@
     },
     {
       "name": "claude-meta-tools",
-      "description": "Hand off intent with meta-prompt, delegate verifiable outcomes with mission, expand the scope with ambition, or write a product's /verify and prove it on its past bugs with verify-creator",
+      "description": "Hand off intent with meta-prompt, delegate verifiable outcomes with mission, expand the scope with ambition, write a product's /verify and prove it on its past bugs with verify-creator, or keep AI slop out of product UI with deslop-ui",
       "version": "9.0.0",
       "author": {
         "name": "Augustin BENGOLEA",

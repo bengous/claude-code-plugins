@@ -1,9 +1,9 @@
 # Claude Meta-Tools Plugin
 
 Meta tooling for Claude Code: write prompts that prompt better, and the `/verify` that checks
-what they produced.
+what they produced, and keep AI slop out of the product UI Claude builds.
 
-Since 5.0.0 this plugin is prompt-focused. Instruction-file maintenance, research and
+5.0.0 focused this plugin on prompts: instruction-file maintenance, research and
 fact-checking left it for two plugins [since retired](../archive/), `/explain` and
 `/troubleshoot` for [understanding](../understanding/). 6.0.0 narrowed it to `/meta-prompt`: `/explain-workflow`
 moved to [understanding](../understanding/), `/prompt-health` is covered by the native
@@ -77,6 +77,21 @@ User-invoked only, since it widens scope on purpose.
 /ambition --prompt add an index to the orders query   # write the prompt for another agent
 /ambition log           # record a failed run in IMPOSSIBLE.md
 /ambition rerun         # list the open IMPOSSIBLE.md entries and re-test one
+```
+
+### `/deslop-ui`
+
+One test for the screens people work in, what could the user no longer do or decide without this
+element, and the four reflexes that produce slop: filling, decorating, narrating, stopping at the
+happy path. Asked to clean a screen up, Claude fixes style, copy and layout, and asks before it
+removes data or a control. Asked to build or change one, it holds its own work to the test and
+names the slop around it without touching it. User-invoked only. Not meant for a landing page,
+whose job is a visual identity.
+
+```bash
+/deslop-ui src/pages/billing.tsx
+/deslop-ui add an invite form to the members page
+/deslop-ui              # no arguments: the screen discussed in this session
 ```
 
 ### `/verify-creator`
