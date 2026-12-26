@@ -21,11 +21,8 @@ fast as the checks can follow.
 2. `log`: a run failed its check or hit a wall. Write the entry to `IMPOSSIBLE.md`.
 3. `rerun [entry]`: re-test an open entry of `IMPOSSIBLE.md`.
 
-`--prompt` anywhere in an upgrade's input is a flag, not part of the task: step 5 writes a
+`--prompt` anywhere in an upgrade's input is a flag, not part of the task: step 6 writes a
 prompt for another agent instead of running the task here.
-
-In a codebase, read the relevant files, tests, CI and backlog first, so every constraint,
-check and path is real.
 
 ## Rules
 
@@ -37,9 +34,27 @@ check and path is real.
 
 ## Upgrade mode
 
-Write steps 1 to 4 as short lists, then step 5.
+Settle step 1, write steps 2 to 5 as short lists, then step 6.
 
-### 1. Place the rung
+### 1. Settle the reading
+
+In a codebase, read the relevant files, tests, CI and backlog, so every constraint, check
+and path is real. Then find the choices that would change the plan and that only the user
+can make: the outcome they want, who it serves, which constraint binds. A constraint the
+user did not state, and that part of the plan would rest on, is one of them, even written
+in the repo: ask whether it counts here, with "it does not" among the options.
+
+Ask them in one `AskUserQuestion` call, three at most, your recommended answer first, and
+wait for the answers. They aim the full-size plan: every option is a different target, none
+a smaller or phased version of the request. With no such choice, say in one line how you
+read the request and go on.
+
+A question left without an answer takes your recommended one, as an assumption. A user who
+declined it or let it pass is still there, and step 6 waits for their confirmation. A
+session is unattended only when it has no user: a scheduled task, `claude -p`, no question
+tool.
+
+### 2. Place the rung
 
 - 2x, the same work faster. Bottleneck: review.
 - 5x, parallel streams without handoffs. Bottleneck: coordination.
@@ -50,7 +65,7 @@ Write steps 1 to 4 as short lists, then step 5.
 Say where the request sits, the user's human-speed anchor, and your own reflex to pad the
 timeline or soften the scope.
 
-### 2. Why not tomorrow
+### 3. Why not tomorrow
 
 Divide the stated or implied duration by about thirty. This is a diagnostic, not a promise.
 Ask what would have to be true to hit that date, and sort each blocker:
@@ -61,7 +76,7 @@ Ask what would have to be true to hit that date, and sort each blocker:
 | Inherited | multi-round design docs, fixed QA weeks, ceremonies, sequential handoffs, the agent's own estimate | Sized for human speed. Cut or bypass. |
 | Missing check | no way to know it worked, too much to review, no sandbox, no evals | Build first. This is the real ceiling. |
 
-### 3. Pick the play
+### 4. Pick the play
 
 Pick the play that fits the scope, or combine two. Without a clear fit, use end-to-end.
 
@@ -78,7 +93,7 @@ Pick the play that fits the scope, or combine two. Without a clear fit, use end-
 - New competitor (roadmap): what would a two-person team starting today with agents build
   to take your users, what would it not build, and which pain would it remove?
 
-### 4. Design the checks first
+### 5. Design the checks first
 
 Before feature code, specify for this project, with real commands, files, flags or metrics:
 
@@ -92,7 +107,7 @@ Before feature code, specify for this project, with real commands, files, flags 
 
 Name every missing check that must exist before the main build.
 
-### 5. Run it here, or hand it off
+### 6. Run it here, or hand it off
 
 Without `--prompt`, the run stays in this session. State the goal at the target rung as
 the whole outcome, the guardrails (what must not break, flag or rollback, success threshold
@@ -100,7 +115,8 @@ and kill date if experimental, the irreversible actions that wait for the user's
 and the definition of done as a checklist of objective evidence: tests, screenshots,
 benchmarks, telemetry. Then offer in one line to run it, starting with the missing checks,
 or to adjust the rung or constraints first. Run it only after the user confirms, under
-[Run rules](#run-rules).
+[Run rules](#run-rules). In an unattended session, run it at once and leave the
+irreversible actions undone.
 
 With `--prompt`, read [handoff.md](handoff.md) and write the prompt it describes instead.
 
@@ -115,8 +131,11 @@ With `--prompt`, read [handoff.md](handoff.md) and write the prompt it describes
   weakening, skipping, editing or re-baselining a check, or by hard-coding results, leave
   it unshipped, log it to `IMPOSSIBLE.md` as in [Log mode](#log-mode), and continue with
   the rest.
-- Final report: each done criterion with its evidence, every change outside the goal, and
-  what remains.
+- Final report: when you assumed answers, its first lines are those assumptions, ahead of
+  the result. Then each done criterion with its evidence, every change outside the goal,
+  what remains, and last the access or information you lacked to do the work without the
+  user (a credential, a log, a dashboard, a decision), each with what it would have allowed,
+  or that nothing was missing.
 
 ## Log mode
 
