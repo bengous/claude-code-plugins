@@ -6,11 +6,12 @@
 # runs it again at the start of a session whose cache ran another revision of it.
 #
 # It installs what a session cannot install for itself: the system packages of PACKAGES, mise, and the github-flow
-# plugin, which a cloud session does not install from .claude/settings.json as a local one does. The tools of the
-# mise.toml beside this file need the clone: .claude/hooks/cloud-tools.sh installs them when a session starts.
+# plugin, which a cloud session does not install from .claude/settings.json as a local one does.
 #
-# It also writes the user settings of the sessions: the hooks a project's thread runs, since it reads none of
-# .claude/settings.json, and neither a co-author line on commits nor a "Generated with" on pull requests.
+# A project's thread runs no Claude Code hook, neither those of .claude/settings.json nor those of its container's user
+# settings, so this also does what such a thread needs of them: it installs the tools of the mise.toml beside this
+# file, which .claude/hooks/cloud-tools.sh brings up to date when any other session starts, and gives the clones the
+# git pre-push hook that holds a thread to the verify skill.
 #
 # A non-zero exit keeps every session of the environment from starting, so a failure is logged to
 # ~/.cloud-env-setup.log and the script exits 0.
@@ -28,6 +29,10 @@ readonly PLUGIN="github-flow@bengous-plugins"
 
 readonly BIN_DIR="${HOME}/.local/bin"
 readonly MISE_CONFIG="${HOME}/.config/mise"
+# What git copies into the .git of each repository it creates or clones, where Ubuntu's git keeps it.
+readonly GIT_TEMPLATES="${GIT_TEMPLATE_DIR:-/usr/share/git-core/templates}"
+CLONE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+readonly CLONE
 WORKDIR="$(mktemp -d)"
 readonly WORKDIR
 trap 'rm -rf -- "${WORKDIR}"' EXIT
@@ -67,33 +72,19 @@ disable_tools = ["claude"]
 EOF
 }
 
-# `attribution` spelled out, not `false`, which would also drop the `Claude-Session` trailer of the commits:
-# conflict.yml knows a pull request of the factory by it.
-# The environment's cache also starts sessions on other repositories, which hold no thread-hook.sh to run.
-write_claude_settings() {
-  local hook settings="${HOME}/.claude/settings.json"
-  hook="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.claude/hooks" && pwd)/thread-hook.sh" || return 1
-  hook="[ ! -f '${hook}' ] || bash '${hook}'"
+# The clones claude.ai makes from the environment's cache take the hook from git's templates; `git init` gives it to the
+# clone this runs from, made before it, and replaces no hook that clone has.
+# The cache also starts sessions on other repositories, and on branches older than pre-push.sh.
+write_pre_push() {
+  local hook="${GIT_TEMPLATES}/hooks/pre-push"
 
-  cat >"${WORKDIR}/ours.json" <<EOF
-{
-  "attribution": { "commit": "", "pr": "" },
-  "hooks": {
-    "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "${hook} cloud-tools.sh", "timeout": 240 }] },
-      { "hooks": [{ "type": "command", "command": "${hook} require-verify.sh start" }] }
-    ],
-    "PostToolUse": [
-      { "matcher": "Skill", "hooks": [{ "type": "command", "command": "${hook} require-verify.sh record" }] }
-    ]
-  }
-}
+  mkdir -p "${hook%/*}" &&
+    cat >"${hook}" <<'EOF' &&
+#!/bin/sh
+[ ! -f .claude/hooks/pre-push.sh ] || exec bash .claude/hooks/pre-push.sh
 EOF
-
-  mkdir -p "${HOME}/.claude"
-  [[ -s ${settings} ]] || printf '{}\n' >"${settings}"
-  jq --slurp '.[0] * .[1]' "${settings}" "${WORKDIR}/ours.json" >"${WORKDIR}/settings.json" &&
-    cp "${WORKDIR}/settings.json" "${settings}"
+    chmod +x "${hook}" &&
+    git init --quiet "${CLONE}"
 }
 
 # What .claude/hooks/cloud-tools.sh compares with the file in the clone. Both sides digest the text without its final
@@ -107,14 +98,29 @@ write_revision() {
   printf '%s\n' "${sum%% *}" >"${HOME}/.cloud-env-setup.revision"
 }
 
+# Needs the recorded revision: cloud-tools.sh runs this script again when it finds another. It speaks of a failure
+# alone.
+install_tools() {
+  local said
+  said=$(PATH="${BIN_DIR}:${PATH}" CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR="${CLONE}" \
+    bash "${CLONE}/.claude/hooks/cloud-tools.sh") || return 1
+  [[ -n ${said} ]] || return 0
+  log "${said}"
+  return 1
+}
+
 main() {
   mkdir -p "${BIN_DIR}" "${MISE_CONFIG}"
   install_packages || log "FAILED  apt-get install ${PACKAGES[*]}"
   install_mise || log "FAILED  mise ${MISE_VERSION}: download or checksum"
   install_plugin || log "FAILED  plugin ${PLUGIN} from ${MARKETPLACE}"
-  write_claude_settings || log "FAILED  writing ${HOME}/.claude/settings.json"
+  write_pre_push || log "FAILED  the git pre-push hook, in ${GIT_TEMPLATES} or ${CLONE}"
   write_mise_settings || log "FAILED  writing ${MISE_CONFIG}/config.toml"
-  write_revision || log "FAILED  recording the script's revision: it does not run from a file"
+  if write_revision; then
+    install_tools || log "FAILED  the tools of ${CLONE}/.github/factory/mise.toml"
+  else
+    log "FAILED  recording the script's revision: it does not run from a file"
+  fi
   log "done"
 }
 

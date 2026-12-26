@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -129,6 +129,25 @@ describe("require-verify.sh stop", () => {
     expect((await hook("stop")).code).toBe(2);
 
     await git("commit", "--quiet", "--all", "-m", "change");
+
+    expect((await hook("stop")).code).toBe(2);
+  });
+
+  test("sees an edit of the same size, in the second git last read the file", async () => {
+    // The settings of a cloud session's git, which leave a file its size and the second of its date.
+    await git("config", "core.checkStat", "minimal");
+    await git("config", "core.trustctime", "false");
+
+    const second = new Date("2026-01-01T00:00:00Z");
+    const date = (path: string) => utimesSync(join(repo, path), second, second);
+
+    edit("src/cli.ts", "export const a = 1;\n");
+    date("src/cli.ts");
+    await git("commit", "--quiet", "--all", "-m", "change");
+    await hook("record", VERIFY);
+    edit("src/cli.ts", "export const a = 2;\n");
+    date("src/cli.ts");
+    date(".git/index");
 
     expect((await hook("stop")).code).toBe(2);
   });

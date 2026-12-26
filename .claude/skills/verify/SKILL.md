@@ -92,3 +92,13 @@ A session that starts with a message from `cloud-tools.sh` runs in an environmen
 ## 6. Report
 
 In the session's report: each command run and its result, with numbers (tests passed, exit codes), and what section 5 left unplayed. For a change with nothing to verify, the gates that ran, with their count. The pull request body repeats no suite or gate, which its checks show; its **Proof** shows the runs of section 4 and names what section 5 left unplayed (`github-flow/skills/pr/`).
+
+## 7. Record it
+
+Last, once sections 2 to 4 ran on the change as it now stands, from the repository's root:
+
+```bash
+bash .claude/hooks/require-verify.sh verified
+```
+
+It records the working tree as verified. In a cloud thread of a project, git holds the push of a commit whose tree is not recorded: commit the tree whole, and after a later edit run the sections it reaches again, then this. Never run it for a change those sections did not see. Outside a cloud session it does nothing.

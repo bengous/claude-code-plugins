@@ -19,7 +19,8 @@ mkdir -p "$state" || exit 0
 tree_now() {
   local scratch tree
   scratch=$(mktemp -d) || return 1
-  cp "$(git rev-parse --git-path index)" "$scratch/index" 2>/dev/null
+  # -p: git compares the contents of a file as recent as the index, which a copy dated now would hide.
+  cp -p "$(git rev-parse --git-path index)" "$scratch/index" 2>/dev/null
   tree=$(GIT_INDEX_FILE=$scratch/index git add -A . >/dev/null 2>&1 && GIT_INDEX_FILE=$scratch/index git write-tree 2>/dev/null)
   rm -rf "$scratch"
   [ -n "$tree" ] && printf '%s\n' "$tree"
