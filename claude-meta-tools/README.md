@@ -54,13 +54,20 @@ and [How the Claude Code team thinks about verification](https://claude.dev/blog
 ### `/ambition`
 
 Scale a task, plan, roadmap or backlog to 10x–100x, only as fast as its checks can follow.
-It places the request on a 2x / 5x / 10x / 100x ladder, divides the estimate by about thirty
-to sort the blockers into real, inherited and missing checks, picks a play (end-to-end by
-default), names the checks to build first, then offers to run it in the current session.
-`--prompt` writes instead the prompt that runs it, for an agent that has not seen the
-session. It runs nothing until the user confirms. `log` records a run
-that failed its checks in `IMPOSSIBLE.md` with its cause; `rerun` re-tests an open entry.
-User-invoked only, since it widens scope on purpose.
+It reads what it can find by itself, then asks at most three questions, each with a
+recommended answer, and only when the answer would change the plan; a clear request gets
+none. It places the request on a 2x / 5x / 10x / 100x ladder, divides the estimate by about
+thirty to sort the blockers into real, inherited and missing checks, picks a play (end-to-end
+by default), names the checks to build first, then offers to run it in the current session,
+and runs nothing until the user confirms. The final report ends with the access or
+information it lacked to do the work without the user.
+
+`--prompt` asks the same questions, then writes the prompt that runs the task, for an agent
+that has not seen the session. When no one can answer, as in a scheduled task or `claude -p`,
+it takes its recommended answers, runs without confirmation, leaves the irreversible actions
+undone and opens its report with those assumptions. `log` records a run that failed its
+checks in `IMPOSSIBLE.md` with its cause; `rerun` re-tests an open entry. User-invoked only,
+since it widens scope on purpose.
 
 ```bash
 /ambition add an index to the orders query
