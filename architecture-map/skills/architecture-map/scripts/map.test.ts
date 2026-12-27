@@ -444,6 +444,7 @@ describe("journeys", () => {
   test("an id that would not make an address, or is taken, stops the build", () => {
     expect(() => buildMap(GRAPH, journey([], "How-to"))).toThrow(MapError);
     expect(() => buildMap(GRAPH, journey([], "map"))).toThrow(MapError);
+    expect(() => buildMap(GRAPH, journey([], "2fa"))).toThrow("a letter first");
     expect(() =>
       buildMap(GRAPH, {
         journeys: [

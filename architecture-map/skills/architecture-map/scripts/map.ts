@@ -548,7 +548,7 @@ export function backedJourneys(
     // The id is the step's address in the page's URL: `#<id>-<step>`, beside `#map` and `#f-<file>`.
     if (!/^[a-z][a-z0-9]*$/u.test(id) || id === "map" || pages.some((page) => page.id === id))
       throw new MapError(
-        `journey ${quoted(id)}: an id is lowercase letters and digits, used once, and not "map"`,
+        `journey ${quoted(id)}: an id is lowercase letters and digits, a letter first, used once, and not "map"`,
       );
 
     let measured = 0;

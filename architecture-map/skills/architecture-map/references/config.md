@@ -151,7 +151,7 @@ A view in lanes answers "who acts, and when?", where a tree answers "what depend
 
 | Key | Meaning |
 |---|---|
-| `id` | Lowercase letters and digits. It is the address of the journey, `#merge`, and of its steps, `#merge-2`. |
+| `id` | Lowercase letters and digits, a letter first; used once, and not `map`. It is the address of the journey, `#merge`, and of its steps, `#merge-2`. |
 | `label` | The question, on its button. |
 | `lead` | One sentence that answers it before the first step. |
 | `from`, `to` | Files of the map, or pieces. |
