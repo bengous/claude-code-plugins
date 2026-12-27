@@ -189,6 +189,17 @@ export default defineConfig({
       },
     },
     {
+      // A plugin's workflow runs on globals its runtime alone provides (`args`, `agent`, `phase`),
+      // in plain JavaScript, the one language it takes: no type reaches them.
+      files: ["*/workflows/*.js"],
+      rules: {
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/strict-boolean-expressions": "off",
+      },
+    },
+    {
       // The source of every copy carries the lowest ceiling a copy answers to, agent-hooks/'s: a
       // module past it would fail the lint on a copy, which nobody edits.
       files: ["tools/platform/*.ts"],

@@ -35,6 +35,7 @@ const AGENT_KEYS = new Set([
   "isolation",
   "color",
   "initialPrompt",
+  "omitClaudeMd",
   "observer",
   "observerMessage",
   "observeSubagents",
