@@ -1,6 +1,6 @@
 # Git Plugin
 
-Local git for Claude Code, without an editor: commit, interactive rebase, squash, history re-signing. Nothing here reaches the network.
+Local git for Claude Code, without an editor: commit, interactive rebase and squash, history re-signing. Nothing here reaches the network.
 
 Its siblings own the rest: `github-flow` for anything through `gh`, `git-sweep` for branch and worktree cleanup, `repo-bootstrap` for one-shot repo setup.
 
@@ -9,11 +9,10 @@ Its siblings own the rest: `github-flow` for anything through `gh`, `git-sweep` 
 | Skill | Invocation | What it does |
 |-------|------------|--------------|
 | `commit` | `/git:commit [issue] [--no-close]` | Commits with a message that follows the repo's convention, and a `Closes #N` trailer when the argument or the branch name carries a number. |
-| `rebase` | `/git:rebase <branch\|N\|X..Y>` | Interactive rebase with a visual plan and reworked messages, no editor. |
-| `squash` | `/git:squash --pattern\|--hashes\|--range` | Squashes commits by pattern, hash list, or the last N, no editor. |
+| `rebase` | `/git:rebase <branch\|N\|X..Y>`, `/git:rebase --range\|--hashes\|--pattern` | Interactive rebase with a visual plan and reworked messages, or a squash of the last N commits, a hash list or a pattern, no editor. |
 | `gpg-sign-history` | `/git:gpg-sign-history` | GPG-signs the unsigned commits of the branch behind a backup branch, keeping every tree, author and date, and checks each new commit against the one it replaces. |
 
-`commit`, `rebase` and `squash` invoke themselves when the request matches. `gpg-sign-history` runs only on `/git:gpg-sign-history`: it rewrites every SHA in its range, and each new signature carries the date it was made, which `git verify-commit --raw` shows.
+`commit` and `rebase` invoke themselves when the request matches. `gpg-sign-history` runs only on `/git:gpg-sign-history`: it rewrites every SHA in its range, and each new signature carries the date it was made, which `git verify-commit --raw` shows.
 
 ### Closing an issue
 
@@ -30,6 +29,9 @@ Interactive git rebase with visual planning and reworked commit messages.
 /git:rebase 5               # The last 5 commits (HEAD~5)
 /git:rebase main            # Every commit since the merge base with main
 /git:rebase abc123..def456  # Every commit since abc123
+/git:rebase --range 3       # Squash the last 3 commits, no question per commit
+/git:rebase --hashes abc123,def456
+/git:rebase --pattern '^(fixup|wip)' --dry-run
 /git:rebase continue        # After resolving a conflict
 /git:rebase skip            # Drop the commit that conflicts
 /git:rebase abort           # Undo the whole rebase
@@ -78,19 +80,14 @@ You choose one or write your own; nothing is applied without that answer.
 # Summary: 0 pick, 1 squash, 1 reword, 1 drop
 ```
 
-### `squash`
+**Squash:**
 
-Squash commits by pattern, by hash list, or the last N, without opening an editor. The same backend as `rebase` does the rewrite, so the backup branch, the plan check and the conflict follow-ups (`/git:rebase continue|skip|abort`) are the same. The targets must be consecutive: the backend folds a commit into the one right above it, never across a kept commit. `--dry-run` prints the plan and rewrites nothing.
+`--range`, `--hashes` and `--pattern` fold commits into the oldest of them and ask nothing per commit: Claude writes the combined message and prints it. The targets must be consecutive: a commit folds into the one right above it, never across a kept commit. `--dry-run` prints the plan and rewrites nothing. This was `/git:squash` until the two merged.
 
 ## Requirements
 
 - Git 2.23+ (`git switch`)
 - Clean working directory for rebase operations
-
-## See also
-
-`commit-push-pr` chains `commit` and then `pr`; it lives in `github-flow`, next to
-the `pr` skill it calls.
 
 ## License
 

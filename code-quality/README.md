@@ -1,48 +1,26 @@
 # Code Quality Plugin
 
-Code quality and cleanup commands for maintaining clean, maintainable code.
+Turn a mistake that must not come back into a control that fails on it.
 
-## Commands
+## Skill: `correct`
 
-### `/code-quality:clean-pr-comments`
+```bash
+/code-quality:correct                 # the mistake the session just corrected
+/code-quality:correct <mistake, commit or review finding>
+```
 
-Review PR comments: fix bad naming, preserve necessary context.
+The skill tries architecture, types, a lint whose error names the fix, a test, then a hook, and
+writes an instruction only for a judgment call; each control is proven red on the past error and
+keeps it as a fixture. It also starts on its own when you say a mistake must not happen again. The
+idea comes from the `correct` skill of
+[pstack](https://github.com/cursor/plugins/tree/main/pstack) (MIT, Lauren Tan), rewritten for oxlint,
+strict TypeScript, Bun tests and Claude Code hooks.
 
-### `/code-quality:lint-audit`
+## What left this plugin
 
-Audit a Biome/ESLint rule: research best practices, analyze violations, generate a fix
-strategy.
-
-### `/code-quality:clean-comments` — moved
-
-Moved to the [clean-comments](../clean-comments/) plugin in 2.0.0, where it became a
-skill with a four-action grid, a mechanical path probe, and a hunter agent for
-repo-wide audits.
-
-## Skills
-
-### verify-no-regressions
-
-Verify no behavioral regressions after implementation: spawns parallel subagents for
-semantic diff review while the test suite runs. Moved here from claude-meta-tools in 1.5.0.
-
-### correct
-
-Turn a mistake that must not recur into a control that fails on it. The skill tries
-architecture, types, a lint whose error names the fix, a test, then a hook, and writes an
-instruction only for a judgment call; each control is proven red on the past error and keeps
-it as a fixture. The idea comes from the `correct` skill of
-[pstack](https://github.com/cursor/plugins/tree/main/pstack) (MIT, Lauren Tan), rewritten
-for oxlint, strict TypeScript, Bun tests and Claude Code hooks.
-
-## Philosophy
-
-Good code should be self-documenting. Comments should only exist when:
-1. The code does something non-obvious that can't be refactored to be clearer
-2. There's important context (like why a magic number has that specific value)
-3. You're defining a contract/interface that others will implement
-
-Everything else is noise that becomes stale and misleading over time.
+- `clean-comments` is its own plugin since 2.0.0: [clean-comments](../clean-comments/).
+- `clean-pr-comments`, `lint-audit` and `verify-no-regressions` are in
+  [the archive](../archive/code-quality-legacy/), with what replaces each.
 
 ## Installation
 

@@ -9,14 +9,13 @@ GitHub lifecycle for Claude Code through `gh`: agent-ready issues, review-ready 
 | `issue` | `/github-flow:issue [--dry-run] [number] <request>` | Writes or rewrites an issue as the goal and how to tell it is reached: a problem in two lines, a *Done when* visual of testable situations, *Not this*, and only when the session already holds context, the author's leads folded. `skills/issue/scripts/check-issue.ts` refuses any other shape before it is published. |
 | `pr` | `/github-flow:pr [--dry-run] [image.png#alt ...] [notes]` | Settles the branch's open decisions, reviews a hot branch, writes a short body in a fixed shape, checks it with `scripts/check-pr.ts`, pushes it and opens or updates its PR; images go up through `gh --attach`. |
 | `triage` | `/github-flow:triage [--dry-run] [number\|url]` | Verifies an issue or PR against the current code, gives a one-word verdict with proof, then closes or comments as the verdict fixes; valid work is reported, not implemented. Manual. |
-| `commit-push-pr` | `/github-flow:commit-push-pr [issue] [images] [notes]` | Chains `git:commit` then `github-flow:pr`. |
 | `stacked-prs` | `/github-flow:stacked-prs [subcommand \| symptom]` | Runs a stack of PRs with `gh stack`: the cycle, the rules the CLI does not enforce, the landing one layer at a time with no history rewritten in a repository with the factory gate (`.github/factory/`), the repair table, and a worktree per layer cut from the top of the stack with its handoff symlinked in. |
 
-`issue`, `pr` and `stacked-prs` invoke themselves when the request matches. `triage` and `commit-push-pr` run only on an explicit call: each one closes or pushes, and "check issue 12" must not close issue 12.
+`issue`, `pr` and `stacked-prs` invoke themselves when the request matches. `triage` runs only on an explicit call: "check issue 12" must not close issue 12.
 
 No skill asks before it publishes, closes or merges: an orchestrating agent has nobody to answer. A PR body asks nothing either and leaves nothing open: with a user in the session, `pr` puts the branch's open decisions to them before publishing; without one, it settles them and writes the ones a reader would ask about under **Decided**, so a subagent never blocks on a question. `--dry-run` does the whole job and prints what would be sent instead of sending it; rerun without it to send.
 
-`github-flow` depends on the `git` plugin, installed with it.
+`commit-push-pr` is in [the archive](../archive/github-flow-legacy/), and `github-flow` no longer installs the `git` plugin it needed.
 
 ### PR shape
 
@@ -167,7 +166,6 @@ The hook matches the whole command with two regexes, with no git or network call
 
 - GitHub CLI (`gh`) authenticated
 - The `gh stack` extension (`gh extension install github/gh-stack`), v0.3.0 or later, for `stacked-prs` only
-- The `git` plugin, for `commit-push-pr` only
 
 ## License
 
