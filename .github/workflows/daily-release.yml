@@ -2,7 +2,7 @@ name: Daily release
 # dev's green head reaches the plugins' users with one approval of the owner: scripts/release.ts raises the version of
 # each plugin changed since main in one pull request, whose page says what it publishes and what to look at first. Once
 # he approved it, with his human-approved label or his ok on the brief that lists it, and its checks are green, it
-# merges it, moves main there and publishes the tags and the GitHub Releases. The factory's App writes all of it: what a
+# merges it, moves main there and publishes the tags and the release's page. The factory's App writes all of it: what a
 # workflow's own GITHUB_TOKEN writes starts no workflow, so no check would run. Anything red, or no approval while the
 # run waits, leaves main where it is, and a later run starts again.
 # GitHub serves a schedule a few times a day at hours it chooses, whatever its cron: this one asks every hour, and

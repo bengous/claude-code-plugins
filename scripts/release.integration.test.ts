@@ -21,6 +21,7 @@ import {
   describeDryRun,
   describePlan,
   type DryRun,
+  dryRun,
   dryRunJson,
   folded,
   type MergeStop,
@@ -40,6 +41,7 @@ import {
   type SourceDir,
 } from "./releasing/check-plugin-bumps.ts";
 import { type Gh, ghCli, type WaitLimits } from "./releasing/ci-wait.ts";
+import { pageOf, type TagName } from "./releasing/release-page.ts";
 import {
   loadPlan,
   localDate,
@@ -67,6 +69,8 @@ let savedPath = "";
 let savedClaudeCode: string | undefined;
 
 const DATE = localDate(new Date(2026, 9, 20));
+
+const FACTS = { date: DATE, url: "https://github.example/o/r" };
 
 const SLOW = 30_000;
 
@@ -173,7 +177,7 @@ function context(
   mergeLimits = MERGE_LIMITS,
   writer: Writer = OWNER,
 ): Context {
-  return { gh, limits: { timeoutMs: 1000, pollMs: 10 }, mergeLimits, say, writer };
+  return { gh, limits: { timeoutMs: 1000, pollMs: 10 }, mergeLimits, say, writer, page: FACTS };
 }
 
 interface FakePull {
@@ -671,7 +675,14 @@ describe("a release", () => {
       "",
       `Tags    vellum-v0.2.1 on ${setThree.slice(0, 7)}, with the sections 0.2.1 - 2026-09-26, 0.2.0 - 2026-09-26`,
     ]);
-    expect(release(repo, head, tags)).toEqual({ kind: "released", tags });
+
+    const page = pageOf(
+      repo,
+      { shipped: shipped(), head, ...FACTS },
+      tags.map((tag) => ({ ...tag, summary: "the a module" })),
+    );
+
+    expect(release(repo, head, tags, page)).toEqual({ kind: "released", tags, page });
     expect(git(repo, "rev-parse", "vellum-v0.2.1^{commit}")).toBe(setThree);
     expect(setTwo).not.toBe(setThree);
     expect(tagMessage("vellum-v0.2.1")).toBe(
@@ -679,8 +690,26 @@ describe("a release", () => {
     );
     expect(git(origin, "rev-parse", "refs/tags/vellum-v0.2.1^{commit}")).toBe(setThree);
     expect(git(origin, "rev-parse", "refs/heads/main")).toBe(head);
+    // One GitHub Release for the move of main, whatever it tags.
+    expect(git(origin, "rev-parse", "refs/tags/release-2026-10-20^{commit}")).toBe(head);
+    expect(tagMessage("release-2026-10-20")).toBe(page?.notes ?? "no page");
     expect(readFileSync(ghLog, "utf8")).toBe(
-      "release create vellum-v0.2.1 --verify-tag --title vellum 0.2.1 --notes-from-tag\n",
+      "release create release-2026-10-20 --verify-tag --latest --title Release 2026-10-20 --notes-from-tag\n",
+    );
+  });
+
+  test("a tag that fails names what is left to do by hand, the page and its text included", () => {
+    refuseOnOrigin("refs/tags/vellum-v0.2.0");
+    manifest("vellum", "0.2.0");
+    changelog("vellum", "0.2.0", "0.1.0");
+    const head = commit("feat(vellum): two");
+    const outcome = release(repo, head, plannedTags(repo, shipped(), head), PAGE);
+
+    expect(outcome).toMatchObject({ kind: "tag-failed", step: "push the tag" });
+    expect(git(origin, "rev-parse", "refs/heads/main")).toBe(head);
+    expect(git(repo, "tag", "--list")).toBe("vellum-v0.2.0");
+    expect(reportOf(outcome).text).toEndWith(
+      "Finish that step by hand, then any tag after it. Last, the release's page, \"Release 2026-10-20\" on the tag release-2026-10-20 of main's head:\n\nPlugins: 1 updated.\n\n## New features\n\n- **vellum** 0.18.0",
     );
   });
 
@@ -692,7 +721,7 @@ describe("a release", () => {
     changelog("vellum", "2.0.0", "1.9.0", "0.1.0");
     const head = commit("feat(vellum)!: two");
 
-    expect(release(repo, head, plannedTags(repo, shipped(), head)).kind).toBe("released");
+    expect(release(repo, head, plannedTags(repo, shipped(), head), null).kind).toBe("released");
     expect(tagMessage("vellum-v2.0.0")).toBe(
       "## 2.0.0 - 2026-09-26\n\n### Added\n\n- Change 2.0.0.",
     );
@@ -732,7 +761,7 @@ describe("a release", () => {
     const tags = plannedTags(repo, shipped(), head);
 
     expect(tags).toEqual([]);
-    expect(release(repo, head, tags)).toEqual({ kind: "released", tags: [] });
+    expect(release(repo, head, tags, null)).toEqual({ kind: "released", tags: [], page: null });
     expect(git(repo, "tag", "--list")).toBe("");
   });
 
@@ -742,7 +771,7 @@ describe("a release", () => {
     manifest("vellum", "0.2.0");
     changelog("vellum", "0.2.0", "0.1.0");
     const head = commit("feat(vellum): two");
-    const outcome = release(repo, head, plannedTags(repo, shipped(), head));
+    const outcome = release(repo, head, plannedTags(repo, shipped(), head), null);
 
     expect(outcome).toHaveProperty("kind", "push-refused");
     expect(git(repo, "tag", "--list")).toBe("");
@@ -928,8 +957,46 @@ describe("a release with bumps", () => {
         '{"name":"other","version":"1.0.1"}',
       );
       expect(said.filter((line) => line.includes("past the plan's"))).toEqual([]);
+      expect(git(origin, "rev-parse", "refs/tags/release-2026-10-20^{commit}")).toBe(head);
+      expect(tagMessage("release-2026-10-20")).toContain(
+        "- **vellum** [0.2.0](https://github.example/o/r/blob/vellum-v0.2.0/vellum/CHANGELOG.md): the a module",
+      );
       expect(outcome).toHaveProperty("kind", "released");
       expect(worktreeCount()).toBe(1);
+    },
+    SLOW,
+  );
+
+  test(
+    "publishes the page the dry run showed, of versions set already and of bumps still to come",
+    async () => {
+      manifest("other", "2.0.0");
+      changelog("other", "2.0.0", "1.0.0");
+      commit("feat(other): b, its bump folded in");
+      write("vellum/a.ts", "a\n");
+      commit("feat(vellum): a");
+      pushDev();
+      answerVellumMinor();
+
+      const { plan, page, sealed } = await dryRun(repo, null, FACTS, () => {});
+
+      expect(plan.bumps.map(({ name }): string => name)).toEqual(["vellum"]);
+      expect(page?.notes.split("\n")).toEqual(
+        expect.arrayContaining([
+          "Plugins: 2 updated. A version links to its changelog.",
+          "- **vellum** [0.2.0](https://github.example/o/r/blob/vellum-v0.2.0/vellum/CHANGELOG.md): the a module",
+          "- **other** [2.0.0](https://github.example/o/r/blob/other-v2.0.0/other/CHANGELOG.md)",
+        ]),
+      );
+
+      const approved = loadPlan(repo, sealed.digest);
+      const outcome = await ship(repo, approved, context(github(approve).gh));
+
+      expect(outcome).toMatchObject({ kind: "released", page });
+      expect(reportOf(outcome)).toEqual({
+        text: 'released vellum-v0.2.0\nreleased other-v2.0.0\npublished the page "Release 2026-10-20" on release-2026-10-20',
+        exit: 0,
+      });
     },
     SLOW,
   );
@@ -1979,6 +2046,7 @@ describe("a release with bumps", () => {
     expect(await ship(repo, plan, context(ciGh("success", asked)))).toEqual({
       kind: "released",
       tags: [],
+      page: null,
     });
     expect(asked[0]).toContain(`head_sha=${target}&event=push`);
     expect(git(origin, "rev-parse", "refs/heads/main")).toBe(target);
@@ -2087,6 +2155,13 @@ function semver(text: string): Semver {
   return checked;
 }
 
+const PAGE = {
+  // SAFETY: the brand states a tag's name; this one is a literal of the test.
+  tag: "release-2026-10-20" as TagName,
+  title: "Release 2026-10-20",
+  notes: "Plugins: 1 updated.\n\n## New features\n\n- **vellum** 0.18.0",
+};
+
 function drafted(bumps: readonly PlannedBump[]): DryRun {
   // SAFETY: the brand states a commit id; this one is a literal of the test.
   const target = "b".repeat(40) as CommitId;
@@ -2095,6 +2170,7 @@ function drafted(bumps: readonly PlannedBump[]): DryRun {
     // SAFETY: as above.
     plan: { shipped: "a".repeat(40) as CommitId, target, bumps },
     tags: [],
+    page: PAGE,
     costUsd: 0.034,
     sealed: {
       path: join(repo, ".git", "release-plan", `${target}.json`),
@@ -2166,7 +2242,27 @@ describe("the dry-run's output", () => {
         },
       ],
       tags: [],
+      page: PAGE,
     });
+  });
+
+  test("shows the release's page before it is published", () => {
+    expect(describeDryRun(repo, drafted([bump]))).toContain(
+      [
+        "Page    Release 2026-10-20, on release-2026-10-20",
+        "  │ Plugins: 1 updated.",
+        "  │",
+        "  │ ## New features",
+        "  │",
+        "  │ - **vellum** 0.18.0",
+      ].join("\n"),
+    );
+  });
+
+  test("says so when the release publishes no page", () => {
+    expect(describeDryRun(repo, { ...drafted([]), page: null })).toContain(
+      "\nPage    none: no plugin updated, added or removed\n",
+    );
   });
 
   test("folds a long line on spaces, a list item's continuation under its text", () => {
@@ -2488,7 +2584,7 @@ describe("a release the factory's App writes", () => {
         expect.arrayContaining(["app-token refs/heads/main", "app-token refs/tags/vellum-v0.2.0"]),
       );
       expect(readFileSync(join(root, "gh-tokens.log"), "utf8")).toStartWith(
-        "app-token release create vellum-v0.2.0 ",
+        "app-token release create release-2026-10-20 ",
       );
       expect(hub.pulls[0]?.body).toContain(
         "- [#41](https://github.example/o/r/pull/41) A pane\n  - The gate's classifier: a new default for its users\n  - Not played: the live session\n",

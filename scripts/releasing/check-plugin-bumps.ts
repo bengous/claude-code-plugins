@@ -82,11 +82,13 @@ export interface Unbumped {
 }
 
 interface CatalogFile {
+  readonly name?: string;
   readonly plugins: { readonly name?: string; readonly source: string }[];
 }
 
 interface ManifestFile {
   readonly version?: string;
+  readonly description?: string;
   readonly types?: string;
 }
 
@@ -229,6 +231,20 @@ export function catalogAt(repo: PluginDir, commit: CommitId): readonly CatalogEn
     ),
     source: sourceDirOf(entry.source, where),
   }));
+}
+
+/** The name users add after a plugin's, `<plugin>@<marketplace>`. */
+export function marketplaceAt(repo: PluginDir, commit: CommitId): string {
+  const { name } = jsonAt<CatalogFile>(repo, commit, CATALOG);
+
+  if (name === undefined || name === "") throw new Error(`${CATALOG} at ${commit} has no name`);
+
+  return name;
+}
+
+/** The `description` of `source`'s `plugin.json`; empty when it has none. */
+export function descriptionAt(repo: PluginDir, commit: CommitId, source: SourceDir): string {
+  return jsonAt<ManifestFile>(repo, commit, `${source}/${MANIFEST}`).description ?? "";
 }
 
 export function versionAt(repo: PluginDir, commit: CommitId, source: SourceDir): Version {

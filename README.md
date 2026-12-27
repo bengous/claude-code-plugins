@@ -14,7 +14,8 @@ A curated marketplace of Claude Code plugins for development workflow automation
 /plugin install <plugin-name>@bengous-plugins
 ```
 
-`#main` is the release branch. Without it the marketplace follows `dev`, the repository's default branch, where plugins change between two releases.
+`#main` is the release branch. Without it the marketplace follows `dev`, the repository's default branch, where plugins change between two releases. Each release has one page under
+[Releases](https://github.com/bengous/claude-code-plugins/releases): the plugins it updates, adds and removes.
 
 ## Available Plugins
 

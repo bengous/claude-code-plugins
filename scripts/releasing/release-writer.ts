@@ -1,6 +1,6 @@
 /**
  * Who a release writes as: its pull request and the merge, the push of `main`, the tags and the
- * Releases. The owner, on his machine, with his own `git` and `gh`; or the factory's GitHub App, in
+ * release's page. The owner, on his machine, with his own `git` and `gh`; or the factory's GitHub App, in
  * `daily-release.yml`, whose writes start workflows where a workflow's own `GITHUB_TOKEN` starts none:
  * without the App, no check would run on the release pull request, nor on the commit it leaves on dev.
  */
