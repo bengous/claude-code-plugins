@@ -73,7 +73,8 @@ since it widens scope on purpose.
 
 `scripts/far-ideas.ts` in the skill gets the ideas: it reads a brief on stdin, starts `claude` with
 `--safe-mode` and no tool, and keeps the ideas in a temporary file, which `--taken <file>` goes on
-from. It needs `bun` and a signed-in `claude` on the PATH.
+from. It needs `bun` and a signed-in `claude` on the PATH. Each search is three Opus calls on your
+usage, whatever model the session runs on.
 
 ### `/deslop-ui`
 
