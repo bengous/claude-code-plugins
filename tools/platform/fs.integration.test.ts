@@ -15,6 +15,7 @@ import { pathToFileURL } from "node:url";
 import { isHeld, rename } from "./fs.ts";
 import type { Argv } from "./process.ts";
 import { run } from "./process.ts";
+import { isErrno } from "./pure.ts";
 
 const BUN = process.execPath;
 
@@ -89,6 +90,16 @@ function wholePayloadIn(file: string, wholes: ReadonlyMap<string, string>): stri
   const content = readFileSync(file, "utf8");
 
   return wholes.get(content) ?? `torn (${content.length} bytes)`;
+}
+
+/**
+ * Whether a read fell in the middle of a replacement, which Windows lets a reader see and POSIX
+ * never does: the file refused as held, or no file at its path. The second lasts up to 650 ms, once
+ * in tens of thousands of renames, with one writer as with eight, and with the rename of POSIX
+ * semantics as with the one Bun makes, so `writeAtomic` cannot spare its readers from it.
+ */
+function isMidReplacement(cause: unknown): boolean {
+  return isHeld(cause) || (process.platform === "win32" && isErrno(cause, "ENOENT"));
 }
 
 function holdFolder(folder: string, holdMs: number): Promise<Child> {
@@ -183,7 +194,7 @@ describe("races between processes", () => {
         try {
           seen.add(wholePayloadIn(target, wholes));
         } catch (cause) {
-          if (!isHeld(cause)) throw cause;
+          if (!isMidReplacement(cause)) throw cause;
         }
 
         await Bun.sleep(1);
@@ -196,9 +207,15 @@ describe("races between processes", () => {
       writersDone.abort(),
     );
 
-    const [outcomes] = await Promise.all([exits, reading]);
+    try {
+      const [outcomes] = await Promise.all([exits, reading]);
 
-    expect(outcomes).toEqual(writers.map(() => ({ code: 0, stderr: "" })));
+      expect(outcomes).toEqual(writers.map(() => ({ code: 0, stderr: "" })));
+    } finally {
+      // A read that throws leaves the writers running, and Windows removes no folder they run in.
+      for (const writer of writers) writer.kill("SIGKILL");
+      await exits;
+    }
 
     const labels = new Set(wholes.values());
 

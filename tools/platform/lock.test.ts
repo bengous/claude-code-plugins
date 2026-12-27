@@ -82,6 +82,35 @@ describe("withLock", () => {
     expect(order).toEqual(["first in", "first out", "second in"]);
   });
 
+  test("a freeze of holder and waiter longer than timeoutMs is not a wait: the lock is still taken", async () => {
+    const lock = join(dir, "x.lock");
+    const thawed = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+
+    const holding = withLock(
+      lock,
+      () => {
+        entered.resolve();
+
+        return thawed.promise;
+      },
+      { timeoutMs: 500 },
+    );
+
+    await entered.promise;
+    const waiting = withLock(lock, () => Promise.resolve("ran"), { timeoutMs: 500 });
+    const outcome = Promise.allSettled([waiting]);
+
+    // The waiter is between two polls when the whole process stops, its holder with it.
+    await Bun.sleep(20);
+    Bun.sleepSync(700);
+    await Bun.sleep(100);
+    thawed.resolve();
+    await holding;
+
+    expect(await outcome).toEqual([{ status: "fulfilled", value: "ran" }]);
+  });
+
   test("a lock held past timeoutMs throws naming the file, the holder's pid and the age, and stays", async () => {
     const lock = join(dir, "x.lock");
     const since = new Date(Date.now() - 60_000).toISOString();
