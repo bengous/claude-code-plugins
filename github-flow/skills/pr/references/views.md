@@ -1,10 +1,12 @@
 # Views
 
-One worked example per row of the views table in `SKILL.md`, then the line a decision hangs on and the stills of a UI proof. Most come from bengous/arbre-genealogique-bengolea-src#76: 152 files, about 120 of them moved into `archive/`, a pipeline taken out of every tool, a data model changed. Its first body was six sections of prose; the shape below is what it should have led with. The call tree and the component tree come from Matt Pocock's `pr` and Dex Horthy's `show-me`: `../CREDITS.md`.
+One worked example per view; read the section the change needs. Contents: a flow, a relation, an architecture, a data model, moved directories, logic, a call tree, a component tree, contrasts that share no shape, a decision in the code, something a user sees.
+
+Most show one change of 152 files: about 120 of them moved into `archive/`, a pipeline taken out of every tool, a data model changed. The call tree and the component tree come from Matt Pocock's `pr` and Dex Horthy's `show-me`: `../CREDITS.md`.
 
 ## A flow: before and after
 
-A change that moves a flow, a state or who acts at a step shows the flow twice, first under **Start at**: `**Before**` then `**After**`, each a diagram, the delta coloured in the After. A `stateDiagram-v2` for states, a `sequenceDiagram` for who acts. The worked body: `bodies/flow.md`.
+In a whole body: `bodies/flow.md`.
 
 **Before**: the agent hands the review to the factory, and the owner learns nothing.
 
@@ -36,15 +38,15 @@ sequenceDiagram
 
 ## A relation the decision hangs on: one diagram
 
-No flow moves, but the reader decides on who calls whom, in what order, where a piece of data goes or which state follows which. One diagram of that relation comes first under **Start at**, the delta coloured, and one other view may follow it. The worked body: `bodies/cross-module.md`, where two scripts now read a plan through one function.
+In a whole body: `bodies/cross-module.md`, where two scripts now read a plan through one function.
 
 ## An architecture: the shape changes
 
-Nodes vanish and the flow reroutes. The body holds one view, the After: what replaced the old shape is in blue, what was archived is dashed, and the Before is what the issue describes. The legend comes first.
+A part goes with its links, and no flow moves. The body holds one diagram, of what stands after the change: what replaced the old shape is in blue, what was archived is dashed, and the shape before is what the issue describes. The legend comes first.
 
-Blue: new, or a new role. Dashed: archived. Rounded: a script; rectangle: a file.
+Blue: new, or a new role. Dashed: archived. Rounded: a script or a command; rectangle: a file; hexagon: a gate that blocks.
 
-**After**: the tree is the source, edited directly, and `verify` reads only it.
+The tree is the source, edited directly, and `verify` reads only it.
 
 ```mermaid
 flowchart TB
@@ -62,7 +64,7 @@ Read by `io.ts`, `validate.ts`, `normalize.ts`, `viz-payload.ts`, `gedcom.ts`.
 
 ## A data model: one view, the shape survives
 
-`Person` keeps its links; a union and two kinds of source are new. One diagram, the delta in blue.
+`Person` keeps its links; a union and two kinds of source are new. One diagram, the delta in blue. Rectangle: a record; rhombus: a union.
 
 ```mermaid
 flowchart TB
@@ -76,7 +78,7 @@ flowchart TB
 
 ## Moved directories: the tree diff
 
-`tree-diff.ts` on #76 prints 24 lines for 152 files. Trimmed to what the reader needs, `scripts/` opened on the one file that matters, each line commented:
+`tree-diff.ts` prints 24 lines for the 152 files. Trimmed to what the reader needs, `scripts/` opened on the one file that matters, each line commented:
 
 ```diff
 +archive/constitution/                # the pipeline, frozen, run by no tool
@@ -92,14 +94,13 @@ flowchart TB
 
 ## Logic: pseudocode as a diff
 
-The surrounding shape exists; only the lines that change are marked. From this plugin's own change of step 4:
+The surrounding shape exists; only the lines that change are marked:
 
 ```diff
- step 4
--  visible change    → Before/After pair
--  otherwise         → nothing
-+  visible change    → Before/After pair, a clip for a transition
-+  structural change → the smallest view that makes the key point clear
+ retry(request)
+-  a failure         → raise
++  a timeout         → wait, then send again, three times at most
++  any other failure → raise
 ```
 
 ## Runtime control flow: a call tree
@@ -176,4 +177,4 @@ The union words its own refusal, then hands back to the shared wording for every
 ![The language menu fits under the header](<capture dir>/after.png)
 ```
 
-These stills are the **Proof** of a UI change, not its view. `<capture dir>` is the absolute path of the directory the captures went to, outside the repo, the same string as in the `--attach` arguments. A transition gets a clip for the After, with its protocol line and its e2e test: `references/video.md`.
+`<capture dir>` is the absolute path given to `--attach`. A transition gets a clip for the After: `video.md`.

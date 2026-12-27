@@ -3,13 +3,17 @@
 A clip proves a transition: an animation, a navigation, a sequence of gestures. Two stills prove a
 state. Record only what a pair of images cannot show, three clips at most.
 
-Under **Proof**, each clip comes with a protocol line and the e2e test that asserts what it shows;
-`scripts/check-pr.ts` refuses a clip without them:
+Under **Proof**, a still comes first, then the clip, with a protocol line and the e2e test that
+asserts what it shows: a clip no test asserts proves one run. `scripts/check-pr.ts` refuses a clip
+without them. It takes no alt text, so that GitHub renders a player; the line above it says what to
+watch for:
 
 ```markdown
+The menu slides in under the header:
+
 ![](<capture dir>/after.mp4)
 
-Protocol: build `a1b2c3d`, viewport 393×830, page `/settings`, action open the language menu.
+Protocol: build `a1b2c3d`, viewport 393×727, page `/settings`, action open the language menu.
 Asserted by `e2e/settings.spec.ts`, `the language menu opens under the header`.
 ```
 
@@ -30,7 +34,7 @@ const { chromium, devices } = require(require.resolve('playwright', { paths: [pr
 const browser = await chromium.launch();
 const context = await browser.newContext({
     ...devices['Pixel 5'], // the descriptor carries viewport, hasTouch, isMobile and the UA
-    recordVideo: { dir: process.env.OUT, size: { width: 393, height: 830 } },
+    recordVideo: { dir: process.env.OUT, size: { width: 393, height: 727 } }, // the viewport of the descriptor,
 });
 const page = await context.newPage();
 
@@ -45,7 +49,7 @@ await context.close(); // the video is only flushed here
 await browser.close();
 ```
 
-Run it against the repo's dev server, then rename the random `*.webm` the context wrote.
+Run it against the repo's dev server, `PKG=<app> OUT=<capture dir> URL=<page> node record.mjs`, then rename the random `*.webm` the context wrote.
 
 ## Reusing a committed spec
 
@@ -69,7 +73,6 @@ films the flattened path, not the one the PR is about.
 |---|---|---|
 | Module resolution | The global cache wins over the repo copy, and its browsers are not installed | Resolve from the repo, as above |
 | `PKG` set to a monorepo root | `Cannot find package 'playwright'`: the dependency belongs to one workspace, not the root | Point it at the app that owns the dependency |
-| `reducedMotion` in `use` | Playwright neither types nor forwards it, so the value never reaches the browser | `page.emulateMedia({ reducedMotion })` |
 | A throwaway *spec* | Needs a `testMatch` entry, so it edits the repo config | Write a *script* instead |
 | `agent-browser record` | Its `set device` leaves `pointer: coarse` false, so a UI gated on touch never appears | Playwright device descriptors |
 | Video missing after the run | The file is written when the context closes | `await context.close()` before reading it |
@@ -79,8 +82,7 @@ films the flattened path, not the one the PR is about.
 
 `gh pr create|edit --attach <path>` uploads to GitHub's own store and rewrites the matching
 `![alt](<path>)` in the body. That is the only path that renders on a private repo: a
-`raw.githubusercontent.com` URL 404s for the image proxy, which cannot authenticate. Needs
-gh 2.99.0 or later.
+`raw.githubusercontent.com` URL 404s for the image proxy, which cannot authenticate.
 
 GitHub accepts `.mp4`, `.mov` and `.webm`, so the webm Playwright writes can be attached as is.
 Convert only to shrink it: `ffmpeg -i in.webm -vf scale=380:-2 -c:v libx264 -pix_fmt yuv420p

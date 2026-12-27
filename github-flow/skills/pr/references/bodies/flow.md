@@ -6,7 +6,7 @@ Closes #212.
 
 **Start at** `ready.integration.test.ts`, the cases under `unanswered thread`.
 
-Blue: new. Red: what the change takes out of the flow.
+Blue: new. Red: the round that should not start.
 
 **Before**: every ready starts a round.
 
@@ -42,6 +42,12 @@ stateDiagram-v2
 |---|---|---|
 | ready, one thread unanswered | round 1 of 3 runs | draft again, rounds still 0 |
 | ready, every thread answered | round 1 of 3 runs | round 1 of 3 runs |
+
+```console
+$ bun test ./ready.integration.test.ts -t 'unanswered thread'
+base 51d0b7e: exit 1, 1 pass, 1 fail
+change: exit 0, 2 pass, 0 fail
+```
 
 **Decided**
 
