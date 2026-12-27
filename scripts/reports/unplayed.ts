@@ -7,8 +7,7 @@
  *   bun ./scripts/reports/unplayed.ts [--days <n>]
  *
  * It reads the pull requests merged into `dev` in the last `--days` days (default 14), the releases aside, whose pages
- * quote the lines of the others. On trial until 5 January 2027: with no defect found through it by then, it goes, and
- * so does the paragraph of `CLAUDE.md`, *Waiting*, that names it.
+ * quote the lines of the others.
  */
 
 import { parseArgs } from "node:util";
