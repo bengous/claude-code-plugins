@@ -1,7 +1,7 @@
 /**
  * The map's logic, pure: a measured graph and a config in, the page's data and a report out.
  * The graph is what was measured (files, sizes, file-to-file links). The config says how to read it:
- * views (arrangements of the same files), bands, rules, annotations and copy. See references/config.md.
+ * views (arrangements of the same files), bands or lanes, rules, journeys and copy. See references/config.md.
  */
 
 import { globMatch, literalPrefix } from "./glob.ts";
@@ -14,7 +14,14 @@ export type Level = (typeof LEVEL)[VerdictName];
 
 export type GraphNode = { readonly path: string; readonly size: number };
 
-export type Link = readonly [from: string, to: string];
+/**
+ * How the first file of a link uses the second: `import` it, `run` it, or `name` its path. A `wake`
+ * is no use: the end of one workflow starts the other.
+ */
+export type LinkKind = "import" | "run" | "wake" | "name";
+
+/** `at` is the `path:line` that shows the link, when the extractor knows it. */
+export type Link = readonly [from: string, to: string, kind?: LinkKind, at?: string];
 
 export type Graph = {
   readonly root?: string;
@@ -53,12 +60,43 @@ export type NewFileConfig = { readonly path: string; readonly why?: string };
 
 export type Move = readonly [pattern: string, destination: string];
 
+/** One lane: who acts, and the files it holds in each phase, as globs. */
+export type LaneConfig = {
+  readonly label: string;
+  readonly role?: string;
+  /** The reader's own lane, drawn in the accent. */
+  readonly mine?: boolean;
+  readonly cells: Readonly<Record<string, readonly string[]>>;
+};
+
+/** Something on the way that is no file: a gesture, a page of another tool. */
+export type PieceConfig = { readonly label: string; readonly what?: string };
+
+export type StepConfig = {
+  readonly from: string;
+  readonly to: string;
+  readonly say: string;
+  readonly when?: string;
+  /** For a step no measured link backs: a file, and the text in it that shows the step. */
+  readonly proof?: readonly [path: string, text: string];
+};
+
+export type JourneyConfig = {
+  readonly id: string;
+  readonly label: string;
+  readonly lead?: string;
+  readonly steps: readonly StepConfig[];
+};
+
 export type ViewConfig = {
   readonly id: string;
   readonly label?: string;
   readonly moves?: readonly Move[];
   readonly new?: readonly NewFileConfig[];
   readonly bands?: readonly BandConfig[];
+  /** In place of `bands`: one row per lane, one column per phase. */
+  readonly phases?: readonly string[];
+  readonly lanes?: readonly LaneConfig[];
   readonly rules?: RulesConfig;
   readonly rulesText?: readonly string[];
   readonly roles?: Readonly<Record<string, string>>;
@@ -86,9 +124,13 @@ export type MapConfig = {
   readonly start?: string;
   readonly note?: string;
   readonly links?: readonly PageLink[];
+  readonly source?: string;
+  readonly keep?: readonly string[];
   readonly drop?: readonly DropRule[];
   readonly collapse?: readonly CollapseRule[];
   readonly splits?: Readonly<Record<string, readonly string[]>>;
+  readonly pieces?: Readonly<Record<string, PieceConfig>>;
+  readonly journeys?: readonly JourneyConfig[];
   readonly views?: readonly ViewConfig[];
   readonly viewLabel?: string;
   readonly strings?: Readonly<Record<string, string>>;
@@ -102,6 +144,26 @@ export type PageNode = {
   readonly gl?: string;
   readonly split?: readonly string[];
   readonly new?: string;
+  /** Its path, when no view places it: a use of it is still named. */
+  readonly p?: string;
+  /** A piece: its label and what it is. */
+  readonly piece?: readonly [label: string, what: string];
+};
+
+/** One step: node indexes, what happens, and the `path:line` that shows it (empty when unknown). */
+export type PageStep = {
+  readonly from: number;
+  readonly to: number;
+  readonly say: string;
+  readonly when: string;
+  readonly at: string;
+};
+
+export type PageJourney = {
+  readonly id: string;
+  readonly label: string;
+  readonly lead: string;
+  readonly steps: readonly PageStep[];
 };
 
 export type PageBand = {
@@ -110,12 +172,15 @@ export type PageBand = {
   readonly columns: boolean;
   readonly dirs: readonly string[];
   readonly rootLabel: string;
+  readonly mine: boolean;
 };
 
 export type PageView = {
   readonly id: string;
   readonly label: string;
   readonly bands: readonly PageBand[];
+  /** The columns of a view in lanes, whose bands are its lanes; null for a view of folders. */
+  readonly phases: readonly string[] | null;
   readonly roles: Readonly<Record<string, string>>;
   readonly layers: boolean;
   readonly judges: boolean;
@@ -142,6 +207,8 @@ export type PageData = {
     readonly start: number;
     readonly links: readonly PageLink[];
     readonly note: string;
+    /** The address a path follows to open its source, or nothing. */
+    readonly source: string;
   };
   readonly strings: Readonly<Record<string, string>>;
   readonly views: readonly PageView[];
@@ -149,6 +216,17 @@ export type PageData = {
   readonly place: readonly (readonly (Place | null)[])[];
   /** `[from, to, verdict in view 0, verdict in view 1, ...]`, node indexes and levels. */
   readonly edges: readonly (readonly number[])[];
+  /** For each edge, how the first file uses the second and the line that shows it. */
+  readonly proofs: readonly (readonly [kind: LinkKind, at: string])[];
+  /**
+   * The files left off the map that use a drawn one, near or far, so that the page never calls a
+   * file safe to change when they do. Their indexes follow the nodes'.
+   */
+  readonly off: {
+    readonly paths: readonly string[];
+    readonly edges: readonly (readonly [from: number, to: number])[];
+  };
+  readonly journeys: readonly PageJourney[];
 };
 
 export type ViewReport = {
@@ -159,9 +237,17 @@ export type ViewReport = {
   readonly worst: readonly (readonly [path: string, links: number])[];
 };
 
+export type JourneyReport = {
+  readonly id: string;
+  readonly steps: number;
+  /** Steps a measured link backs; a text in the code backs the others. */
+  readonly measured: number;
+};
+
 export type MapReport = {
   readonly files: number;
   readonly links: number;
+  readonly journeys: readonly JourneyReport[];
   readonly notes: readonly string[];
   readonly views: readonly ViewReport[];
 };
@@ -191,12 +277,42 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 type DrawnFiles = {
   readonly sizes: Map<string, number>;
   readonly edges: readonly Link[];
+  /** The uses that lead to a drawn file from one that is not. */
+  readonly off: readonly Link[];
   readonly groups: Map<string, Group>;
 };
 
-/** Drop and collapse files, then keep each link once, between two files still drawn. */
+/** The uses to follow back from the drawn files, those between two drawn files left out. */
+function offMapUses(uses: readonly Link[], drawn: ReadonlySet<string>): Link[] {
+  const byTarget = Map.groupBy(uses, ([, to]) => to);
+  const reached = new Set(drawn);
+  const off: Link[] = [];
+
+  // A Set grows while it is read, so this walks to the last user.
+  for (const file of reached) {
+    for (const use of byTarget.get(file) ?? []) {
+      reached.add(use[0]);
+
+      if (!drawn.has(use[0]) || !drawn.has(use[1])) off.push(use);
+    }
+  }
+
+  return off;
+}
+
+/** Keep, drop and collapse files, then keep each link once, between two files still drawn. */
 export function drawnFiles(graph: Graph, config: MapConfig, notes: string[]): DrawnFiles {
-  const sizes = new Map(graph.nodes.map((node) => [node.path, node.size] as const));
+  const { keep } = config;
+
+  const sizes = new Map(
+    graph.nodes
+      .filter(({ path }) => keep === undefined || keep.some((glob) => globMatch(glob, path)))
+      .map((node) => [node.path, node.size] as const),
+  );
+
+  for (const glob of keep ?? [])
+    if (!graph.nodes.some(({ path }) => globMatch(glob, path)))
+      notes.push(`keep ${quoted(glob)} matched no file`);
 
   for (const rule of config.drop ?? []) {
     const limit = rule.maxSize ?? Number.POSITIVE_INFINITY;
@@ -239,23 +355,29 @@ export function drawnFiles(graph: Graph, config: MapConfig, notes: string[]): Dr
     });
   }
 
-  const seen = new Set<string>();
-  const edges: Link[] = [];
+  const links = new Map<string, Link>();
 
-  for (const [rawFrom, rawTo] of graph.edges) {
+  for (const [rawFrom, rawTo, kind = "import", at = ""] of graph.edges) {
     const from = alias.get(rawFrom) ?? rawFrom;
     const to = alias.get(rawTo) ?? rawTo;
     const key = `${from}\n${to}`;
 
-    if (from === to || !sizes.has(from) || !sizes.has(to) || seen.has(key)) continue;
-    seen.add(key);
-    edges.push([from, to]);
+    if (from !== to && !links.has(key)) links.set(key, [from, to, kind, at]);
   }
+
+  const all = [...links.values()];
+  const drawn = new Set(sizes.keys());
 
   return {
     sizes,
     groups,
-    edges: edges.toSorted((a, b) => byCodePoint(a[0], b[0]) || byCodePoint(a[1], b[1])),
+    off: offMapUses(
+      all.filter(([, , kind]) => kind !== "wake"),
+      drawn,
+    ),
+    edges: all
+      .filter(([from, to]) => drawn.has(from) && drawn.has(to))
+      .toSorted((a, b) => byCodePoint(a[0], b[0]) || byCodePoint(a[1], b[1])),
   };
 }
 
@@ -339,6 +461,142 @@ export function resolveBands(
   };
 }
 
+/** What a glob holds before its first wildcard: the longer, the more precise. */
+const fixedLength = (glob: string): number => glob.replace(/[*?{].*$/u, "").length;
+
+/** The lanes of a view as bands, their columns its phases. Of the globs that match a file, the most precise places it. */
+export function resolveLanes(
+  view: ViewConfig,
+  lanes: readonly LaneConfig[],
+  paths: readonly (string | null)[],
+  notes: string[],
+): Resolved {
+  const phases = view.phases ?? [];
+  const where = `view ${quoted(view.id)}`;
+
+  if (phases.length === 0) throw new MapError(`${where}: lanes need "phases", the columns`);
+
+  if (view.bands !== undefined || view.rules !== undefined)
+    throw new MapError(`${where}: a view in lanes takes no "bands" and no "rules"`);
+
+  const cells = lanes.flatMap((lane, row) =>
+    Object.entries(lane.cells).flatMap(([phase, globs]) => {
+      const column = phases.indexOf(phase);
+
+      if (column === -1)
+        throw new MapError(
+          `${where}: lane ${quoted(lane.label)} names an unknown phase ${quoted(phase)}`,
+        );
+
+      return globs.map((glob) => ({ glob, slot: [row, column] as const }));
+    }),
+  );
+
+  const precise = cells.toSorted((a, b) => fixedLength(b.glob) - fixedLength(a.glob));
+  const hits = new Set<string>();
+
+  const slots = paths.map((path): Slot | null => {
+    const cell = path === null ? undefined : precise.find(({ glob }) => globMatch(glob, path));
+
+    if (cell !== undefined) hits.add(cell.glob);
+
+    return cell?.slot ?? null;
+  });
+
+  const stray = paths.filter((path, position) => path !== null && slots[position] === null);
+  const idle = cells.flatMap(({ glob }) => (hits.has(glob) ? [] : [glob]));
+
+  if (stray.length > 0) {
+    const more = stray.length > 8 ? ` and ${stray.length - 8} more` : "";
+
+    notes.push(
+      `${where}: ${stray.length} file(s) in no lane, left out: ${stray.slice(0, 8).join(", ")}${more}`,
+    );
+  }
+
+  if (idle.length > 0) notes.push(`${where}: lane globs that place no file: ${idle.join(", ")}`);
+
+  return {
+    slots,
+    bands: lanes.map(({ label, role = "" }) => ({ label, role, dirs: phases, columns: true })),
+  };
+}
+
+/** The text of a file of the measured tree, or null when it cannot be read. */
+export type ReadSource = (path: string) => string | null;
+
+type BackedJourneys = {
+  readonly pages: readonly PageJourney[];
+  readonly reports: readonly JourneyReport[];
+};
+
+/**
+ * The journeys as the page plays them. Each step stands on a measured link, or on a text its proof
+ * still finds in the code: with neither, the build stops, so a map never tells what the code no longer does.
+ */
+export function backedJourneys(
+  journeys: readonly JourneyConfig[],
+  edges: readonly Link[],
+  index: ReadonlyMap<string, number>,
+  read: ReadSource,
+): BackedJourneys {
+  const links = new Map(edges.map((link) => [`${link[0]}\n${link[1]}`, link] as const));
+  const pages: PageJourney[] = [];
+  const reports: JourneyReport[] = [];
+
+  for (const { id, label, lead = "", steps } of journeys) {
+    // The id is the step's address in the page's URL: `#<id>-<step>`, beside `#map` and `#f-<file>`.
+    if (!/^[a-z][a-z0-9]*$/u.test(id) || id === "map" || pages.some((page) => page.id === id))
+      throw new MapError(
+        `journey ${quoted(id)}: an id is lowercase letters and digits, used once, and not "map"`,
+      );
+
+    let measured = 0;
+
+    const backed = steps.map((step, position): PageStep => {
+      const where = `journey ${quoted(id)}, step ${position + 1} (${step.from} -> ${step.to})`;
+      const from = index.get(step.from);
+      const to = index.get(step.to);
+
+      if (from === undefined || to === undefined)
+        throw new MapError(
+          `${where}: ${quoted(from === undefined ? step.from : step.to)} is not on the map`,
+        );
+
+      const base = { from, to, say: step.say, when: step.when ?? "" };
+      const link = links.get(`${step.from}\n${step.to}`);
+
+      if (link !== undefined) {
+        measured += 1;
+
+        return { ...base, at: link[3] ?? "" };
+      }
+
+      if (step.proof === undefined)
+        throw new MapError(`${where}: no measured link backs it, and it states no proof`);
+
+      const [path, text] = step.proof;
+      const source = read(path);
+
+      if (source === null)
+        throw new MapError(
+          `${where}: cannot read ${quoted(path)}; pass the measured tree as --root`,
+        );
+
+      const line = source.split("\n").findIndex((each) => each.includes(text));
+
+      if (line === -1) throw new MapError(`${where}: ${path} no longer says ${quoted(text)}`);
+
+      return { ...base, at: `${path}:${line + 1}` };
+    });
+
+    pages.push({ id, label, lead, steps: backed });
+    reports.push({ id, steps: steps.length, measured });
+  }
+
+  return { pages, reports };
+}
+
 function contractBand(bands: readonly BandConfig[], ref: number | string): number {
   if (Number.isInteger(ref)) {
     const at = Number(ref);
@@ -399,10 +657,10 @@ export function judge(rules: Judge, from: Place, to: Place): Level {
   return LEVEL.ok;
 }
 
-/** The page's data and the build report. Throws a MapError when the config contradicts itself. */
-export function buildMap(graph: Graph, config: MapConfig): BuiltMap {
+/** The page's data and the build report. Throws a MapError when the config contradicts itself or the code. */
+export function buildMap(graph: Graph, config: MapConfig, read: ReadSource = () => null): BuiltMap {
   const notes: string[] = [];
-  const { sizes, edges, groups } = drawnFiles(graph, config, notes);
+  const { sizes, edges, off, groups } = drawnFiles(graph, config, notes);
   const order = [...sizes.keys()].toSorted((a, b) => byCodePoint(a, b));
   const index = new Map(order.map((path, position) => [path, position] as const));
   const splits = config.splits ?? {};
@@ -440,6 +698,14 @@ export function buildMap(graph: Graph, config: MapConfig): BuiltMap {
     }
   }
 
+  const pieces = Object.entries(config.pieces ?? {});
+
+  for (const [id, piece] of pieces) {
+    if (index.has(id)) throw new MapError(`the piece ${quoted(id)} has the path of a file`);
+    index.set(id, nodes.length);
+    nodes.push({ s: 0, piece: [piece.label, piece.what ?? ""] });
+  }
+
   const views: PageView[] = [];
   const judges: Judge[] = [];
   const place: (Place | null)[][] = [];
@@ -452,6 +718,7 @@ export function buildMap(graph: Graph, config: MapConfig): BuiltMap {
     const paths: (string | null)[] = [
       ...order.map((path) => movedPath(path, moves, hits)),
       ...Array.from(newIndex, () => null),
+      ...pieces.map(([id]) => (view.lanes === undefined ? null : id)),
     ];
 
     for (const item of view.new ?? []) {
@@ -481,7 +748,11 @@ export function buildMap(graph: Graph, config: MapConfig): BuiltMap {
         );
     }
 
-    const { bands, slots } = resolveBands(view, paths, notes);
+    const { bands, slots } =
+      view.lanes === undefined
+        ? resolveBands(view, paths, notes)
+        : resolveLanes(view, view.lanes, paths, notes);
+
     const rules = view.rules ?? {};
 
     judges.push({
@@ -498,13 +769,15 @@ export function buildMap(graph: Graph, config: MapConfig): BuiltMap {
     const pageView: Mutable<PageView> = {
       id: view.id,
       label: view.label ?? view.id,
-      bands: bands.map((band) => ({
+      bands: bands.map((band, position) => ({
         label: band.label ?? "",
         role: band.role ?? "",
         columns: band.columns === true,
         dirs: band.dirs,
         rootLabel: band.rootLabel ?? "",
+        mine: view.lanes?.[position]?.mine === true,
       })),
+      phases: view.lanes === undefined ? null : (view.phases ?? []),
       roles: view.roles ?? {},
       layers: rules.layers === true,
       judges:
@@ -546,9 +819,16 @@ export function buildMap(graph: Graph, config: MapConfig): BuiltMap {
     });
   }
 
-  const pageEdges: number[][] = [];
+  for (const [position, path] of order.entries()) {
+    const node: Mutable<PageNode> | undefined = nodes[position];
 
-  for (const [from, to] of edges) {
+    if (node !== undefined && place.every((view) => view[position] === null)) node.p = path;
+  }
+
+  const pageEdges: number[][] = [];
+  const proofs: (readonly [LinkKind, string])[] = [];
+
+  for (const [from, to, kind = "import", at = ""] of edges) {
     const source = index.get(from);
     const target = index.get(to);
 
@@ -558,13 +838,26 @@ export function buildMap(graph: Graph, config: MapConfig): BuiltMap {
       const a = place[view]?.[source];
       const b = place[view]?.[target];
 
-      return a === null || a === undefined || b === null || b === undefined
+      // The rules speak of imports: a file may start or name another across any border.
+      return kind !== "import" || a === null || a === undefined || b === null || b === undefined
         ? LEVEL.ok
         : judge(rules, a, b);
     });
 
     pageEdges.push([source, target, ...levels]);
+    proofs.push([kind, at]);
   }
+
+  const offPaths = [...new Set(off.flatMap(([from, to]) => [from, to]))].filter(
+    (path) => !index.has(path),
+  );
+
+  const anyIndex = new Map([
+    ...index,
+    ...offPaths.map((path, position) => [path, nodes.length + position] as const),
+  ]);
+
+  const journeys = backedJourneys(config.journeys ?? [], edges, index, read);
 
   const startId = config.start ?? views.at(-1)?.id;
   const found = views.findIndex((view) => view.id === startId);
@@ -579,17 +872,27 @@ export function buildMap(graph: Graph, config: MapConfig): BuiltMap {
       start: startIndex,
       links: config.links ?? [],
       note: config.note ?? "",
+      source: config.source ?? "",
     },
     strings: config.strings ?? {},
     views,
     nodes,
     place,
     edges: pageEdges,
+    proofs,
+    off: {
+      paths: offPaths,
+      edges: off.map(([from, to]) => [anyIndex.get(from) ?? -1, anyIndex.get(to) ?? -1]),
+    },
+    journeys: journeys.pages,
   };
 
   const report: MapReport = {
-    files: nodes.filter((node) => node.new === undefined && node.g === undefined).length,
+    files: nodes.filter(
+      (node) => node.new === undefined && node.g === undefined && node.piece === undefined,
+    ).length,
     links: pageEdges.length,
+    journeys: journeys.reports,
     notes,
     views: reportViews.map((view, position) => {
       const counts: [number, number, number] = [0, 0, 0];
@@ -670,6 +973,11 @@ export function reportLines(report: MapReport): string[] {
       );
     }
   }
+
+  for (const { id, steps, measured } of report.journeys)
+    lines.push(
+      `  journey ${quoted(id)}: ${steps} step(s), ${measured} on a measured link, ${steps - measured} on a text of the code`,
+    );
 
   return lines;
 }

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -22,7 +22,7 @@ function scratch(): string {
   return dir;
 }
 
-test("the demo builds into a page and a preview, and reports both views", () => {
+test("the demo builds into a page and a preview, and reports its views and its journey", () => {
   const dir = scratch();
   const out = join(dir, "nested", "map.html");
   const preview = join(dir, "preview.html");
@@ -46,6 +46,11 @@ test("the demo builds into a page and a preview, and reports both views", () => 
   expect(stdout).toContain("29 files, 67 links");
   expect(stdout).toContain('view "today": ok 54, warn 5, bad 8');
   expect(stdout).toContain('view "proposal": ok 58, warn 9, bad 0; 9 file(s) moved, 20 stay');
+  expect(stdout).toContain('view "moments": ok 67, warn 0, bad 0');
+  expect(stdout).toContain(
+    'journey "order": 7 step(s), 7 on a measured link, 0 on a text of the code',
+  );
+  expect(stdout).not.toContain("note:");
   expect(readFileSync(out, "utf8")).toStartWith("<title>Shop site plan</title>");
   expect(existsSync(preview)).toBe(true);
 });
@@ -64,4 +69,128 @@ test("a config error is one line on stderr and exit 1", () => {
 
   expect(run.exitCode).toBe(1);
   expect(run.stderr.toString()).toStartWith("build: cannot read the graph");
+});
+
+const ISOLATED = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+
+/** A tree where a workflow starts a script that imports another and opens a page of GitHub. */
+function shipTree(): string {
+  const dir = scratch();
+
+  mkdirSync(join(dir, ".github", "workflows"), { recursive: true });
+  mkdirSync(join(dir, "scripts"));
+  writeFileSync(
+    join(dir, ".github", "workflows", "ship.yml"),
+    "name: ship\non: push\njobs:\n  ship:\n    steps:\n      - run: |\n          # bun scripts/old.ts\n          bun scripts/ship.ts\n",
+  );
+  writeFileSync(
+    join(dir, "scripts", "ship.ts"),
+    'import { tag } from "./tag.ts";\n\nawait fetch(`/repos/${tag}/releases`);\n',
+  );
+  writeFileSync(join(dir, "scripts", "tag.ts"), 'export const tag = "v1";\n');
+  writeFileSync(join(dir, "scripts", "old.ts"), "export {};\n");
+
+  return dir;
+}
+
+function script(name: string, ...args: readonly string[]) {
+  const run = Bun.spawnSync(["bun", join(HERE, name), ...args], { env: ISOLATED });
+
+  return { code: run.exitCode, out: run.stdout.toString(), err: run.stderr.toString() };
+}
+
+const SHIP_CONFIG = {
+  source: "https://example.test/blob/{sha}/",
+  pieces: { "github/release": { label: "The release" } },
+  views: [
+    {
+      id: "ship",
+      phases: ["Push", "Release"],
+      lanes: [
+        { label: "Scripts", cells: { Push: [".github/**"], Release: ["scripts/**"] } },
+        { label: "GitHub", cells: { Release: ["github/*"] } },
+      ],
+    },
+  ],
+  journeys: [
+    {
+      id: "ship",
+      label: "How does it ship?",
+      steps: [
+        { from: ".github/workflows/ship.yml", to: "scripts/ship.ts", say: "A push starts it." },
+        {
+          from: "scripts/ship.ts",
+          to: "github/release",
+          say: "It opens the release.",
+          proof: ["scripts/ship.ts", "/releases`"],
+        },
+      ],
+    },
+  ],
+};
+
+test("a tree is measured, its workflow linked, and each step shows its line at the commit", () => {
+  const tree = shipTree();
+  const work = scratch();
+  const graph = join(work, "graph.json");
+  const config = join(work, "map.config.json");
+  const page = join(work, "map.html");
+  const build = ["--graph", graph, "--config", config, "--root", tree, "--out", page];
+
+  const git = (...args: readonly string[]) =>
+    Bun.spawnSync(["git", ...args], { cwd: tree, env: ISOLATED })
+      .stdout.toString()
+      .trim();
+
+  writeFileSync(join(tree, "gone.yml"), "run: bun scripts/ship.ts\n");
+  writeFileSync(join(tree, "scripts", "gone.ts"), "export {};\n");
+  git("init", "-q");
+  git("add", ".");
+  git("-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-qm", "ship");
+  // Deleted, not staged: git still lists them.
+  rmSync(join(tree, "gone.yml"));
+  rmSync(join(tree, "scripts", "gone.ts"));
+
+  expect(script("extract-js.ts", tree, "--out", graph).code).toBe(0);
+  expect(script("extract-refs.ts", tree, "--graph", graph, "--out", graph).out).toStartWith(
+    "1 config and shell files, 1 links added",
+  );
+
+  writeFileSync(config, JSON.stringify(SHIP_CONFIG));
+
+  expect(script("build.ts", ...build).out).toContain(
+    'journey "ship": 2 step(s), 1 on a measured link, 1 on a text of the code',
+  );
+
+  const html = readFileSync(page, "utf8");
+
+  expect(html).toContain(`"source":"https://example.test/blob/${git("rev-parse", "HEAD")}/"`);
+  expect(html).toContain('"at":".github/workflows/ship.yml:8"');
+  expect(html).toContain('"at":"scripts/ship.ts:3"');
+
+  rmSync(page);
+  writeFileSync(join(tree, "scripts", "ship.ts"), 'import { tag } from "./tag.ts";\n');
+
+  const stale = script("build.ts", ...build);
+
+  expect(stale.code).toBe(1);
+  expect(stale.out).toContain("the tree has uncommitted changes");
+  expect(stale.err).toBe(
+    'build: journey "ship", step 2 (scripts/ship.ts -> github/release): scripts/ship.ts no longer says "/releases`"\n',
+  );
+  expect(existsSync(page)).toBe(false);
+});
+
+test("a source address at {sha} asks for the tree", () => {
+  const work = scratch();
+  const graph = join(work, "graph.json");
+  const config = join(work, "map.config.json");
+
+  writeFileSync(graph, '{"nodes":[],"edges":[]}');
+  writeFileSync(config, '{"source":"https://example.test/{sha}/"}');
+
+  const run = script("build.ts", "--graph", graph, "--config", config, "--out", join(work, "x"));
+
+  expect(run.code).toBe(1);
+  expect(run.err).toContain("--root");
 });

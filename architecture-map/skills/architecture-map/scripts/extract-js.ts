@@ -12,7 +12,7 @@ import { posix } from "node:path";
 import { parseArgs } from "node:util";
 
 import { writeAtomic } from "../../../lib/platform/fs.ts";
-import { lineCount, listFiles } from "./files.ts";
+import { lineAt, lineCount, listFiles, sortedLinks } from "./files.ts";
 import type { Graph, GraphNode, Link } from "./map.ts";
 
 const HELP = `extract-js.ts ROOT --out graph.json [--alias PREFIX=PATH]... [--exclude GLOB]... [--no-git]
@@ -102,9 +102,16 @@ export function blankComments(source: string, blankTemplates: boolean): string {
   return out.join("");
 }
 
+export type Specifier = { readonly name: string; readonly line: number };
+
 /** Every module specifier a source names, in order; comments and template literals are not code. */
-export function specifiersOf(source: string): string[] {
-  return [...blankComments(source, true).matchAll(SPECIFIER)].map((match) => match[1] ?? "");
+export function specifiersOf(source: string): Specifier[] {
+  const code = blankComments(source, true);
+
+  return [...code.matchAll(SPECIFIER)].map((match) => ({
+    name: match[1] ?? "",
+    line: lineAt(code, match.index + match[0].length),
+  }));
 }
 
 /**
@@ -172,34 +179,30 @@ export function jsLinks(files: ReadonlyMap<string, string>, aliases: readonly Al
     ])
     .toSorted((a, b) => b[0].length - a[0].length);
 
-  const links = new Set<string>();
+  const links = new Map<string, Link>();
   let missed = 0;
 
   for (const [path, source] of files) {
-    for (const specifier of specifiersOf(source)) {
-      const bases = specifier.startsWith(".")
-        ? [posix.join(posix.dirname(path), specifier)]
+    for (const { name, line } of specifiersOf(source)) {
+      const bases = name.startsWith(".")
+        ? [posix.join(posix.dirname(path), name)]
         : ordered.flatMap(([prefix, target]) =>
-            specifier.startsWith(prefix) ? [target + specifier.slice(prefix.length)] : [],
+            name.startsWith(prefix) ? [target + name.slice(prefix.length)] : [],
           );
 
       const target = bases
         .flatMap((base) => candidates(base))
         .find((candidate) => known.has(candidate));
 
-      if (target !== undefined && target !== path) links.add(`${path}\n${target}`);
-      else if (target === undefined && bases.length > 0) missed += 1;
+      const key = `${path}\n${target}`;
+
+      if (target === undefined) missed += bases.length > 0 ? 1 : 0;
+      else if (target !== path && !links.has(key))
+        links.set(key, [path, target, "import", `${path}:${line}`]);
     }
   }
 
-  return {
-    missed,
-    links: [...links].toSorted().map((key) => {
-      const [from = "", to = ""] = key.split("\n");
-
-      return [from, to] as const;
-    }),
-  };
+  return { missed, links: sortedLinks(links) };
 }
 
 async function main(): Promise<void> {

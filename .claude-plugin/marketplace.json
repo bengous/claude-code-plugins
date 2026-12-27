@@ -359,7 +359,7 @@
     },
     {
       "name": "architecture-map",
-      "description": "Interactive map of a codebase's architecture: every file drawn to scale, every dependency judged by the rules you state, proposed trees to compare",
+      "description": "Interactive map of a codebase's architecture: every file drawn to scale, every dependency judged by the rules you state, proposed trees to compare, journeys played step by step on their lines of code",
       "version": "0.1.2",
       "author": {
         "name": "Augustin BENGOLEA",

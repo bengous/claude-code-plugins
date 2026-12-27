@@ -12,6 +12,7 @@ import {
   renderPage,
   reportLines,
   resolveBands,
+  type StepConfig,
 } from "./map.ts";
 
 const GRAPH: Graph = {
@@ -274,5 +275,182 @@ describe("config errors and merges", () => {
 
     expect(data.views[0]?.judges).toBe(true);
     expect(data.views[0]?.overrides).toEqual([{ from: "core/**", to: "**", level: 2 }]);
+  });
+});
+
+const LANES: MapConfig = {
+  pieces: { "you/card": { label: "Your card", what: "What you pay with." } },
+  views: [
+    {
+      id: "moments",
+      phases: ["Order", "Pay"],
+      lanes: [
+        { label: "You", mine: true, cells: { Pay: ["you/*"] } },
+        { label: "Code", cells: { Order: ["orders/**", "**"], Pay: ["billing/*"] } },
+      ],
+    },
+  ],
+};
+
+const placed = (data: ReturnType<typeof buildMap>["data"], path: string) =>
+  data.place[0]?.find((place) => place?.[0] === path)?.slice(1);
+
+describe("lanes", () => {
+  test("each file goes to the cell of its most precise glob, a piece among them", () => {
+    const { data, report } = buildMap(GRAPH, LANES);
+
+    expect(placed(data, "orders/api.py")).toEqual([1, 0]);
+    expect(placed(data, "billing/pay.py")).toEqual([1, 1]);
+    expect(placed(data, "core/db.py")).toEqual([1, 0]);
+    expect(placed(data, "you/card")).toEqual([0, 1]);
+    expect(data.views[0]?.phases).toEqual(["Order", "Pay"]);
+    expect(data.views[0]?.bands.map((band) => band.mine)).toEqual([true, false]);
+    expect(data.nodes.at(-1)).toEqual({ s: 0, piece: ["Your card", "What you pay with."] });
+    expect(report.files).toBe(8);
+    expect(report.notes).toEqual([]);
+  });
+
+  test("a file in no lane and a glob that places none are said, and the file keeps its name", () => {
+    const { data, report } = buildMap(GRAPH, {
+      views: [
+        {
+          id: "v",
+          phases: ["Now"],
+          lanes: [{ label: "Code", cells: { Now: ["orders/*", "gone/*"] } }],
+        },
+      ],
+    });
+
+    expect(report.notes).toEqual([
+      'view "v": 6 file(s) in no lane, left out: billing/pay.py, core/app.py, core/db.py, migrations/0001.py, migrations/0002.py, pkg/__init__.py',
+      'view "v": lane globs that place no file: gone/*',
+    ]);
+    expect(data.nodes[0]?.p).toBe("billing/pay.py");
+    expect(data.nodes.filter((node) => node.p === undefined)).toHaveLength(2);
+  });
+
+  test("lanes without phases, an unknown phase, or beside bands or rules, stop the build", () => {
+    const lanes = [{ label: "Code", cells: { Now: ["**"] } }];
+
+    expect(() => buildMap(GRAPH, { views: [{ id: "v", lanes }] })).toThrow('need "phases"');
+    expect(() => buildMap(GRAPH, { views: [{ id: "v", phases: ["Then"], lanes }] })).toThrow(
+      'unknown phase "Now"',
+    );
+    expect(() =>
+      buildMap(GRAPH, { views: [{ id: "v", phases: ["Now"], lanes, bands: [] }] }),
+    ).toThrow('no "bands"');
+  });
+
+  test("a piece with the path of a file stops the build", () => {
+    expect(() => buildMap(GRAPH, { pieces: { "core/db.py": { label: "x" } } })).toThrow(MapError);
+  });
+});
+
+describe("what a link carries", () => {
+  const nodes = ["ci.yml", "a.ts", "b.ts", "c.ts", "c.test.ts"].map((path) => ({ path, size: 1 }));
+
+  const graph: Graph = {
+    nodes,
+    edges: [
+      ["ci.yml", "a.ts", "run", "ci.yml:7"],
+      ["a.ts", "b.ts", "import", "a.ts:1"],
+      ["b.ts", "c.ts", "import", "b.ts:2"],
+      ["c.test.ts", "c.ts", "import", "c.test.ts:1"],
+      ["c.ts", "ci.yml", "wake", "c.ts:3"],
+    ],
+  };
+
+  test("its kind and its line reach the page, an import with no line by default", () => {
+    expect(buildMap(graph, {}).data.proofs).toEqual([
+      ["import", "a.ts:1"],
+      ["import", "b.ts:2"],
+      ["import", "c.test.ts:1"],
+      ["wake", "c.ts:3"],
+      ["run", "ci.yml:7"],
+    ]);
+    expect(buildMap(GRAPH, {}).data.proofs[0]).toEqual(["import", ""]);
+  });
+
+  test("keep narrows the map, and the uses that reach it from outside are kept aside", () => {
+    const { data, report } = buildMap(graph, { keep: ["c.ts", "gone.ts"] });
+
+    expect(report.files).toBe(1);
+    expect(report.notes).toEqual(['keep "gone.ts" matched no file']);
+    expect(data.off.paths.toSorted()).toEqual(["a.ts", "b.ts", "c.test.ts", "ci.yml"]);
+
+    const named = (index: number) => (index === 0 ? "c.ts" : data.off.paths[index - 1]);
+
+    // The wake of ci.yml by c.ts is no use of c.ts, and nothing here uses what c.ts wakes.
+    expect(data.off.edges.map(([from, to]) => `${named(from)} > ${named(to)}`).toSorted()).toEqual([
+      "a.ts > b.ts",
+      "b.ts > c.ts",
+      "c.test.ts > c.ts",
+      "ci.yml > a.ts",
+    ]);
+  });
+
+  test("the rules of a view judge imports alone", () => {
+    const rules = { overrides: [{ verdict: "bad" }] } as const;
+    const { report } = buildMap(graph, { views: [{ id: "v", rules }] });
+
+    expect(report.views[0]?.counts).toEqual([2, 0, 3]);
+  });
+});
+
+const journey = (steps: readonly StepConfig[], id = "pay"): MapConfig => ({
+  ...LANES,
+  journeys: [{ id, label: "How do I pay?", steps }],
+});
+
+const buildWith = (config: MapConfig, source: string | null) => () =>
+  buildMap(GRAPH, config, () => source);
+
+describe("journeys", () => {
+  const step = { from: "billing/pay.py", to: "you/card", say: "It charges." };
+  const proof = ["billing/pay.py", "charge("] as const;
+
+  test("a step stands on a measured link, or on a text of the code, and shows its line", () => {
+    const { data, report } = buildMap(
+      GRAPH,
+      journey([
+        { from: "billing/pay.py", to: "orders/api.py", say: "It asks.", when: "signed in" },
+        { ...step, proof },
+      ]),
+      (path) => (path === "billing/pay.py" ? "import x\n\nx.charge(1)\n" : null),
+    );
+
+    expect(data.journeys[0]?.steps.map(({ say, when, at }) => [say, when, at])).toEqual([
+      ["It asks.", "signed in", ""],
+      ["It charges.", "", "billing/pay.py:3"],
+    ]);
+    expect(reportLines(report).at(-1)).toBe(
+      '  journey "pay": 2 step(s), 1 on a measured link, 1 on a text of the code',
+    );
+  });
+
+  test("a step nothing backs stops the build, and the message says which", () => {
+    expect(buildWith(journey([step]), "")).toThrow(
+      'journey "pay", step 1 (billing/pay.py -> you/card): no measured link backs it, and it states no proof',
+    );
+    expect(buildWith(journey([{ ...step, proof }]), "x.pay(1)")).toThrow(
+      'no longer says "charge("',
+    );
+    expect(buildWith(journey([{ ...step, proof }]), null)).toThrow("--root");
+    expect(buildWith(journey([{ ...step, to: "you/cash", proof }]), "charge(")).toThrow(
+      '"you/cash" is not on the map',
+    );
+  });
+
+  test("an id that would not make an address, or is taken, stops the build", () => {
+    expect(() => buildMap(GRAPH, journey([], "How-to"))).toThrow(MapError);
+    expect(() => buildMap(GRAPH, journey([], "map"))).toThrow(MapError);
+    expect(() =>
+      buildMap(GRAPH, {
+        journeys: [
+          { id: "a", label: "", steps: [] },
+          { id: "a", label: "", steps: [] },
+        ],
+      }),
+    ).toThrow("used once");
   });
 });

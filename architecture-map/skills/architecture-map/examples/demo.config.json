@@ -2,6 +2,7 @@
   "name": "Shop site plan",
   "title": "Shop, site plan",
   "note": "A made-up shop, to try the tool. The proposal is a hypothesis, not a decision.",
+  "start": "proposal",
 
   "splits": {
     "orders/web.py": ["Order list and filters", "Order sheet", "Refund flow"],
@@ -60,6 +61,37 @@
         "orders/checkout": "The checkout flow, which talks to billing.",
         "orders/documents": "Invoices as PDF."
       }
+    },
+    {
+      "id": "moments",
+      "label": "By moment",
+      "phases": ["Browse", "Order", "Pay", "Deliver"],
+      "lanes": [
+        {"label": "Screens", "role": "What the customer sees", "cells": {
+          "Browse": ["catalog/web.py"], "Order": ["orders/web.py", "orders/checkout_web.py"], "Pay": ["billing/web.py"], "Deliver": ["shipping/web.py"]}},
+        {"label": "Rules", "role": "What decides", "cells": {
+          "Browse": ["catalog/*"], "Order": ["orders/*"], "Pay": ["billing/*", "orders/invoice_pdf.py"], "Deliver": ["shipping/**"]}},
+        {"label": "Storage", "role": "What is written", "cells": {
+          "Browse": ["catalog/store.py"], "Order": ["orders/store.py"], "Pay": ["billing/store.py"]}},
+        {"label": "Shared", "role": "Under every moment", "cells": {"Browse": ["core/*"]}}
+      ]
+    }
+  ],
+
+  "journeys": [
+    {
+      "id": "order",
+      "label": "What happens when a customer orders?",
+      "lead": "The checkout screen calls three modules in turn; the invoice leaves last.",
+      "steps": [
+        {"from": "core/app.py", "to": "orders/checkout_web.py", "say": "The app opens the checkout screen."},
+        {"from": "orders/checkout_web.py", "to": "catalog/api.py", "say": "It prices the basket from the catalog."},
+        {"from": "orders/checkout_web.py", "to": "orders/usecases.py", "say": "It places the order."},
+        {"from": "orders/usecases.py", "to": "orders/store.py", "say": "The order is written."},
+        {"from": "orders/checkout_web.py", "to": "billing/stripe.py", "say": "The card is charged.", "when": "paying by card"},
+        {"from": "orders/checkout_web.py", "to": "billing/usecases.py", "say": "The payment is recorded."},
+        {"from": "orders/invoice_pdf.py", "to": "core/mailer.py", "say": "The invoice leaves by mail."}
+      ]
     }
   ]
 }

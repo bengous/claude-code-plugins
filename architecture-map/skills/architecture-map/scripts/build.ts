@@ -9,20 +9,24 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { writeAtomic } from "../../../lib/platform/fs.ts";
+import { gitRead } from "../../../lib/platform/git.ts";
 import {
   buildMap,
   type Graph,
   MapError,
   type MapConfig,
   previewPage,
+  type ReadSource,
   renderPage,
   reportLines,
 } from "./map.ts";
 
-const HELP = `build.ts --graph graph.json [--config map.config.json] --out map.html [--preview preview.html]
+const HELP = `build.ts --graph graph.json [--config map.config.json] [--root DIR] --out map.html [--preview preview.html]
 
   --graph     graph.json from an extractor
   --config    map.config.json; without it, one view of the tree as measured
+  --root      the measured tree: the proofs of the journeys are read there, and "{sha}" in "source"
+              becomes its commit
   --out       the HTML page to write, to publish as an artifact or open as a file
   --preview   also write a standalone copy to open over a local HTTP server
   --template  another page template (default: assets/template.html beside this script)`;
@@ -47,11 +51,46 @@ function parseJson(text: string, path: string): Graph | MapConfig {
   }
 }
 
+/** The files of the measured tree, for the proofs; null for a path it does not hold, or without a tree. */
+const sourceReader =
+  (root: string | undefined): ReadSource =>
+  (path) => {
+    if (root === undefined) return null;
+
+    try {
+      return readFileSync(join(root, path), "utf8");
+    } catch {
+      return null;
+    }
+  };
+
+/** The config with the commit of the measured tree in its `source` address, where it asks for it. */
+async function atCommit(config: MapConfig, root: string | undefined): Promise<MapConfig> {
+  const { source } = config;
+
+  if (source?.includes("{sha}") !== true) return config;
+
+  if (root === undefined)
+    throw new MapError('"source" asks for {sha}: pass the measured tree as --root');
+
+  try {
+    const sha = await gitRead(["rev-parse", "HEAD"], { cwd: root });
+
+    if ((await gitRead(["status", "--porcelain"], { cwd: root })) !== "")
+      console.log("  note: the tree has uncommitted changes, so a line may differ at its commit");
+
+    return { ...config, source: source.replace("{sha}", sha) };
+  } catch (cause) {
+    throw new MapError(`"source" asks for {sha}, and git reads no commit in ${root}`, { cause });
+  }
+}
+
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
       graph: { type: "string" },
       config: { type: "string" },
+      root: { type: "string" },
       out: { type: "string" },
       preview: { type: "string" },
       template: { type: "string" },
@@ -68,7 +107,7 @@ async function main(): Promise<void> {
   const graph = parseJson(readJson(values.graph, "graph"), values.graph) as Graph;
 
   // SAFETY: the config is optional and every key of MapConfig is optional too.
-  const config = (
+  const written = (
     values.config === undefined ? {} : parseJson(readJson(values.config, "config"), values.config)
   ) as MapConfig;
 
@@ -79,7 +118,8 @@ async function main(): Promise<void> {
   }
 
   const template = readFileSync(values.template ?? TEMPLATE, "utf8");
-  const { data, report } = buildMap(graph, config);
+  const config = await atCommit(written, values.root);
+  const { data, report } = buildMap(graph, config, sourceReader(values.root));
   const html = renderPage(template, data, config);
 
   await writeAtomic(values.out, html, { mkdir: true });
