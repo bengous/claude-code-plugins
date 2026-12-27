@@ -65,8 +65,6 @@ const ADDED = /^### Added$/mu;
 /** What the changelog section of a version that changes nothing for a user starts with (`release-plan.ts`). */
 const INTERNAL = "Internal changes only:";
 
-const LONG_DATE = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
-
 function gitOf(repo: PluginDir, args: readonly string[]): string {
   return gitReadSync(["-C", repo, ...args], { raw: true });
 }
@@ -91,22 +89,16 @@ function kindOf({ from, version, notes }: PluginUpdate): Kind {
 
 const bullets = (lines: readonly string[]): readonly string[] => lines.map((line) => `- ${line}`);
 
-/** A release's own tag, and its number among the day's. */
-interface Day {
-  readonly tag: TagName;
-  readonly nth: number;
-}
-
 /** The first free tag of the day: a second release can follow by hand, a revert shipped at once. */
-function dayOf(repo: PluginDir, date: IsoDate): Day {
-  const taken = new Set(gitOf(repo, ["tag", "--list", `release-${date}*`]).split("\n"));
-  let nth = 1;
-  const name = () => (nth === 1 ? `release-${date}` : `release-${date}.${nth}`);
+function tagOf(repo: PluginDir, date: IsoDate): TagName {
+  const first = `release-${date}`;
+  const taken = new Set(gitOf(repo, ["tag", "--list", `${first}*`]).split("\n"));
+  let name = first;
 
-  while (taken.has(name())) nth += 1;
+  for (let nth = 2; taken.has(name); nth += 1) name = `${first}.${nth}`;
 
   // SAFETY: the brand states a release's tag, `release-` and a checked date, its number after it from the second on.
-  return { tag: name() as TagName, nth };
+  return name as TagName;
 }
 
 /** The page's part on the plugins of one kind, `lines` empty when it has none. */
@@ -198,7 +190,7 @@ export function pageOf(
 
   if (counts.length === 0) return null;
 
-  const { tag, nth } = dayOf(repo, date);
+  const tag = tagOf(repo, date);
   const address = `${url}/tree/${tag}`;
 
   const sections = [
@@ -214,7 +206,7 @@ export function pageOf(
 
   return {
     tag,
-    title: `${LONG_DATE.format(new Date(date))}${nth === 1 ? "" : ` (${nth})`}`,
+    title: tag.replace("release-", "Release "),
     notes: [
       `Plugins: ${counts.join(", ")}. A version links to its changelog.`,
       ...sections,

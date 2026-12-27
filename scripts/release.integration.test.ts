@@ -693,7 +693,7 @@ describe("a release", () => {
     expect(git(origin, "rev-parse", "refs/tags/release-2026-10-20^{commit}")).toBe(head);
     expect(tagMessage("release-2026-10-20")).toBe(page?.notes ?? "no page");
     expect(readFileSync(ghLog, "utf8")).toBe(
-      "release create release-2026-10-20 --verify-tag --latest --title 20 October 2026 --notes-from-tag\n",
+      "release create release-2026-10-20 --verify-tag --latest --title Release 2026-10-20 --notes-from-tag\n",
     );
   });
 
@@ -708,7 +708,7 @@ describe("a release", () => {
     expect(git(origin, "rev-parse", "refs/heads/main")).toBe(head);
     expect(git(repo, "tag", "--list")).toBe("vellum-v0.2.0");
     expect(reportOf(outcome).text).toEndWith(
-      "Finish that step by hand, then any tag after it. Last, the release's page, \"20 October 2026\" on the tag release-2026-10-20 of main's head:\n\nPlugins: 1 updated.\n\n## New features\n\n- **vellum** 0.18.0",
+      "Finish that step by hand, then any tag after it. Last, the release's page, \"Release 2026-10-20\" on the tag release-2026-10-20 of main's head:\n\nPlugins: 1 updated.\n\n## New features\n\n- **vellum** 0.18.0",
     );
   });
 
@@ -2123,7 +2123,7 @@ function semver(text: string): Semver {
 const PAGE = {
   // SAFETY: the brand states a tag's name; this one is a literal of the test.
   tag: "release-2026-10-20" as TagName,
-  title: "20 October 2026",
+  title: "Release 2026-10-20",
   notes: "Plugins: 1 updated.\n\n## New features\n\n- **vellum** 0.18.0",
 };
 
@@ -2214,7 +2214,7 @@ describe("the dry-run's output", () => {
   test("shows the release's page before it is published", () => {
     expect(describeDryRun(repo, drafted([bump]))).toContain(
       [
-        "Page    20 October 2026, on release-2026-10-20",
+        "Page    Release 2026-10-20, on release-2026-10-20",
         "  │ Plugins: 1 updated.",
         "  │",
         "  │ ## New features",

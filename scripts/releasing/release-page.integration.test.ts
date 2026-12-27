@@ -113,7 +113,7 @@ describe("the release's page", () => {
 
     expect(page).toMatchObject({
       tag: "release-2026-12-22",
-      title: "22 December 2026",
+      title: "Release 2026-12-22",
       notes: `Plugins: 7 updated, 1 added, 2 removed. A version links to its changelog.
 
 ## Breaking changes
@@ -180,7 +180,7 @@ To update: in Claude Code, open \`/plugin\`, tab *Marketplaces*, select \`shop\`
 
     expect(pageOf(repo, { shipped, head, ...FACTS }, [])).toMatchObject({
       tag: "release-2026-12-22.3",
-      title: "22 December 2026 (3)",
+      title: "Release 2026-12-22.3",
     });
   });
 });
