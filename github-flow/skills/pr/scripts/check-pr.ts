@@ -381,9 +381,17 @@ function missing(parts: Parts, lines: readonly Line[]): Finding[] {
   return findings;
 }
 
+const saysPlayed = (lines: readonly Line[]): boolean =>
+  lines.some((l) => l.kind === "prose" && PLAYED.test(l.raw));
+
+/** Whether a body, of any shape, holds a `Played:` line: for a script that publishes a body the skill did not check. */
+export function hasPlayedLine(body: string): boolean {
+  return saysPlayed(classify(body));
+}
+
 /** The body says what its tests do not: whether anyone saw the change run as its user runs it. */
 function played(lines: readonly Line[]): Finding[] {
-  return lines.some((l) => l.kind === "prose" && PLAYED.test(l.raw))
+  return saysPlayed(lines)
     ? []
     : [
         {
