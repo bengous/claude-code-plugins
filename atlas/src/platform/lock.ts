@@ -6,7 +6,11 @@ import { isErrno } from "./pure.ts";
 const LOCK_POLL_MS = 50;
 
 export type LockOptions = {
-  /** How long to wait for another holder to let go before throwing. */
+  /**
+   * How long to wait for another holder to let go before throwing, counted in polls, not on the
+   * clock: when the machine freezes, the holder froze too, so a poll that slept through it counts as
+   * one.
+   */
   readonly timeoutMs: number;
 };
 
@@ -80,11 +84,11 @@ export async function withLock<T>(
   fn: () => Promise<T>,
   options: LockOptions,
 ): Promise<T> {
-  const until = performance.now() + options.timeoutMs;
+  let waitedMs = 0;
   let attempt = await tryLock(lockFile);
 
   while (attempt.kind !== "taken") {
-    if (performance.now() >= until) {
+    if (waitedMs >= options.timeoutMs) {
       const text = await lockText(lockFile);
 
       if (text !== null) throw heldLockError(lockFile, options.timeoutMs, text);
@@ -99,6 +103,7 @@ export async function withLock<T>(
     }
 
     await Bun.sleep(LOCK_POLL_MS);
+    waitedMs += LOCK_POLL_MS;
     attempt = await tryLock(lockFile);
   }
 
