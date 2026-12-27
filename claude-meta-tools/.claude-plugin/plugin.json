@@ -1,7 +1,7 @@
 {
   "name": "claude-meta-tools",
   "version": "10.0.0",
-  "description": "Hand off intent with meta-prompt, delegate verifiable outcomes with mission, go past what you would have asked for with ambition, write a product's /verify and prove it on its past bugs with verify-creator, or keep AI slop out of product UI with deslop-ui",
+  "description": "Agree on an outcome and its proof in plan mode, then have it done, with mission, go past what you would have asked for with ambition, write a product's /verify and prove it on its past bugs with verify-creator, or keep AI slop out of product UI with deslop-ui",
   "author": {
     "name": "Augustin BENGOLEA",
     "email": "bengous@protonmail.com"
@@ -11,7 +11,7 @@
   "license": "Apache-2.0",
   "keywords": [
     "prompt",
-    "meta-prompt",
+    "plan-mode",
     "handoff",
     "ambition",
     "mission",
