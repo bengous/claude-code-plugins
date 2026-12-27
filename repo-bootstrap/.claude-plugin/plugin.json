@@ -1,7 +1,7 @@
 {
   "name": "repo-bootstrap",
   "version": "1.0.6",
-  "description": "One-shot repo setup: the dev-trunk/main-release linear model, branches migrated to submodules with GitHub Actions sync",
+  "description": "One-shot setup of a GitHub repository for coding agents: one check on every pull request, a trunk no one pushes to, pull requests that merge themselves once green, and a proof that a red one stays out",
   "author": {
     "name": "Augustin BENGOLEA",
     "email": "bengous@protonmail.com"
@@ -10,11 +10,12 @@
   "repository": "https://github.com/bengous/claude-code-plugins",
   "license": "MIT",
   "keywords": [
-    "git",
     "github",
     "setup",
-    "linear-history",
+    "agents",
     "rulesets",
-    "submodules"
+    "branch-protection",
+    "auto-merge",
+    "ci"
   ]
 }
