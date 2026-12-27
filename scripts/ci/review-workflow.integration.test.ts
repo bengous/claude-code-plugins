@@ -536,14 +536,27 @@ interface RoundRead {
   readonly findings?: number;
   readonly nits?: number;
   readonly before?: readonly string[];
+  /** How many earlier commits of the pull request a red test failed. */
+  readonly failedBefore?: number;
+  /** Whether the test is red on the head. */
+  readonly redTest?: boolean;
+  /** Whether the trunk's CI was red when that test ended. */
+  readonly redTrunk?: boolean;
 }
 
 /**
- * The recap a round posts, from the round step run whole against a fake `gh`: the pull request's one commit is its
- * head, the reviews posted before go through the step's own filter, every other read answers nothing, and the review
- * it posts is captured.
+ * The recap a round posts, from the round step run whole against a fake `gh`: the pull request's commits are its
+ * head and one per earlier failure, the reviews posted before go through the step's own filter, every other read
+ * answers nothing, and the review it posts is captured.
  */
-async function recapOf({ findings = 0, nits = 0, before = [] }: RoundRead): Promise<string> {
+async function recapOf({
+  findings = 0,
+  nits = 0,
+  before = [],
+  failedBefore = 0,
+  redTest = false,
+  redTrunk = false,
+}: RoundRead): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "review-recap-"));
 
   try {
@@ -551,6 +564,16 @@ async function recapOf({ findings = 0, nits = 0, before = [] }: RoundRead): Prom
     const reviews = join(dir, "reviews.json");
     const bin = join(dir, "bin");
     const fake = join(bin, "gh");
+    const earlier = Array.from({ length: failedBefore }, (_, index) => `earlier${index}`);
+    const red = { check_runs: [checkRun("test", "failure", CI_SUITE)] };
+
+    const trunk: readonly TrunkRun[] = [
+      {
+        created_at: FIRST_ATTEMPT,
+        ended: FIRST_ATTEMPT,
+        conclusion: redTrunk ? "failure" : "success",
+      },
+    ];
 
     await Bun.write(
       reviews,
@@ -568,8 +591,11 @@ async function recapOf({ findings = 0, nits = 0, before = [] }: RoundRead): Prom
 case "$*" in
   *--input*) cat >"${posted}" ;;
   *pulls/7/reviews*--jq*) jq -r "\${@: -1}" "${reviews}" ;;
-  *pulls/7/commits*) echo "$HEAD" ;;
-  *check_name=test*) echo '{"check_runs":[]}' ;;
+  *pulls/7/commits*) printf '%s\\n' ${[...earlier, '"$HEAD"'].join(" ")} ;;
+  *actions/workflows?per_page*) echo 9 ;;
+  *actions/workflows/9/runs*) echo '${JSON.stringify(trunk)}' ;;
+  *commits/earlier*) echo '${JSON.stringify([red])}' ;;
+  *check_name=test*) echo '${JSON.stringify(redTest ? red : { check_runs: [] })}' ;;
 esac
 `,
     );
@@ -616,7 +642,7 @@ esac
 describe("a round's recap", () => {
   test("with no Nit, says the pull request is ready to merge", async () => {
     expect(await recapOf({})).toBe(
-      "<!-- factory:round 42 --> Tour 1 (failed rounds: 0/3): no blocking finding. Ready to merge.",
+      "<!-- factory:round 42 --> Tour 1: no blocking finding. Ready to merge.",
     );
   });
 
@@ -624,27 +650,57 @@ describe("a round's recap", () => {
     const recap = await recapOf({ nits: 2 });
 
     expect(recap).toContain(
-      "Tour 1 (failed rounds: 0/3): no blocking finding. 2 Nit(s): reply in each thread in one line and resolve it.",
+      "Tour 1: no blocking finding. 2 Nit(s): reply in each thread in one line and resolve it.",
     );
     expect(recap).toContain("GitHub merges only once every thread is resolved.");
     expect(recap).not.toContain("Ready to merge");
   });
 
   const before = [
-    "<!-- factory:round 40 --> Tour 1 (failed rounds: 0/3): no blocking finding.",
-    "<!-- factory:round 41 --> Tour 2 (failed rounds: 0/3): no blocking finding.",
+    "<!-- factory:round 40 --> Tour 1: no blocking finding.",
+    "<!-- factory:round 41 --> Tour 2: no blocking finding.",
     "a review of another workflow, which is no round",
   ];
 
   test("numbers the round after the ones before it, though none of them failed", async () => {
     expect(await recapOf({ before })).toBe(
-      "<!-- factory:round 42 --> Tour 3 (failed rounds: 0/3): no blocking finding. Ready to merge.",
+      "<!-- factory:round 42 --> Tour 3: no blocking finding. Ready to merge.",
     );
   });
 
-  test("counts a failed round apart from the round's number", async () => {
+  test("says nothing of an earlier failure when the round is clean", async () => {
+    expect(await recapOf({ before, failedBefore: 1 })).toBe(
+      "<!-- factory:round 42 --> Tour 3: no blocking finding. Ready to merge.",
+    );
+  });
+
+  test("says a round failed, and its rank among the three allowed apart from the round's number", async () => {
     expect(await recapOf({ findings: 1, before })).toBe(
-      "<!-- factory:round 42 --> Tour 3 (failed rounds: 1/3): 1 Important finding(s), 0 Nit(s). Fix the Important ones, answer every thread, then mark it ready: that starts Tour 4.",
+      "<!-- factory:round 42 --> Tour 3 failed (failure 1 of 3): 1 Important finding(s), 0 Nit(s). Fix the Important ones, answer every thread, then mark it ready: that starts Tour 4.",
+    );
+  });
+
+  test("counts the failures before a failed round, up to the third, which asks for another approach", async () => {
+    expect(await recapOf({ findings: 1, before, failedBefore: 1 })).toContain(
+      "Tour 3 failed (failure 2 of 3): 1 Important finding(s)",
+    );
+    expect(await recapOf({ findings: 1, before, failedBefore: 2 })).toContain(
+      "<!-- factory:rethink --> Tour 3 failed (failure 3 of 3): 1 Important finding(s)",
+    );
+  });
+
+  test("with a red test and no Important finding, says the test failed the round, not that it is ready", async () => {
+    expect(await recapOf({ redTest: true })).toBe(
+      "<!-- factory:round 42 --> Tour 1 failed (failure 1 of 3): no blocking finding. `test` is red on this commit: GitHub merges only once it is green.",
+    );
+    expect(await recapOf({ redTest: true, nits: 1 })).toContain(
+      "`test` is red on this commit: GitHub merges only once it is green. 1 Nit(s): reply in each thread in one line and resolve it.",
+    );
+  });
+
+  test("with a test red as the trunk's was, says it holds the merge, and that no round failed", async () => {
+    expect(await recapOf({ redTest: true, redTrunk: true })).toBe(
+      "<!-- factory:round 42 --> Tour 1: no blocking finding. `test` is red on this commit: GitHub merges only once it is green.",
     );
   });
 });
