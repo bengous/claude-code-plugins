@@ -97,7 +97,7 @@ The pre-push hook refuses a push to `main` that leaves a changed plugin unbumped
 
 `bun ./scripts/reports/sample-review.ts`, after a `git fetch origin`: 3 commits landed on `origin/dev` in the last complete ISO week (`--week <YYYY-Www>`, `--count <n>`), weighted by their code lines, each with its `/code-review` command. It reviews nothing itself.
 
-`bun ./scripts/reports/unplayed.ts`: the pull requests merged in the last 14 days (`--days <n>`) with a `Not played:` line no `Played:` comment answers (`CLAUDE.md`, *Waiting*). On trial until 5 January 2027.
+`bun ./scripts/reports/unplayed.ts`: the pull requests merged in the last 14 days (`--days <n>`) with a `Not played:` line no `Played:` comment answers (`CLAUDE.md`, *Waiting*).
 
 ## Friction report
 
