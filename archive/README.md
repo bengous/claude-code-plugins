@@ -28,6 +28,7 @@ it. `git log --follow -- archive/<name>/<file>` reaches the commits made before 
 
 | Retired | Skills | What they did | What does it now |
 |---|---|---|---|
+| 2026-12-27 | [claude-meta-tools-legacy](claude-meta-tools-legacy/) | Wrote the prompt another Claude would act on | `/claude-meta-tools:mission` |
 | 2026-12-25 | [code-quality-legacy](code-quality-legacy/) | Sorted a pull request's comments, audited a lint rule, looked for regressions | [clean-comments](../clean-comments/); Claude Code: `/code-review`, `/verify` |
 | 2026-12-25 | [github-flow-legacy](github-flow-legacy/) | Committed, pushed and opened the pull request | `/git:commit` then `/github-flow:pr`; Claude Code: `/ship` |
 | 2026-12-24 | [agents-bridge-legacy](agents-bridge-legacy/) | Had Codex attack a change before it shipped | OpenAI's Codex plugin: `/codex:adversarial-review` |

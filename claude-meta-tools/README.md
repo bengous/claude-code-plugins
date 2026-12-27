@@ -1,7 +1,7 @@
 # Claude Meta-Tools Plugin
 
-Meta tooling for Claude Code: write prompts that prompt better, and the `/verify` that checks
-what they produced, and keep AI slop out of the product UI Claude builds.
+Meta tooling for Claude Code: agree with Claude on what the work must achieve, write the `/verify`
+that checks what it produced, and keep AI slop out of the product UI it builds.
 
 5.0.0 focused this plugin on prompts: instruction-file maintenance, research and
 fact-checking left it for two plugins [since retired](../archive/), `/explain` and
@@ -12,41 +12,35 @@ package ships a native binary since Claude Code 2.1.113, so there is no `cli.js`
 
 ## Skills
 
-### `/meta-prompt`
-
-Write the prompt another Claude will act on, from a rough request or the preceding
-conversation, carrying the user's intent at the user's level of certainty. Decisions and
-ruled-out options travel with their reasons, open points stay open for the reader to raise,
-references are verified against the repo and pointed to rather than copied, and nothing the
-reader loads by itself is repeated. The prompt is prose in the order the reader uses it,
-with no field labels. For the user to paste, it is the user's own first-person message and
-the whole response; for a subagent, it is the input of the Agent call.
-
-```bash
-/meta-prompt add rate limiting to the API gateway
-/meta-prompt            # no arguments: hand off the task discussed in this session
-```
-
 ### `/mission`
 
-Give a fresh agent the outcome, the evidence that would prove it, and room to
-choose the approach. Omit the task to use the conversation.
+Agree on what the work must achieve before it starts, then have it done. Claude enters
+[plan mode](https://code.claude.com/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode),
+asks you what only you know and what would change the result, and presents a mission instead of a
+list of steps: the outcome and why it matters, the proof a shortcut would fail, your decisions with
+their reasons, what you ruled out, its own choices for you to correct, the limits. You approve it on
+Claude Code's own screen, and the same session does the work until the proof has been seen.
 
-```text
-/claude-meta-tools:mission
-/claude-meta-tools:mission --for opus Make interrupted imports resumable
-/claude-meta-tools:mission --review Check the draft above
+```bash
+/mission replaying an export must not create duplicate customers
+/mission                # no arguments: the work discussed in this session
+/mission --prompt       # the mission as a prompt to paste in another session, nothing started
+/mission --review <draft>   # the gaps of a mission you wrote, each with its smallest correction
 ```
 
-`--for opus|fable|sonnet` tailors the wording without switching models. Omit
-it for a neutral prompt. `--review` alone or with a profile returns only gaps
-and suggested corrections. Neither mode performs the task.
+Say you want a subagent to do the work, and the approved mission becomes the prompt it gets: a
+subagent cannot enter plan mode or ask you anything, so your questions are settled before it starts.
 
-The profiles follow Anthropic's guidance on [finishing long tasks with Opus](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5),
-[ownership with Fable](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2)
-and [scope with Sonnet](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5).
-The checks follow [Unhobbling agent harnesses](https://claude.dev/blog/unhobbling-agent-harnesses/)
-and [How the Claude Code team thinks about verification](https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/).
+Plan mode blocks Claude's edits until you approve. Where `/plan` opens
+[a sidebar](https://code.claude.com/docs/en/permission-modes#plan-in-a-sidebar) instead, nothing
+blocks them: the skill still tells Claude to wait for your approval.
+
+Up to 10.0.0 this skill only wrote a prompt, with a `--for` profile per model. The profiles are gone,
+and so is `/meta-prompt`, the other way to write a prompt: it is
+[archived](../archive/claude-meta-tools-legacy/), and `/mission` carries what it carried. What a
+mission asks for as proof follows
+[Unhobbling agent harnesses](https://claude.dev/blog/unhobbling-agent-harnesses/) and
+[How the Claude Code team thinks about verification](https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/).
 
 ### `/ambition`
 
@@ -120,20 +114,6 @@ app, and the bundled `/verify` can record the recipe that worked for it: this sk
 the first and adds what neither does, a goal you agreed to, traps from the product's own
 history and the trial on real bugs. See
 [Run and verify your app](https://code.claude.com/docs/en/skills#run-and-verify-your-app).
-
-## Which brief
-
-Choose by what crosses to the other agent, not by the model or harness that receives it.
-
-| What crosses | Skill |
-|---|---|
-| An intent, with the questions the user left open | `/meta-prompt` |
-| An assignment with verifiable outcomes and freedom of method | `/mission` |
-| An outcome with no open question, for a `/goal` evaluator to judge | none: write the [condition](https://code.claude.com/docs/en/goal#write-an-effective-condition) itself |
-| The state of a session, to continue it elsewhere | a handoff skill; this plugin ships none |
-
-For a native `/goal` run, `/meta-prompt` writes the context to send before the
-condition. `/mission` is a standalone message for the agent.
 
 ## License
 
