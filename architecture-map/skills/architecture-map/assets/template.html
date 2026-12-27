@@ -511,6 +511,8 @@ function renderPlay(){
     h('div',{class:'play-t','aria-live':'polite'},h('p',{text:s?s.say:j.lead||j.label}),s?h('p',{class:'muted'},fullName(s.from)+' → '+fullName(s.to)+(s.when?', '+s.when:'')+' ',proof(s.at)):null),
     turn(1,T.next,'→'),
     h('div',{class:'dots'},...j.steps.map((x,k)=>h('button',{type:'button',class:(k<si?'done':'')+(isMine(x)?' mine':''),'aria-current':k===si?'step':null,'aria-label':(k+1)+'. '+x.say,text:k+1,onclick:()=>go(ji,k)}))));
+  const dots=box.querySelector('.dots'),now=dots.querySelector('[aria-current]');
+  if(now)dots.scrollLeft=now.getBoundingClientRect().left-dots.getBoundingClientRect().left-(dots.clientWidth-now.offsetWidth)/2;
 }
 function go(j,s){
   ji=j;si=s;sel=null;hover=null;renderPlay();renderFiche();layout();paint();mark();

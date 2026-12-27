@@ -157,10 +157,10 @@ A view in lanes answers "who acts, and when?", where a tree answers "what depend
 | `from`, `to` | Files of the map, or pieces. |
 | `say` | What happens, in one sentence. |
 | `when` | The condition, for a step that does not always happen. Drawn dotted. |
-| `proof` | `[path, text]`: a file of the measured tree and a text one of its lines holds. Needed where no measured link goes from `from` to `to`. |
+| `proof` | `[path, text]`: a file of the measured tree and a text one of its lines holds. The step shows the first line that holds it, in place of the measured link's. Needed where no measured link goes from `from` to `to`, and where that link is an import: its line tells who uses whom, not what happens. |
 
-The page shows the line behind each step. A step with neither a measured link nor a text still in the code stops the
-build, so a map built again after the code moved says where it lies.
+The page shows the line behind each step. A step with neither a measured link nor a proof stops the build, and so does a
+proof whose text is no longer in its file, so a map built again after the code moved says where it lies.
 
 ## Globs
 
@@ -171,7 +171,7 @@ build, so a map built again after the code moved says where it lies.
 
 One line per view: links ok, warn, bad, files moved, and the files carrying the most links to fix. A line starting
 with `note:` names something the config says that the graph does not back: a move or collapse that matched no file,
-a split naming an unknown file, files outside every band or lane, a lane glob that places no file. A line per journey
+a split naming an unknown file, files outside every band or lane, a lane glob that places no file, steps that show an import line. A line per journey
 says how many of its steps stand on a measured link, and how many on a text of the code. A path clash (two files moved
 onto one path), a contract naming a band that does not exist, a collapse onto an existing file, lanes naming an unknown
 phase, or a step nothing backs stops the build.

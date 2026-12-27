@@ -77,7 +77,7 @@ export type StepConfig = {
   readonly to: string;
   readonly say: string;
   readonly when?: string;
-  /** For a step no measured link backs: a file, and the text in it that shows the step. */
+  /** A file, and the text in it that shows the step: its line stands in place of the measured link's. */
   readonly proof?: readonly [path: string, text: string];
 };
 
@@ -240,7 +240,7 @@ export type ViewReport = {
 export type JourneyReport = {
   readonly id: string;
   readonly steps: number;
-  /** Steps a measured link backs; a text in the code backs the others. */
+  /** Steps that show the line of a measured link; the others show the text of their proof. */
   readonly measured: number;
 };
 
@@ -531,14 +531,15 @@ type BackedJourneys = {
 };
 
 /**
- * The journeys as the page plays them. Each step stands on a measured link, or on a text its proof
- * still finds in the code: with neither, the build stops, so a map never tells what the code no longer does.
+ * The journeys as the page plays them. Each step stands on the text its proof still finds in the code, or,
+ * without a proof, on a measured link: with neither, the build stops, so a map never tells what the code no longer does.
  */
 export function backedJourneys(
   journeys: readonly JourneyConfig[],
   edges: readonly Link[],
   index: ReadonlyMap<string, number>,
   read: ReadSource,
+  notes: string[],
 ): BackedJourneys {
   const links = new Map(edges.map((link) => [`${link[0]}\n${link[1]}`, link] as const));
   const pages: PageJourney[] = [];
@@ -551,6 +552,7 @@ export function backedJourneys(
         `journey ${quoted(id)}: an id is lowercase letters and digits, a letter first, used once, and not "map"`,
       );
 
+    const imports: number[] = [];
     let measured = 0;
 
     const backed = steps.map((step, position): PageStep => {
@@ -564,16 +566,21 @@ export function backedJourneys(
         );
 
       const base = { from, to, say: step.say, when: step.when ?? "" };
-      const link = links.get(`${step.from}\n${step.to}`);
 
-      if (link !== undefined) {
+      if (step.proof === undefined) {
+        const link = links.get(`${step.from}\n${step.to}`);
+
+        if (link === undefined)
+          throw new MapError(`${where}: no measured link backs it, and it states no proof`);
+
+        const [, , kind = "import", at = ""] = link;
+
         measured += 1;
 
-        return { ...base, at: link[3] ?? "" };
-      }
+        if (kind === "import" && at !== "") imports.push(position + 1);
 
-      if (step.proof === undefined)
-        throw new MapError(`${where}: no measured link backs it, and it states no proof`);
+        return { ...base, at };
+      }
 
       const [path, text] = step.proof;
       const source = read(path);
@@ -589,6 +596,11 @@ export function backedJourneys(
 
       return { ...base, at: `${path}:${line + 1}` };
     });
+
+    if (imports.length > 0)
+      notes.push(
+        `journey ${quoted(id)}: step(s) ${imports.join(", ")} show an import line, which tells who uses whom, not what happens: give each a proof`,
+      );
 
     pages.push({ id, label, lead, steps: backed });
     reports.push({ id, steps: steps.length, measured });
@@ -857,7 +869,7 @@ export function buildMap(graph: Graph, config: MapConfig, read: ReadSource = () 
     ...offPaths.map((path, position) => [path, nodes.length + position] as const),
   ]);
 
-  const journeys = backedJourneys(config.journeys ?? [], edges, index, read);
+  const journeys = backedJourneys(config.journeys ?? [], edges, index, read, notes);
 
   const startId = config.start ?? views.at(-1)?.id;
   const found = views.findIndex((view) => view.id === startId);

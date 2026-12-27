@@ -89,8 +89,9 @@ Build once with no config to see the raw shape, then write `map.config.json`. Ev
   mechanical move.
 - Lanes: `phases` in the order of time, a lane per actor, and `mine` on the reader's own. `pieces` stand for what is no
   file: a person, a pull request, an outside service. Use `keep` to draw the subject alone.
-- Journeys: one per question of step 1, each `say` read from the code it speaks of. Where no measured link backs a
-  step, its `proof` names the file and a text of the line that does it.
+- Journeys: one per question of step 1, each `say` read from the code it speaks of. Its `proof` names the file and a
+  text of the line that does what the sentence says: the call, not the import. A step does without one only where the
+  measured link is that line, such as a workflow that runs a script.
 - `strings`: every word of the page, in the reader's language.
 
 Done when `build.ts` prints no `note:` line, every band and every proposed folder has a role, and the page's words

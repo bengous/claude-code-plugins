@@ -5,6 +5,7 @@ import {
   type Graph,
   judge,
   LEVEL,
+  type LinkKind,
   MapError,
   type MapConfig,
   movedPath,
@@ -426,6 +427,39 @@ describe("journeys", () => {
     expect(reportLines(report).at(-1)).toBe(
       '  journey "pay": 2 step(s), 1 on a measured link, 1 on a text of the code',
     );
+  });
+
+  const linked: Graph = {
+    nodes: GRAPH.nodes,
+    edges: [["billing/pay.py", "orders/api.py", "import", "billing/pay.py:1"]],
+  };
+
+  const asks = { from: "billing/pay.py", to: "orders/api.py", say: "It asks." };
+  const calls = { ...asks, proof: ["billing/pay.py", "api.ask("] as const };
+
+  test("a proof shows its own line on a step a link backs, and stops the build when it is gone", () => {
+    const { data, report } = buildMap(linked, journey([calls]), () => "import api\n\napi.ask(1)\n");
+
+    expect(data.journeys[0]?.steps[0]?.at).toBe("billing/pay.py:3");
+    expect(report.journeys).toEqual([{ id: "pay", steps: 1, measured: 0 }]);
+    expect(report.notes.join()).not.toContain("import line");
+    expect(() => buildMap(linked, journey([calls]), () => "import api\n")).toThrow(
+      'step 1 (billing/pay.py -> orders/api.py): billing/pay.py no longer says "api.ask("',
+    );
+  });
+
+  const noted = (kind: LinkKind) =>
+    buildMap(
+      { ...linked, edges: [["billing/pay.py", "orders/api.py", kind, "billing/pay.py:1"]] },
+      journey([calls, asks]),
+      () => "api.ask(1)",
+    ).report.notes.filter((note) => note.includes("import line"));
+
+  test("a step that shows an import line is named, one a start backs is not", () => {
+    expect(noted("import")).toEqual([
+      'journey "pay": step(s) 2 show an import line, which tells who uses whom, not what happens: give each a proof',
+    ]);
+    expect(noted("run")).toEqual([]);
   });
 
   test("a step nothing backs stops the build, and the message says which", () => {
