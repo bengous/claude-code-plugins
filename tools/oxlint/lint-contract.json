@@ -76,6 +76,17 @@
     },
     {
       "files": [
+        "*/workflows/*.js"
+      ],
+      "rules": {
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/strict-boolean-expressions": "off"
+      }
+    },
+    {
+      "files": [
         "tools/platform/*.ts"
       ],
       "rules": {

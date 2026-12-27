@@ -89,6 +89,7 @@ describe("checkKeys — agent", () => {
       isolation: "worktree",
       color: "blue",
       initialPrompt: "go",
+      omitClaudeMd: true,
       observer: "watcher",
       observerMessage: "m",
       observeSubagents: false,

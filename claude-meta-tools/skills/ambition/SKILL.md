@@ -1,9 +1,9 @@
 ---
 name: ambition
-description: Takes a want past what the user would have thought to ask. Gets ideas from a session that has not seen this conversation, tries them on the real files, brings them one at a time, and turns the one that takes into a plan.
+description: Takes a want past what the user would have thought to ask. Gets ideas from agents that have not seen this conversation, tries them on the real files, brings them one at a time, and turns the one that takes into a plan.
 argument-hint: "[--prompt] <what you want, however rough>"
 disable-model-invocation: true
-allowed-tools: Bash(bun ${CLAUDE_PLUGIN_ROOT}/skills/ambition/scripts/far-ideas.ts *)
+allowed-tools: Workflow(claude-meta-tools:far-ideas)
 ---
 
 # Ambition
@@ -12,8 +12,8 @@ allowed-tools: Bash(bun ${CLAUDE_PLUGIN_ROOT}/skills/ambition/scripts/far-ideas.
 
 The user wants a plan nobody would have thought of first, them included. You will not find it
 from here: what this conversation already said, and the first answer that came to you, pull
-every new idea back to them. So the ideas come from a session that has seen none of it, and
-you bring what that one lacks: the files, and the user.
+every new idea back to them. So the ideas come from an agent that has seen none of it, and you
+bring what that one lacks: the files, and the user.
 
 No input: the want is the last one the user expressed here. `--prompt` is a flag, not part of
 the want.
@@ -22,19 +22,14 @@ the want.
 
 Write a brief a stranger could read alone: the user's words, copied; the bare facts they point
 at ("this", a project's name, who uses it); the limits they stated; one line per idea already
-raised here, so that none comes back. Your opinion of the want stays out. Run this as it
-stands, in the background, and tell the user in one line that the search takes a few minutes:
-
-```bash
-bun ${CLAUDE_PLUGIN_ROOT}/skills/ambition/scripts/far-ideas.ts <<'BRIEF'
-<the brief>
-BRIEF
-```
+raised here, so that none comes back. Your opinion of the want stays out. Call the `Workflow`
+tool with `name: "claude-meta-tools:far-ideas"` and the brief, one text, as `args`, and tell the
+user in one line that the search takes a few minutes.
 
 It asks three times, each time forbidding the ideas it already has, so the last round is the
 farthest from the first answer. Its end wakes you. Meanwhile, read the project and what the
-user tried, dropped or keeps doing by hand. If the script fails, give the user its error and
-stop: ideas from here are the ones they came to get past.
+user tried, dropped or keeps doing by hand. If it fails, give the user its error and stop:
+ideas from here are the ones they came to get past.
 
 ## 2. Try them
 
@@ -61,8 +56,7 @@ one. Each later message is as short.
 Then follow what they answer:
 
 - They had thought of it, or it leaves them cold: bring the next one. When none is left, run
-  the script again with `--taken <file>`, the file its first line named, and what they told you
-  added to the brief.
+  the workflow again, the brief carrying what they told you and one line per idea it gave.
 - They like a part, or answer "yes, but": that part is the want now. Go further from there.
 - They refuse with a reason: the reason is a limit. Keep it, and keep the reach.
 - They ask for all the ideas: one line each.

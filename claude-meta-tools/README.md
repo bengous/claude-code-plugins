@@ -51,9 +51,9 @@ and [How the Claude Code team thinks about verification](https://claude.dev/blog
 ### `/ambition`
 
 Go past what you would have thought to ask. A model's first idea is everybody's, and what a
-conversation already said pulls the next ideas back to it. So the ideas come from a separate
-`claude -p` that gets your want and nothing else, asked three times, each time forbidding the
-ideas it already has. This session then tries them on your real files and brings you one, short
+conversation already said pulls the next ideas back to it. So the ideas come from an agent that
+gets your want and nothing else, asked three times, each time forbidding the ideas it already
+has. This session then tries them on your real files and brings you one, short
 enough to read in ten seconds. Say it leaves you cold and the next one comes; say what you like
 in it and the search goes on from there. It asks one question at a time, as long as an answer
 would change the plan, and builds nothing before you say go.
@@ -71,10 +71,15 @@ what was asked on the answers it would bet on, leaves the irreversible actions u
 report on what it assumed and ends it on the idea it would have brought. User-invoked only,
 since it widens scope on purpose.
 
-`scripts/far-ideas.ts` in the skill gets the ideas: it reads a brief on stdin, starts `claude` with
-`--safe-mode` and no tool, and keeps the ideas in a temporary file, which `--taken <file>` goes on
-from. It needs `bun` and a signed-in `claude` on the PATH. Each search is three Opus calls on your
-usage, whatever model the session runs on.
+The search is a [dynamic workflow](https://code.claude.com/docs/en/workflows) of its own, which
+you can watch or stop in `/workflows`. Run alone, it returns the ideas untried:
+
+```bash
+/claude-meta-tools:far-ideas I would like to learn Spanish this year
+```
+
+It asks the `stranger` agent, which holds no tool and loads no instruction file. Each search is
+three Opus calls on your usage, whatever model the session runs on.
 
 ### `/deslop-ui`
 

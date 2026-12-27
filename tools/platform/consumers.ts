@@ -8,7 +8,6 @@ export const CONSUMERS: readonly string[] = [
   "agents-bridge/lib/platform",
   "architecture-map/lib/platform",
   "atlas/src/platform",
-  "claude-meta-tools/lib/platform",
   "claude-settings-manager/lib/platform",
   "clean-comments/lib/platform",
   "factory/lib/platform",
