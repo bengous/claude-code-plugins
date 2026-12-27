@@ -4,8 +4,8 @@
  * The structure of a pull request body, checked with no model call: what the
  * `pr` skill runs on its body before it publishes, and what
  * `bun check-pr.ts <body.md>...` prints. It checks the sections, their order,
- * the caps, and that the body asks nothing; what the prose says is the
- * review's to judge. A body with no diagram passes with a reminder on stderr.
+ * the caps, that the body says what ran in real conditions, and that it asks
+ * nothing; what the prose says is the review's to judge. A body with no diagram passes with a reminder on stderr.
  * `SKILL.md` beside this directory says the shape.
  *
  * It imports only `node:` modules, so the skill directory copied whole into
@@ -18,6 +18,7 @@ import { dirname, join, resolve } from "node:path";
 export type CheckId =
   | "section"
   | "missing"
+  | "played"
   | "order"
   | "question"
   | "prose"
@@ -108,6 +109,9 @@ const CLIP = /\.(?:mp4|mov|webm)$/iu;
 const LINK_TARGET = /\]\(\s*<?([^)\s>]+)>?[^)]*\)|<video[^>]*\ssrc=["']([^"']+)["']/giu;
 
 const PROTOCOL = /^[\s>*_\-+]*protocol\b/iu;
+
+/** What ran in real conditions, or that nothing did: `Played: <what, where>`, a list marker allowed. */
+const PLAYED = /^\s*(?:[-*+]\s+)?Played:\s+\S/u;
 
 const E2E_TEST = /`[^`]*(?:e2e|\.spec\.[cm]?[jt]sx?)[^`]*`/iu;
 
@@ -377,6 +381,20 @@ function missing(parts: Parts, lines: readonly Line[]): Finding[] {
   return findings;
 }
 
+/** The body says what its tests do not: whether anyone saw the change run as its user runs it. */
+function played(lines: readonly Line[]): Finding[] {
+  return lines.some((l) => l.kind === "prose" && PLAYED.test(l.raw))
+    ? []
+    : [
+        {
+          check: "played",
+          line: lines[0]?.line ?? 1,
+          message:
+            "no `Played:` line under **Proof**: `Played: <what ran as its user runs it, where>`, or `Played: nothing, <why>`. A test is no such run.",
+        },
+      ];
+}
+
 function view(lines: readonly Line[]): Finding[] {
   // Every view is text: a still is proof, not the view.
   const shown = lines.some((l) => l.kind === "code" || l.kind === "table");
@@ -557,6 +575,7 @@ export function checkBody(body: string, caps: Readonly<Caps> = DEFAULT_CAPS): Fi
   const parts = split(lines);
   const section = (name: Section): Line[] | undefined => parts.sections.get(name);
   const startAt = section("Start at");
+  const proof = section("Proof");
   const facts = section("Decided");
 
   return [
@@ -567,6 +586,7 @@ export function checkBody(body: string, caps: Readonly<Caps> = DEFAULT_CAPS): Fi
     ...missing(parts, lines),
     ...(startAt === undefined ? [] : view(startAt)),
     ...(startAt === undefined ? [] : flow(startAt)),
+    ...(proof === undefined ? [] : played(proof)),
     ...(facts === undefined ? [] : decided(facts, caps.decided)),
     ...clips(parts, caps.clips),
   ].toSorted((a, b) => a.line - b.line);

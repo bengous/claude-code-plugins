@@ -28,4 +28,7 @@ base 3f2a1c9: exit 1, 0 pass, 1 fail
 change: exit 0, 1 pass, 0 fail
 ```
 
+- Played: `gh pr close 12 -c ""` asked of Claude in a live session: denied, then sent again with a comment.
+- Not played: a close from a subagent.
+
 <sub>Written by Claude</sub>

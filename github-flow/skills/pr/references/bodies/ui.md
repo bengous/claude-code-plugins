@@ -29,4 +29,7 @@ The toast enters, holds, then leaves on a click:
 Protocol: build `a1b2c3d`, viewport 1440×900, page `/panel`, action edit then save.
 The clip is asserted by `e2e/toast.spec.ts`, `a save toast holds for 4 s`.
 
+- Played: the page of the stills and the clip, a save in Chromium.
+- Not played: a phone.
+
 <sub>Written by Claude</sub>

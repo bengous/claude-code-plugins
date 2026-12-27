@@ -15,9 +15,9 @@ concurrency:
 jobs:
   # A draft is the worker's turn, a ready pull request the factory's: marking it ready hands it over and starts a
   # round. This job runs no model and decides whether the round may start. It hands the pull request back, as a
-  # draft with one comment, when it is marked ready while a review thread waits for an answer, or while the factory
-  # stopped it and the owner has not restarted it: he restarts it with a comment of his own since the stop, after
-  # which a ready runs a round with a fresh count.
+  # draft with one comment, when it is marked ready while a review thread waits for an answer, while its body does
+  # not say what ran in real conditions, or while the factory stopped it and the owner has not restarted it: he
+  # restarts it with a comment of his own since the stop, after which a ready runs a round with a fresh count.
   turn:
     if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == 'dev'
     runs-on: ubuntu-latest
@@ -37,6 +37,7 @@ jobs:
       REPO: ${{ github.repository }}
       PR: ${{ github.event.pull_request.number }}
       AUTHOR: ${{ github.event.pull_request.user.login }}
+      BRANCH: ${{ github.event.pull_request.head.ref }}
       OWNER: bengous
     steps:
       - name: Whose turn it is
@@ -92,6 +93,16 @@ jobs:
               --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false and .comments.totalCount == 1) | .comments.nodes[0] | "- `\(.path)`: \(.url)"')
             if [ -n "$open" ]; then
               why=$(printf 'Marked ready while a review thread waits for an answer: resolve the thread you fixed, reply in the one you decline, then mark it ready again. No round ran.\n\n%s' "$open")
+            fi
+            # A green test does not show that the change runs for its user, so the body says what someone saw run, or
+            # that nothing did: the line `check-pr.ts` of the `pr` skill asks for, read here for a body the skill did
+            # not write. A program writes the release's body, which quotes the lines of the changes it ships.
+            if [[ "$BRANCH" != release/* ]]; then
+              played=$(gh api "repos/$REPO/pulls/$PR" \
+                --jq '.body // "" | split("\n") | any(test("^\\s*([-*+]\\s+)?Played:\\s+\\S"))')
+              if [ "$played" = false ]; then
+                why="${why:+$why$'\n\n'}The body does not say what ran in real conditions. Add one line under **Proof**, \`Played: <what ran as its user runs it, where>\` or \`Played: nothing, <why>\`, then mark it ready again: a test is no such run. No round ran."
+              fi
             fi
           fi
           go=true

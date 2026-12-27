@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -54,18 +62,24 @@ let dir = "";
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "review-live-"));
   // A gh that answers `gh api` through the call's own `--jq` filter: the pull request from PR_JSON, as GitHub gives
-  // it now, its labels, events and comments from the files the test wrote, and every other call with nothing.
+  // it now, its labels, events, comments and review threads from the files the test wrote, and every other call with
+  // nothing. It records the body of each comment posted.
   writeFileSync(
     join(dir, "gh"),
     [
       "#!/usr/bin/env bash",
       'path=""; filter=.',
-      'while [ $# -gt 0 ]; do case "$1" in --jq) filter=$2; shift ;; repos/*) path=$1 ;; esac; shift; done',
+      'while [ $# -gt 0 ]; do case "$1" in',
+      "  --jq) filter=$2; shift ;;",
+      "  repos/* | graphql) path=$1 ;;",
+      '  body=*) printf "%s\\n" "${1#body=}" >> "$DIR/posted"; exit 0 ;;',
+      "esac; shift; done",
       'case "$path" in',
       '  "repos/$REPO/pulls/$PR") file=$PR_JSON ;;',
       '  "repos/$REPO/issues/$PR/labels") file=$DIR/labels.json ;;',
       '  "repos/$REPO/issues/$PR/events"*) file=$DIR/events.json ;;',
       '  "repos/$REPO/issues/$PR/comments"*) file=$DIR/comments.json ;;',
+      "  graphql) file=$DIR/threads.json ;;",
       "  *) exit 0 ;;",
       "esac",
       '[ -f "$file" ] || exit 0',
@@ -80,17 +94,27 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+/** Who opened the pull request, and from which branch. Renovate's needs no thread read and no body. */
+interface Opened {
+  readonly author: string;
+  readonly branch: string;
+}
+
+const RENOVATE: Opened = { author: "renovate[bot]", branch: "renovate/oxlint" };
+
 /** What the step writes to its outputs, for a pull request that GitHub says is a draft or not. */
 function outputsOf(
   script: string,
-  live: { readonly draft: boolean; readonly labels: readonly string[] },
+  live: {
+    readonly draft: boolean;
+    readonly labels: readonly string[];
+    readonly body?: string | null;
+  },
+  { author, branch }: Opened = RENOVATE,
 ): Readonly<Record<string, string>> {
   const pr = join(dir, "pr.json");
   const output = join(dir, "output");
-  writeFileSync(
-    pr,
-    JSON.stringify({ draft: live.draft, labels: live.labels.map((name) => ({ name })) }),
-  );
+  writeFileSync(pr, JSON.stringify({ ...live, labels: live.labels.map((name) => ({ name })) }));
   writeFileSync(output, "");
 
   const run = Bun.spawnSync(["bash", "-c", script], {
@@ -101,8 +125,8 @@ function outputsOf(
       GITHUB_OUTPUT: output,
       REPO: "acme/app",
       PR: "7",
-      // Renovate's pull request needs no thread read, which this gh does not answer.
-      AUTHOR: "renovate[bot]",
+      AUTHOR: author,
+      BRANCH: branch,
       OWNER: "owner",
     },
     stderr: "pipe",
@@ -289,5 +313,79 @@ describe("a stopped pull request goes on only once the owner has commented since
 
       expect(await holdExit(file)).toBe(0);
     });
+  });
+});
+
+/** The comments the fake `gh` posted, one after the other. */
+function posted(): string {
+  const file = join(dir, "posted");
+
+  return existsSync(file) ? readFileSync(file, "utf8") : "";
+}
+
+describe("a pull request marked ready says what ran in real conditions", () => {
+  const SESSION: Opened = { author: "owner", branch: "fix/empty-comment" };
+  const SAID = "**Proof** `bun test`: 3 pass.\n\n- Played: the hook, in a live session.\n";
+  const SILENT = "**Proof** `bun test`: 3 pass.\n\nNot played: the hook, in a live session.\n";
+  const REASON = "The body does not say what ran in real conditions.";
+
+  const ready = async (body: string | null, opened = SESSION) =>
+    outputsOf(await turn(), { draft: false, labels: [], body }, opened);
+
+  test.each([
+    ["what ran", SAID],
+    ["that nothing ran", "Played: nothing, a comment no program reads."],
+    ["it on lines GitHub's editor ended with CRLF", SAID.replaceAll("\n", "\r\n")],
+  ])("the round runs on a body that says %s", async (_case, body) => {
+    expect((await ready(body))["go"]).toBe("true");
+    expect(posted()).toBe("");
+  });
+
+  test.each([
+    ["only what was not played", SILENT],
+    ["a label with nothing after it", "Played:\r\n\r\nNot played: Windows."],
+    ["nothing at all", null],
+  ])("a body that says %s goes back as a draft, with the line to add", async (_case, body) => {
+    const outputs = await ready(body);
+
+    expect(outputs["go"]).toBe("false");
+    expect(outputs["why"]).toStartWith(REASON);
+    expect(posted()).toContain("`Played: nothing, <why>`");
+  });
+
+  test("Renovate's pull request and the release's, which no session writes, are not held", async () => {
+    const release: Opened = { author: "agents[bot]", branch: "release/0123456789ab" };
+
+    expect((await ready("Bumps oxlint.", RENOVATE))["go"]).toBe("true");
+    expect((await ready("The bumps of the release.", release))["go"]).toBe("true");
+    expect((await ready("The bumps.", { ...release, branch: "fix/release" }))["go"]).toBe("false");
+  });
+
+  test("a thread unanswered and a silent body are told in one comment", async () => {
+    const thread = {
+      isResolved: false,
+      comments: { totalCount: 1, nodes: [{ url: "https://x.test/r1", path: "a.ts" }] },
+    };
+
+    writeFileSync(
+      join(dir, "threads.json"),
+      JSON.stringify({
+        data: { repository: { pullRequest: { reviewThreads: { nodes: [thread] } } } },
+      }),
+    );
+
+    expect((await ready(SILENT))["why"]).toStartWith("Marked ready while a review thread waits");
+    expect(posted()).toContain(`- \`a.ts\`: https://x.test/r1\n\n${REASON}`);
+  });
+
+  test("the worked bodies of the `pr` skill, which its own check passes, all get their round", async () => {
+    const bodies = join(import.meta.dir, "../../github-flow/skills/pr/references/bodies");
+
+    for (const file of readdirSync(bodies)) {
+      expect([file, (await ready(readFileSync(join(bodies, file), "utf8")))["go"]]).toEqual([
+        file,
+        "true",
+      ]);
+    }
   });
 });

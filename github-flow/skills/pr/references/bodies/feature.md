@@ -27,6 +27,8 @@ base 8c41e07: exit 1, 1 pass, 2 fail
 change: exit 0, 3 pass, 0 fail
 ```
 
+Played: `list-moves.ts origin/dev --depth 2` on this repository's last move: 9 lines, read against `git diff --stat`.
+
 **Decided**
 
 - `--depth` counts from the repository root, not from the deepest common directory: the root is what the reader sees on GitHub.
