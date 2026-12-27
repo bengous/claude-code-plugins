@@ -21,6 +21,7 @@ import {
   describeDryRun,
   describePlan,
   type DryRun,
+  dryRun,
   dryRunJson,
   folded,
   type MergeStop,
@@ -962,6 +963,40 @@ describe("a release with bumps", () => {
       );
       expect(outcome).toHaveProperty("kind", "released");
       expect(worktreeCount()).toBe(1);
+    },
+    SLOW,
+  );
+
+  test(
+    "publishes the page the dry run showed, of versions set already and of bumps still to come",
+    async () => {
+      manifest("other", "2.0.0");
+      changelog("other", "2.0.0", "1.0.0");
+      commit("feat(other): b, its bump folded in");
+      write("vellum/a.ts", "a\n");
+      commit("feat(vellum): a");
+      pushDev();
+      answerVellumMinor();
+
+      const { plan, page, sealed } = await dryRun(repo, null, FACTS, () => {});
+
+      expect(plan.bumps.map(({ name }): string => name)).toEqual(["vellum"]);
+      expect(page?.notes.split("\n")).toEqual(
+        expect.arrayContaining([
+          "Plugins: 2 updated. A version links to its changelog.",
+          "- **vellum** [0.2.0](https://github.example/o/r/blob/vellum-v0.2.0/vellum/CHANGELOG.md): the a module",
+          "- **other** [2.0.0](https://github.example/o/r/blob/other-v2.0.0/other/CHANGELOG.md)",
+        ]),
+      );
+
+      const approved = loadPlan(repo, sealed.digest);
+      const outcome = await ship(repo, approved, context(github(approve).gh));
+
+      expect(outcome).toMatchObject({ kind: "released", page });
+      expect(reportOf(outcome)).toEqual({
+        text: 'released vellum-v0.2.0\nreleased other-v2.0.0\npublished the page "Release 2026-10-20" on release-2026-10-20',
+        exit: 0,
+      });
     },
     SLOW,
   );
@@ -2221,6 +2256,12 @@ describe("the dry-run's output", () => {
         "  │",
         "  │ - **vellum** 0.18.0",
       ].join("\n"),
+    );
+  });
+
+  test("says so when the release publishes no page", () => {
+    expect(describeDryRun(repo, { ...drafted([]), page: null })).toContain(
+      "\nPage    none: no plugin updated, added or removed\n",
     );
   });
 

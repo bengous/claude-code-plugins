@@ -178,7 +178,15 @@ export function pageOf(
 ): Page | null {
   const [before, after] = [catalogAt(repo, shipped), catalogAt(repo, head)];
   const [held, listed] = [namesIn(before), namesIn(after)];
-  const updated = updates.filter(({ name }) => held.has(name));
+  const moved = new Map(updates.map((update) => [update.name, update]));
+
+  // In the marketplace's order: the dry run and the release list a plan's bumps in two different ones.
+  const updated = after.flatMap(({ name }) => {
+    const update = moved.get(name);
+
+    return update === undefined || !held.has(name) ? [] : [update];
+  });
+
   const added = after.filter(({ name }) => !held.has(name));
   const removed = before.filter(({ name }) => !listed.has(name));
 

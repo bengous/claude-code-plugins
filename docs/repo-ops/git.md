@@ -59,7 +59,7 @@ A release is one move of `main` to a green commit of `dev`, whatever the number 
 | The release's page, titled `Release <YYYY-MM-DD>` | One per release, under *Releases*, the last one marked *Latest* | An annotated tag `release-<YYYY-MM-DD>` on `main`'s new head, `.2` after it for a second one that day |
 | A plugin's version | One annotated tag per plugin whose version moved | `<plugin>-v<x.y.z>` on the commit that set it, holding its `CHANGELOG.md` sections newer than the version `main` held |
 
-`scripts/releasing/release-page.ts` writes the page: the plugins updated, sorted by what the change means to a user, each with the line Claude judged and a link to its changelog, then those added and removed. The dry run prints it. Claude Code reads neither the pages nor these tags: an installed plugin updates on the `version` of its `plugin.json`.
+`scripts/releasing/release-page.ts` writes the page: the breaking changes first, then the plugins removed and those added, then the other updates by what they mean to a user, new features, then improvements and fixes, then internal changes only. Each update links to its changelog; Claude's line on it follows, but for an internal one and a version set before the release. The dry run prints it. Claude Code reads neither the pages nor these tags: an installed plugin updates on the `version` of its `plugin.json`.
 
 Once switched on, `daily-release.yml` releases what changed at most once a day, on one approval of the owner. GitHub serves its schedule a few times a day at hours it chooses, so a day may pass without a release; each time, `scripts/releasing/daily-release.ts` says whether the day's release is due:
 

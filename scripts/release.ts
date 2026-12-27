@@ -1390,7 +1390,8 @@ export interface DryRun {
   readonly sealed: Sealed;
 }
 
-async function dryRun(
+/** The plan for `ref`, dev's head by default, sealed, with the page its release would publish. */
+export async function dryRun(
   repo: PluginDir,
   ref: string | null,
   facts: PageFacts,
