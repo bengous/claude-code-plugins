@@ -3,8 +3,8 @@
 /**
  * The release step, run by the human, or once a day by `daily-release.yml`: bump each plugin changed
  * since `main`, wait for CI on dev, push `main`, then tag each plugin that keeps a `CHANGELOG.md` and
- * shipped a new version, on the commit that set it, and publish its GitHub Release. A plugin's first
- * bump writes its `CHANGELOG.md`.
+ * shipped a new version, on the commit that set it, and publish one GitHub Release for the whole move
+ * of `main` (`release-page.ts`). A plugin's first bump writes its `CHANGELOG.md`.
  *
  *   bun ./scripts/release.ts --dry-run [--json] [<ref>]   # judge the bumps, print and seal the plan
  *   bun ./scripts/release.ts --plan <digest>              # apply the sealed plan whose digest was read, or resume it
@@ -29,9 +29,9 @@
  * merges into dev without him, and this is where he sees it. With `--app`, the factory's App makes every write
  * (`release-writer.ts`); the label is waited on all the same, or his `ok` on the brief that lists the pull request.
  * A changelog that does not parse, or a tag that already exists, stops the release with `main`
- * unmoved. The notes are the changelog's sections newer than the version `main` held, written into
- * the annotated tag, and the Release reads them back from it. Never: a tag before `main` moved, a
- * tag moved.
+ * unmoved. A plugin's tag holds the changelog's sections newer than the version `main` held; the
+ * release's own tag, `release-<date>` on `main`'s new head, holds the page's text, and the GitHub
+ * Release reads it back from there. Never: a tag before `main` moved, a tag moved.
  */
 
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -47,6 +47,7 @@ import { type PluginDir, pluginDirAt } from "./lib/plugin-sources.ts";
 import { run as command } from "./lib/run.ts";
 import {
   CHANGELOG,
+  type IsoDate,
   notesSince,
   parseChangelog,
   type Semver,
@@ -62,6 +63,7 @@ import {
   versionAt,
 } from "./releasing/check-plugin-bumps.ts";
 import { type CiOutcome, type Gh, ghCli, type WaitLimits, waitFor } from "./releasing/ci-wait.ts";
+import { type Page, pageOf, type PluginUpdate, type TagName } from "./releasing/release-page.ts";
 import {
   type JudgeEvent,
   JUDGE_MODEL,
@@ -133,30 +135,27 @@ const MAX_WIDTH = 100;
 
 const LABEL_WIDTH = 8;
 
-/** An annotated tag's name, `<marketplace name>-v<x.y.z>`. */
-export type TagName = string & { readonly __brand: "TagName" };
-
-export interface PlannedTag {
-  readonly name: MarketplaceName;
-  readonly version: Semver;
-  readonly tag: TagName;
+export interface PlannedTag extends Omit<PluginUpdate, "summary"> {
   /**
    * The last commit that set `version`: the tag goes there, not on the release head, nor on an
    * earlier commit that set it before a revert.
    */
   readonly commit: CommitId;
-  /** The changelog's sections newer than the version `main` held. */
-  readonly notes: string;
 }
 
 export type ReleaseOutcome =
-  | { readonly kind: "released"; readonly tags: readonly PlannedTag[] }
+  | {
+      readonly kind: "released";
+      readonly tags: readonly PlannedTag[];
+      readonly page: Page | null;
+    }
   | { readonly kind: "push-refused"; readonly why: string }
   | {
       readonly kind: "tag-failed";
       readonly tag: TagName;
       readonly step: string;
       readonly why: string;
+      readonly page: Page | null;
     };
 
 /**
@@ -206,11 +205,27 @@ export interface Context {
   readonly mergeLimits: WaitLimits;
   readonly say: (line: string) => void;
   readonly writer: Writer;
+  /** What the release's page is titled by, and the address its links start with. */
+  readonly page: PageFacts;
 }
 
-/** The commit `main` moves to once its push run is green, with the tags planned on it; or why there is none. */
+/** The day of a release, and the address of the repository on GitHub. */
+export interface PageFacts {
+  readonly date: IsoDate;
+  readonly url: string;
+}
+
+/** The commit `main` moves to once its push run is green, with the tags and the page planned on it. */
+interface Ready {
+  readonly kind: "ready";
+  readonly head: CommitId;
+  readonly tags: readonly PlannedTag[];
+  readonly page: Page | null;
+}
+
+/** A release ready to go, or why there is none. */
 type Bumped =
-  | { readonly kind: "ready"; readonly head: CommitId; readonly tags: readonly PlannedTag[] }
+  | Ready
   | Extract<ShipOutcome, { readonly kind: "refused" | "not-merged" | "unplanned" | "after-bumps" }>;
 
 /** One command of a tag's publication, named for the message that reports its failure. */
@@ -308,15 +323,46 @@ export function plannedTags(
 
     if (notes === "") throw new Error(`${file} has no section newer than ${previous}`);
 
-    return [{ name, version, tag, commit: set.commit, notes }];
+    return [{ name, source, version, from: previous, tag, commit: set.commit, notes }];
   });
 }
 
-/** Push `target` to main, then tag and publish each planned tag, stopping at the first failure; `env` is the writer's. */
+/** The release's page on `head`: the versions tagged there, and those the plan is about to set. */
+function planPage(
+  repo: PluginDir,
+  { shipped, bumps }: ReleasePlan,
+  head: CommitId,
+  tags: readonly PlannedTag[],
+  facts: PageFacts,
+): Page | null {
+  const planned = new Map(bumps.map((bump) => [bump.name, bump]));
+  const tagged = new Set(tags.map(({ name }) => name));
+
+  return pageOf(repo, { shipped, head, ...facts }, [
+    ...tags.map((tag) => ({ ...tag, summary: planned.get(tag.name)?.summary ?? null })),
+    ...bumps
+      .filter(({ name }) => !tagged.has(name))
+      .map(({ name, source, from, to, section, summary }) => ({
+        name,
+        source,
+        tag: tagNameOf(name, to),
+        from,
+        version: to,
+        notes: section,
+        summary,
+      })),
+  ]);
+}
+
+/**
+ * Push `target` to main, then each planned tag, then the page on a tag of its own, stopping at the
+ * first failure; `env` is the writer's.
+ */
 export function release(
   repo: PluginDir,
   target: CommitId,
   tags: readonly PlannedTag[],
+  page: Page | null,
   env?: EnvOverlay,
 ): ReleaseOutcome {
   const main = ["git", "push", REMOTE, `${target}:refs/heads/main`];
@@ -324,38 +370,55 @@ export function release(
 
   if (!pushed.ok) return { kind: "push-refused", why: pushed.err };
 
-  for (const planned of tags) {
-    const steps: readonly Step[] = [
-      {
-        step: "tag",
-        // verbatim: the default `strip` cleanup drops every line starting with `#`, the headings included.
-        cmd: ["git", "tag", "-a", "--cleanup=verbatim", "-F", "-", planned.tag, planned.commit],
-        stdin: `${planned.notes}\n`,
-      },
-      { step: "push the tag", cmd: ["git", "push", REMOTE, `refs/tags/${planned.tag}`] },
-      {
-        step: "publish the Release",
-        cmd: [
-          "gh",
-          "release",
-          "create",
-          planned.tag,
-          "--verify-tag",
-          "--title",
-          `${planned.name} ${planned.version}`,
-          "--notes-from-tag",
-        ],
-      },
-    ];
+  const pushTag = (tag: TagName, commit: CommitId, notes: string): readonly Step[] => [
+    {
+      step: "tag",
+      // verbatim: the default `strip` cleanup drops every line starting with `#`, the headings included.
+      cmd: ["git", "tag", "-a", "--cleanup=verbatim", "-F", "-", tag, commit],
+      stdin: `${notes}\n`,
+    },
+    { step: "push the tag", cmd: ["git", "push", REMOTE, `refs/tags/${tag}`] },
+  ];
 
+  const published = tags.map(({ tag, commit, notes }) => ({
+    tag,
+    steps: pushTag(tag, commit, notes),
+  }));
+
+  if (page !== null) {
+    const { tag, title, notes } = page;
+
+    published.push({
+      tag,
+      steps: [
+        ...pushTag(tag, target, notes),
+        {
+          step: "publish the release's page",
+          cmd: [
+            "gh",
+            "release",
+            "create",
+            tag,
+            "--verify-tag",
+            "--latest",
+            "--title",
+            title,
+            "--notes-from-tag",
+          ],
+        },
+      ],
+    });
+  }
+
+  for (const { tag, steps } of published) {
     for (const { step, cmd, stdin } of steps) {
       const result = run(cmd, repo, stdin, env);
 
-      if (!result.ok) return { kind: "tag-failed", tag: planned.tag, step, why: result.err };
+      if (!result.ok) return { kind: "tag-failed", tag, step, why: result.err, page };
     }
   }
 
-  return { kind: "released", tags };
+  return { kind: "released", tags, page };
 }
 
 export function parseCli(args: readonly string[]): Cli {
@@ -791,6 +854,13 @@ async function mergeableOf(pr: PullRequest, pushed: string, context: Context): P
   }
 }
 
+/** The release `head` makes, its tags and its page checked and written out before `main` moves. */
+function readyAt(repo: PluginDir, plan: ReleasePlan, head: CommitId, facts: PageFacts): Ready {
+  const tags = plannedTags(repo, plan.shipped, head);
+
+  return { kind: "ready", head, tags, page: planPage(repo, plan, head, tags, facts) };
+}
+
 /**
  * The squash commit of a merged release pull request, checked: its head the commit the release
  * pushed, and dev under it moved by nothing the plan does not cover. An error past the merge says
@@ -800,6 +870,7 @@ function afterMerge(
   repo: PluginDir,
   plan: ReleasePlan,
   merged: { readonly commit: string; readonly head: string; readonly pushed: string },
+  facts: PageFacts,
 ): Bumped {
   try {
     git(repo, ["fetch", "--quiet", REMOTE]);
@@ -827,7 +898,7 @@ function afterMerge(
       };
     }
 
-    return { kind: "ready", head: squash, tags: plannedTags(repo, plan.shipped, squash) };
+    return readyAt(repo, plan, squash, facts);
   } catch (error) {
     return { kind: "after-bumps", head: merged.commit, why: messageOf(error) };
   }
@@ -857,7 +928,12 @@ async function mergeRelease(
   if (now.state === "MERGED") {
     context.say(`${pr.url} merged already, not by this script, as ${short(now.mergeCommit)}`);
 
-    return afterMerge(repo, plan, { commit: now.mergeCommit, head: now.headRefOid, pushed });
+    return afterMerge(
+      repo,
+      plan,
+      { commit: now.mergeCommit, head: now.headRefOid, pushed },
+      context.page,
+    );
   }
 
   if (now.state === "CLOSED") return { kind: "not-merged", pr, wait: { kind: "closed" } };
@@ -889,7 +965,12 @@ async function mergeRelease(
     };
   }
 
-  return afterMerge(repo, plan, { commit: view.mergeCommit, head: view.headRefOid, pushed });
+  return afterMerge(
+    repo,
+    plan,
+    { commit: view.mergeCommit, head: view.headRefOid, pushed },
+    context.page,
+  );
 }
 
 /**
@@ -912,7 +993,7 @@ async function bumpOnDev(repo: PluginDir, plan: ReleasePlan, context: Context): 
     case "merged":
       context.say(`${opened.pr.url} merged already, as ${short(opened.commit)}`);
 
-      return afterMerge(repo, plan, opened);
+      return afterMerge(repo, plan, opened, context.page);
     case "open":
       break;
   }
@@ -923,7 +1004,7 @@ async function bumpOnDev(repo: PluginDir, plan: ReleasePlan, context: Context): 
 
   switch (wait.kind) {
     case "merged":
-      return afterMerge(repo, plan, { ...wait, pushed: opened.pushed });
+      return afterMerge(repo, plan, { ...wait, pushed: opened.pushed }, context.page);
     case "mergeable":
       return await mergeRelease(repo, plan, opened.pr, opened.pushed, context);
     default:
@@ -948,12 +1029,12 @@ export async function ship(
 
   const bumped: Bumped =
     plan.bumps.length === 0
-      ? { kind: "ready", head: plan.target, tags: plannedTags(repo, plan.shipped, plan.target) }
+      ? readyAt(repo, plan, plan.target, context.page)
       : await bumpOnDev(repo, plan, context);
 
   if (bumped.kind !== "ready") return bumped;
 
-  const { head, tags } = bumped;
+  const { head, tags, page } = bumped;
   const onDev = plan.bumps.length > 0;
 
   context.say(`waiting for the push run of CI on ${short(head)}`);
@@ -983,7 +1064,7 @@ export async function ship(
   }
 
   const released = await context.writer.as((env) =>
-    Promise.resolve(release(repo, head, tags, env)),
+    Promise.resolve(release(repo, head, tags, page, env)),
   );
 
   return released.kind === "push-refused" && onDev
@@ -1109,6 +1190,15 @@ function bumpRows(bumps: readonly PlannedBump[], view: View): readonly string[] 
   });
 }
 
+/** A text the release publishes, folded behind a bar. */
+function barred(text: string, view: View): readonly string[] {
+  const bar = view.paint("dim", "│");
+
+  return folded(text, view.width - 4).map((line) =>
+    line === "" ? `  ${bar}` : `  ${bar} ${line}`,
+  );
+}
+
 /** The bump's line, Claude's reason when its level departs from the subjects', and its changelog section. */
 function bumpDetail(bump: PlannedBump, view: View): readonly string[] {
   const title = `${bump.name} ${bump.to}`;
@@ -1121,13 +1211,9 @@ function bumpDetail(bump: PlannedBump, view: View): readonly string[] {
           (line, index) => `${index === 0 ? `  ${view.paint("dim", "why")}  ` : "       "}${line}`,
         );
 
-  const bar = view.paint("dim", "│");
-
   const section = [
     `  ${view.paint("dim", CHANGELOG)}`,
-    ...folded(bump.section.split("\n").slice(1).join("\n").trim(), view.width - 4).map((line) =>
-      line === "" ? `  ${bar}` : `  ${bar} ${line}`,
-    ),
+    ...barred(bump.section.split("\n").slice(1).join("\n").trim(), view),
   ];
 
   return [
@@ -1261,21 +1347,35 @@ export function reportOf(outcome: ShipOutcome): Report {
         text: `The bumps are on ${DEV} at ${short(outcome.head)}; main is unmoved: ${outcome.why}\n${AGAIN_AFTER_MERGE}.`,
         exit: 1,
       };
-    case "released":
+    case "released": {
+      const { tags, page } = outcome;
+
       return {
-        text:
-          outcome.tags.length === 0
-            ? "main moved; no plugin that keeps a changelog changed version: nothing to tag"
-            : outcome.tags.map(({ tag }) => `released ${tag}`).join("\n"),
+        text: [
+          ...(tags.length === 0
+            ? ["main moved; no plugin that keeps a changelog changed version: nothing to tag"]
+            : tags.map(({ tag }) => `released ${tag}`)),
+          ...(page === null ? [] : [`published the page "${page.title}" on ${page.tag}`]),
+        ].join("\n"),
         exit: 0,
       };
+    }
+
     case "push-refused":
       return { text: `the push to main was refused, nothing tagged:\n${outcome.why}`, exit: 1 };
-    case "tag-failed":
+    case "tag-failed": {
+      const { tag, step, why, page } = outcome;
+
+      const last =
+        page === null
+          ? ""
+          : ` Last, the release's page, "${page.title}" on the tag ${page.tag} of main's head:\n\n${page.notes}`;
+
       return {
-        text: `main moved, but ${outcome.tag} failed at "${outcome.step}":\n${outcome.why}\nFinish that step by hand, then any tag after it.`,
+        text: `main moved, but ${tag} failed at "${step}":\n${why}\nFinish that step by hand, then any tag after it.${last}`,
         exit: 1,
       };
+    }
   }
 }
 
@@ -1284,6 +1384,8 @@ export interface DryRun {
   readonly plan: ReleasePlan;
   /** The tags of versions set already. */
   readonly tags: readonly PlannedTag[];
+  /** The release's page as it would be published on the target. */
+  readonly page: Page | null;
   readonly costUsd: number;
   readonly sealed: Sealed;
 }
@@ -1291,6 +1393,7 @@ export interface DryRun {
 async function dryRun(
   repo: PluginDir,
   ref: string | null,
+  facts: PageFacts,
   onJudge: (event: JudgeEvent) => void,
 ): Promise<DryRun> {
   const shipped = commitAt(repo, MAIN);
@@ -1298,12 +1401,7 @@ async function dryRun(
   const target = ref === null ? head : commitAt(repo, ref);
   const tags = plannedTags(repo, shipped, target);
 
-  const { plan, costUsd } = await planRelease(
-    repo,
-    { shipped, target, head },
-    localDate(new Date()),
-    onJudge,
-  );
+  const { plan, costUsd } = await planRelease(repo, { shipped, target, head }, facts.date, onJudge);
 
   for (const { name, to } of plan.bumps) {
     const tag = tagNameOf(name, to);
@@ -1311,12 +1409,14 @@ async function dryRun(
     if (tagExists(repo, tag)) throw new Error(`${tag} exists already: a tag is never moved`);
   }
 
-  return { plan, tags, costUsd, sealed: sealPlan(repo, plan) };
+  const page = planPage(repo, plan, target, tags, facts);
+
+  return { plan, tags, page, costUsd, sealed: sealPlan(repo, plan) };
 }
 
 /** The dry-run for a person; its last line, `digest: <12 hex>`, uncoloured, is what release-plugins reads. */
 export function describeDryRun(repo: PluginDir, drafted: DryRun, view: View = PLAIN): string {
-  const { plan, tags, costUsd, sealed } = drafted;
+  const { plan, tags, page, costUsd, sealed } = drafted;
   const inRepo = relative(repo, sealed.path);
 
   const cost =
@@ -1326,6 +1426,9 @@ export function describeDryRun(repo: PluginDir, drafted: DryRun, view: View = PL
 
   return [
     describePlan(plan, tags, view),
+    ...(page === null
+      ? [labelled("Page", "none: no plugin updated, added or removed", view)]
+      : [labelled("Page", `${page.title}, on ${page.tag}`, view), ...barred(page.notes, view)]),
     ...cost,
     labelled("Plan", inRepo.startsWith("..") ? sealed.path : inRepo, view),
     `digest: ${sealed.digest}`,
@@ -1334,10 +1437,10 @@ export function describeDryRun(repo: PluginDir, drafted: DryRun, view: View = PL
 
 /**
  * The dry-run for an agent: the sealed plan, the release commit's subject, each bump's line and
- * tag, and the tags of versions set already.
+ * tag, the tags of versions set already, and the release's page.
  */
 export function dryRunJson(drafted: DryRun): string {
-  const { plan, tags, costUsd, sealed } = drafted;
+  const { plan, tags, page, costUsd, sealed } = drafted;
 
   return JSON.stringify(
     {
@@ -1360,6 +1463,7 @@ export function dryRunJson(drafted: DryRun): string {
         commit,
         notes,
       })),
+      page,
     },
     null,
     2,
@@ -1391,8 +1495,11 @@ if (import.meta.main) {
 
     git(repo, ["fetch", "--quiet", REMOTE]);
 
+    const address = await ghCli(["api", "repos/{owner}/{repo}", "--jq", ".html_url"]);
+    const page: PageFacts = { date: localDate(new Date()), url: address.trim() };
+
     if (cli.kind === "dry-run") {
-      const drafted = await dryRun(repo, cli.ref, judgeProgress);
+      const drafted = await dryRun(repo, cli.ref, page, judgeProgress);
 
       console.log(cli.json ? dryRunJson(drafted) : describeDryRun(repo, drafted, terminalView()));
     } else {
@@ -1402,6 +1509,7 @@ if (import.meta.main) {
         mergeLimits: cli.app ? APP_MERGE_LIMITS : MERGE_LIMITS,
         say: progress,
         writer: cli.app ? appWriter(fetch, appEnv, repositoryName()) : OWNER,
+        page,
       });
 
       const { text, exit } = reportOf(outcome);
