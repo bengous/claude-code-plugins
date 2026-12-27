@@ -94,8 +94,8 @@ function wholePayloadIn(file: string, wholes: ReadonlyMap<string, string>): stri
 
 /**
  * Whether a read fell in the middle of a replacement, which Windows lets a reader see and POSIX
- * never does: the file refused as held, or no file at its path. The second lasts from 90 to 650 ms
- * once in some ten thousand renames, with one writer as with eight, and with the rename of POSIX
+ * never does: the file refused as held, or no file at its path. The second lasts up to 650 ms, once
+ * in tens of thousands of renames, with one writer as with eight, and with the rename of POSIX
  * semantics as with the one Bun makes, so `writeAtomic` cannot spare its readers from it.
  */
 function isMidReplacement(cause: unknown): boolean {
