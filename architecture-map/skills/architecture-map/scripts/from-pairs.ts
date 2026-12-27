@@ -21,7 +21,9 @@ const HELP = `from-pairs.ts PAIRS --out graph.json [--root DIR] [--unit NAME]
 A node's size is its line count when the file exists under --root, else 0. A line with a single
 name declares a node with no link.`;
 
-type JsonPairs = Readonly<Record<string, readonly string[]>> | readonly Link[];
+type JsonPairs =
+  | Readonly<Record<string, readonly string[]>>
+  | readonly (readonly [from: string, to: string])[];
 
 /** The JSON inputs, or null for a text file, even one whose first line opens with `[` or `{`. */
 function jsonPairs(text: string): JsonPairs | null {

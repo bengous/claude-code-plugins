@@ -1,8 +1,9 @@
-import { readdirSync } from "node:fs";
-import { sep } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { join, sep } from "node:path";
 
 import { GitError, GitMissingError, gitRead } from "../../../lib/platform/git.ts";
 import { globMatch } from "./glob.ts";
+import type { Link } from "./map.ts";
 
 const SKIP_DIRS: ReadonlySet<string> = new Set([
   ".git",
@@ -31,11 +32,22 @@ export function lineCount(source: string): number {
   return source.endsWith("\n") ? newlines : newlines + 1;
 }
 
+/** The line a position of a text falls on, from 1. */
+export function lineAt(text: string, index: number): number {
+  return text.slice(0, index).split("\n").length;
+}
+
+/** Links kept by their `from\nto` key, in the order of those keys. */
+export function sortedLinks(links: ReadonlyMap<string, Link>): Link[] {
+  return [...links].toSorted(([a], [b]) => (a < b ? -1 : 1)).map(([, link]) => link);
+}
+
 async function tracked(root: string): Promise<string[] | null> {
   try {
     const out = await gitRead(["ls-files", "-z"], { cwd: root, raw: true });
 
-    return out.split("\0").filter((path) => path !== "");
+    // Git still lists a file deleted and not staged.
+    return out.split("\0").filter((path) => path !== "" && existsSync(join(root, path)));
   } catch (error) {
     if (error instanceof GitError || error instanceof GitMissingError) return null;
     throw error;

@@ -6,20 +6,21 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, join, posix, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { writeAtomic } from "../../../lib/platform/fs.ts";
-import { lineCount, listFiles } from "./files.ts";
+import { lineAt, lineCount, listFiles, sortedLinks } from "./files.ts";
 import type { Graph, GraphNode, Link } from "./map.ts";
 
-const HELP = `extract-python.ts ROOT --out graph.json [--package NAME] [--exclude GLOB]... [--no-git]
+const HELP = `extract-python.ts ROOT --out graph.json [--package NAME] [--path DIR]... [--exclude GLOB]... [--no-git]
 
 Paths in the graph are relative to ROOT. An import resolves when it names a file under ROOT, either as
 written (a.b -> a/b.py or a/b/__init__.py) or after dropping the --package prefix. Everything else
 (stdlib, third party) is left out: the map shows the tree's own links.
 
   --package   import prefix that maps to ROOT (default: ROOT's name when it holds __init__.py)
+  --path      a folder of ROOT that imports start from, as on PYTHONPATH: "src" for a src/ layout; repeatable
   --exclude   glob of paths to leave out; repeatable
   --no-git    walk the directory instead of asking git for tracked files`;
 
@@ -83,8 +84,9 @@ function names(list: string): string[] {
     .filter((name) => name !== "");
 }
 
-/** One import statement: the module's dotted parts, relative level, and the names it imports. */
+/** One import statement: its line, the module's dotted parts, relative level, and the names it imports. */
 export type ImportStatement = {
+  readonly line: number;
   readonly level: number;
   readonly module: readonly string[];
   readonly names: readonly (string | null)[];
@@ -98,6 +100,7 @@ export function importsOf(source: string): ImportStatement[] {
     const module = match[2] ?? "";
 
     found.push({
+      line: lineAt(text, match.index),
       level: (match[1] ?? "").length,
       module: module === "" ? [] : module.split("."),
       names: names(match[3] ?? ""),
@@ -105,19 +108,33 @@ export function importsOf(source: string): ImportStatement[] {
   }
 
   for (const match of text.matchAll(PLAIN_IMPORT)) {
+    const line = lineAt(text, match.index);
+
     for (const name of names(match[1] ?? ""))
-      found.push({ level: 0, module: name.split("."), names: [null] });
+      found.push({ line, level: 0, module: name.split("."), names: [null] });
   }
 
   return found;
 }
 
-/** The links of a set of Python files: `files` maps each path to its source. */
+/**
+ * The links of a set of Python files: `files` maps each path to its source, and `starts` lists the
+ * folders absolute imports start from, beside the root.
+ */
 export function pythonLinks(
   files: ReadonlyMap<string, string>,
   packageName: string | null,
+  starts: readonly string[] = [],
 ): Link[] {
   const known = new Set(files.keys());
+
+  const folders = starts.map((start) =>
+    posix
+      .normalize(start)
+      .split("/")
+      .filter((part) => part !== ""),
+  );
+
   const prefix = packageName === null ? [] : packageName.split(".");
 
   const resolveModule = (parts: readonly string[], name: string | null): string | null => {
@@ -147,28 +164,32 @@ export function pythonLinks(
     return null;
   };
 
-  const links = new Set<string>();
+  const links = new Map<string, Link>();
 
   for (const [path, source] of files) {
     const here = path.split("/").slice(0, -1);
 
     for (const statement of importsOf(source)) {
-      const base = statement.level === 0 ? [] : here.slice(0, here.length - (statement.level - 1));
-      const parts = [...base, ...statement.module];
+      const bases =
+        statement.level === 0
+          ? [...folders, []]
+          : [here.slice(0, here.length - (statement.level - 1))];
 
       for (const name of statement.names) {
-        const target = resolveModule(parts, name);
+        const target =
+          bases
+            .map((base) => resolveModule([...base, ...statement.module], name))
+            .find((found) => found !== null) ?? null;
 
-        if (target !== null && target !== path) links.add(`${path}\n${target}`);
+        const key = `${path}\n${target}`;
+
+        if (target !== null && target !== path && !links.has(key))
+          links.set(key, [path, target, "import", `${path}:${statement.line}`]);
       }
     }
   }
 
-  return [...links].toSorted().map((key) => {
-    const [from = "", to = ""] = key.split("\n");
-
-    return [from, to] as const;
-  });
+  return sortedLinks(links);
 }
 
 async function main(): Promise<void> {
@@ -177,6 +198,7 @@ async function main(): Promise<void> {
     options: {
       out: { type: "string" },
       package: { type: "string" },
+      path: { type: "string", multiple: true },
       exclude: { type: "string", multiple: true },
       "no-git": { type: "boolean" },
       help: { type: "boolean", short: "h" },
@@ -211,7 +233,7 @@ async function main(): Promise<void> {
     size: lineCount(sources.get(path) ?? ""),
   }));
 
-  const edges = pythonLinks(sources, packageName);
+  const edges = pythonLinks(sources, packageName, values.path ?? []);
   const graph: Graph = { root: basename(root), unit: "lines", nodes, edges };
 
   await writeAtomic(values.out, JSON.stringify(graph), { mkdir: true });

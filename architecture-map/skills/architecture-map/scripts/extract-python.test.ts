@@ -33,11 +33,11 @@ describe("importsOf", () => {
     ].join("\n");
 
     expect(importsOf(source)).toEqual([
-      { level: 1, module: [], names: ["sibling"] },
-      { level: 2, module: ["pkg", "mod"], names: ["a", "c"] },
-      { level: 0, module: ["mod"], names: ["*"] },
-      { level: 0, module: ["os", "path"], names: [null] },
-      { level: 0, module: ["json"], names: [null] },
+      { line: 2, level: 1, module: [], names: ["sibling"] },
+      { line: 3, level: 2, module: ["pkg", "mod"], names: ["a", "c"] },
+      { line: 8, level: 0, module: ["mod"], names: ["*"] },
+      { line: 1, level: 0, module: ["os", "path"], names: [null] },
+      { line: 1, level: 0, module: ["json"], names: [null] },
     ]);
   });
 
@@ -61,12 +61,12 @@ describe("pythonLinks", () => {
 
   test("resolves package-qualified, relative and submodule imports, and leaves the rest out", () => {
     expect(pythonLinks(files, null)).toEqual([
-      ["app/core/__init__.py", "app/core/db.py"],
-      ["app/main.py", "app/core/__init__.py"],
-      ["app/main.py", "app/orders/api.py"],
-      ["app/orders/api.py", "app/orders/store.py"],
-      ["app/orders/store.py", "app/core/db.py"],
-      ["app/orders/store.py", "app/orders/api.py"],
+      ["app/core/__init__.py", "app/core/db.py", "import", "app/core/__init__.py:1"],
+      ["app/main.py", "app/core/__init__.py", "import", "app/main.py:2"],
+      ["app/main.py", "app/orders/api.py", "import", "app/main.py:1"],
+      ["app/orders/api.py", "app/orders/store.py", "import", "app/orders/api.py:1"],
+      ["app/orders/store.py", "app/core/db.py", "import", "app/orders/store.py:1"],
+      ["app/orders/store.py", "app/orders/api.py", "import", "app/orders/store.py:3"],
     ]);
   });
 
@@ -76,19 +76,42 @@ describe("pythonLinks", () => {
       ["orders/store.py", "from app.core.db import connect\n"],
     ]);
 
-    expect(pythonLinks(inside, "app")).toEqual([["orders/store.py", "core/db.py"]]);
+    expect(pythonLinks(inside, "app")).toEqual([
+      ["orders/store.py", "core/db.py", "import", "orders/store.py:1"],
+    ]);
     expect(pythonLinks(inside, null)).toEqual([]);
   });
 });
 
 describe("package names and the root package", () => {
+  test("--path is where the imports of a src/ layout start, a relative one left where it is", () => {
+    const files = new Map([
+      ["src/app/__init__.py", ""],
+      ["src/app/db.py", ""],
+      ["src/app/cli.py", "from app import db\nfrom . import web\n"],
+      ["src/app/web.py", ""],
+      ["scripts/seed.py", "\nfrom app.db import connect\n"],
+    ]);
+
+    expect(pythonLinks(files, null, ["src/"])).toEqual([
+      ["scripts/seed.py", "src/app/db.py", "import", "scripts/seed.py:2"],
+      ["src/app/cli.py", "src/app/db.py", "import", "src/app/cli.py:1"],
+      ["src/app/cli.py", "src/app/web.py", "import", "src/app/cli.py:2"],
+    ]);
+    expect(pythonLinks(files, null)).toEqual([
+      ["src/app/cli.py", "src/app/web.py", "import", "src/app/cli.py:2"],
+    ]);
+  });
+
   test("a dotted --package maps its whole prefix to the root", () => {
     const files = new Map([
       ["core/db.py", ""],
       ["orders/store.py", "from company.myapp.core.db import connect\n"],
     ]);
 
-    expect(pythonLinks(files, "company.myapp")).toEqual([["orders/store.py", "core/db.py"]]);
+    expect(pythonLinks(files, "company.myapp")).toEqual([
+      ["orders/store.py", "core/db.py", "import", "orders/store.py:1"],
+    ]);
   });
 
   test("a name imported from the root package resolves to its __init__.py", () => {
@@ -99,8 +122,8 @@ describe("package names and the root package", () => {
     ]);
 
     expect(pythonLinks(files, "myapp")).toEqual([
-      ["cli.py", "__init__.py"],
-      ["web.py", "__init__.py"],
+      ["cli.py", "__init__.py", "import", "cli.py:1"],
+      ["web.py", "__init__.py", "import", "web.py:1"],
     ]);
   });
 });
