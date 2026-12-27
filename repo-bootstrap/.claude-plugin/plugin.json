@@ -1,6 +1,6 @@
 {
   "name": "repo-bootstrap",
-  "version": "1.0.6",
+  "version": "2.0.0",
   "description": "One-shot setup of a GitHub repository for coding agents: one check on every pull request, a trunk no one pushes to, pull requests that merge themselves once green, and a proof that a red one stays out",
   "author": {
     "name": "Augustin BENGOLEA",

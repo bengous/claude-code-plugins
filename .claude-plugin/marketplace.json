@@ -18,7 +18,7 @@
     {
       "name": "git",
       "description": "Local history without an editor: commit with an optional issue-closing trailer, interactive rebase, squash by pattern or hash, GPG re-signing of past commits",
-      "version": "1.2.3",
+      "version": "2.0.0",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -37,7 +37,7 @@
     {
       "name": "github-flow",
       "description": "GitHub lifecycle through gh: agent-ready issues, review-ready PRs that show the change in diagrams, images and video, issue and PR triage, and stacked PRs with gh stack",
-      "version": "4.0.2",
+      "version": "5.0.0",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -58,7 +58,7 @@
     {
       "name": "repo-bootstrap",
       "description": "One-shot setup of a GitHub repository for coding agents: one check on every pull request, a trunk no one pushes to, pull requests that merge themselves once green, and a proof that a red one stays out",
-      "version": "1.0.6",
+      "version": "2.0.0",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -79,7 +79,7 @@
     {
       "name": "code-quality",
       "description": "Turn a mistake that must not come back into a control that fails on it: architecture, types, a lint, a test, then a hook",
-      "version": "2.1.0",
+      "version": "3.0.0",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -97,7 +97,7 @@
     {
       "name": "claude-meta-tools",
       "description": "Hand off intent with meta-prompt, delegate verifiable outcomes with mission, go past what you would have asked for with ambition, write a product's /verify and prove it on its past bugs with verify-creator, or keep AI slop out of product UI with deslop-ui",
-      "version": "9.0.0",
+      "version": "10.0.0",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -114,7 +114,7 @@
     {
       "name": "claude-settings-manager",
       "description": "Manage Claude Code settings with JSONC support",
-      "version": "2.0.1",
+      "version": "3.0.0",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -135,7 +135,7 @@
     {
       "name": "agents-bridge",
       "description": "Bridge to the OpenAI Codex CLI for cross-model collaboration",
-      "version": "1.12.7",
+      "version": "2.0.0",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -157,7 +157,7 @@
     {
       "name": "understanding",
       "description": "Understand a topic, a bug, a Claude Code workflow, or the last reply: minimal explanations, root-cause diagnosis, execution traces, layered recaps",
-      "version": "1.3.0",
+      "version": "2.0.0",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -198,7 +198,7 @@
     {
       "name": "clean-comments",
       "description": "Audit and clean code comments: protects why/constraint comments, hunts comments that lie",
-      "version": "1.1.6",
+      "version": "1.1.7",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -278,7 +278,7 @@
     {
       "name": "agent-hooks",
       "description": "Quality hooks for Claude Code that a repository opts into with one config file at the top of its git checkout: fixers run on the text before each write, silent when one fails, and Stop lanes check only the files the session changed, with a green cache and a loop guard that lets a stuck turn end",
-      "version": "3.2.0",
+      "version": "3.2.1",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -297,7 +297,7 @@
     {
       "name": "pinpoint",
       "description": "Point at your running app and talk to Claude: the session's address serves the app with an overlay that picks an element by a click or a zone by a drag, takes a quick label or a note, and keeps each selection in a batch you send at once; the batch reaches the session as a prompt, each element described by its selector, role, accessible name, box and styles, each zone with an image of it",
-      "version": "0.5.8",
+      "version": "0.5.9",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -318,7 +318,7 @@
     {
       "name": "atlas",
       "description": "Interactive architecture maps in the browser: zones and bricks laid out by ELK, overview arrows routed by libavoid, typed data files checked by a script, and open points discussed in threads between you and the agent; /atlas:board serves a map's page beside your session and hands what you select there to the agent; /atlas:init draws a repository's first map, each claim citing its lines",
-      "version": "0.2.4",
+      "version": "0.2.5",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -360,7 +360,7 @@
     {
       "name": "architecture-map",
       "description": "Interactive map of a codebase's architecture: every file drawn to scale, every dependency judged by the rules you state, proposed trees to compare, journeys played step by step on their lines of code",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -379,7 +379,7 @@
     {
       "name": "factory",
       "description": "A native software factory for a GitHub repository: the owner labels an issue ready, a claude.ai routine's cloud session ships the pull request, and a blocking review, a tier per change and an owner gate land it with no human in the loop, calling the owner only for a change a revert cannot undo, a sensitive path or a bound it reached (three failed rounds, a third conflict, a force-push, a trunk still red after two repairs); its install skill writes the workflows, the tier rules and the verify hook, and reports the GitHub setup still missing",
-      "version": "0.2.2",
+      "version": "0.3.0",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"

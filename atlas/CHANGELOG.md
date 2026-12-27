@@ -2,6 +2,12 @@
 
 What each version of atlas changed for the person using it, newest first.
 
+## 0.2.5 - 2026-12-27
+
+### Changed
+
+- Updated the map checkers: oxlint from 1.98.0 to 1.99.0 and oxfmt from 0.83.0 to 0.84.0.
+
 ## 0.2.4 - 2026-12-22
 
 ### Fixed

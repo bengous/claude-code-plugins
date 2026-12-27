@@ -2,6 +2,37 @@
 
 What each version of agent-hooks changed for the person using it, newest first.
 
+## 3.2.1 - 2026-12-27
+
+### Fixed
+
+- `agent-hooks doctor` now resolves a lane with `"cwd": "pkg"` the way the Stop runs it: in each package of the tracked files the lane selects, not only from the top of the checkout. It prints one `ok` line when every package has the program. Otherwise it prints one `MISSING lane <name> [<package>]` line for each package that lacks it, for example a `bun run <script>` whose script only the top `package.json` holds. Each of these lines makes `doctor` exit 1.
+- The `claude wiring` check in `agent-hooks doctor` now reads the user's settings from `$CLAUDE_CONFIG_DIR/settings.json` when that variable is set, as Claude Code does, and otherwise from `~/.claude/settings.json`. In a linked worktree it also reads the main checkout's `.claude/settings.json` and `.claude/settings.local.json`.
+- The warning when no settings file enables the plugin now reads `the agent-hooks plugin is not enabled in the user's or the project's settings`.
+
+### Changed
+
+- The skill's set-up steps now have Claude:
+  - save the draft config outside the repository and check it with `doctor --config <draft>` before writing `.claude/agent-hooks.jsonc`
+  - warn that the file takes effect at once: the Stop of the same turn checks the whole dirty tree, so the user should commit their work or set it aside first
+  - make each lane fail once on a scratch file using `verify <file>`, because `doctor` only finds a lane's program and never runs it
+- The skill's worktree guidance now says:
+  - Claude Code also reads `worktree.symlinkDirectories` from `~/.claude/settings.json`, but the kit does not
+  - commit both the config and the `.gitignore` pattern on the branch that worktrees start from
+  - do not link `node_modules` in a repository with workspace packages
+- The skill's example config now runs `oxlint --deny-warnings --format=unix {files}` and `cargo clippy -- -D warnings`. The skill now explains that only the exit status decides a lane, so a linter needs the flag that makes a warning fail.
+- The skill now also documents:
+  - who reads a `note` verdict
+  - that the fixers and lanes of one Stop share about 198 seconds
+  - that `{files}` must be a word of its own
+  - how to read `doctor`'s `last stop` line when a Stop never blocks
+  - that a bare `verify` checks the last main session's uncommitted files, which may not be yours
+  - that `doctor`'s wiring line does not see plugins enabled by managed settings or `--plugin-dir`
+- New ceilings in the skill:
+  - committed files fall out of the scope
+  - git commands that move the working tree give no list of changed files
+  - a `project` lane still blocks on files that an ended session wrote
+
 ## 3.2.0 - 2026-12-22
 
 ### Added

@@ -1,6 +1,6 @@
 {
   "name": "code-quality",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "description": "Turn a mistake that must not come back into a control that fails on it: architecture, types, a lint, a test, then a hook",
   "author": {
     "name": "Augustin BENGOLEA",
