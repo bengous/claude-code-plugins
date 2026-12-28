@@ -97,7 +97,7 @@
     {
       "name": "claude-meta-tools",
       "description": "Agree on an outcome and its proof in plan mode, then have it done, with mission, go past what you would have asked for with ambition, write a product's /verify and prove it on its past bugs with verify-creator, or keep AI slop out of product UI with deslop-ui",
-      "version": "10.0.0",
+      "version": "11.0.0",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -257,7 +257,7 @@
     {
       "name": "secret-pane",
       "description": "Claude asks for a secret in a masked box and gets a placeholder: the value stays in the session's memory, becomes real only inside a Bash command, is hidden again in every Bash and Read result and in the prompt, and never reaches the transcript; the mod writes nothing to disk",
-      "version": "0.3.5",
+      "version": "0.3.6",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -318,7 +318,7 @@
     {
       "name": "atlas",
       "description": "Interactive architecture maps in the browser: zones and bricks laid out by ELK, overview arrows routed by libavoid, typed data files checked by a script, and open points discussed in threads between you and the agent; /atlas:board serves a map's page beside your session and hands what you select there to the agent; /atlas:init draws a repository's first map, each claim citing its lines",
-      "version": "0.2.5",
+      "version": "0.2.6",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -339,7 +339,7 @@
     {
       "name": "griller",
       "description": "A grill where you answer before you see Claude's recommendation: Claude writes each round of questions in its reply, the chat hides every recommendation, and a pane beside it collects your answers and shows a recommendation only when you peek at it",
-      "version": "0.1.4",
+      "version": "0.1.5",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"

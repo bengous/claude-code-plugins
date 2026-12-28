@@ -2,6 +2,12 @@
 
 What each version of atlas changed for the person using it, newest first.
 
+## 0.2.6 - 2026-12-28
+
+### Fixed
+
+- When atlas waits for a lock that another holder has, the timeout now counts the 50 ms polls it has made, not time on the clock. Before, the wait ended once the clock passed the timeout. If the machine froze or slept during the wait, that time counted too, and atlas could give up on the lock and throw as soon as it woke. Now a poll that slept through a freeze counts as a single 50 ms poll, because the holder was frozen as well.
+
 ## 0.2.5 - 2026-12-27
 
 ### Changed
