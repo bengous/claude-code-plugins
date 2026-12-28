@@ -49,6 +49,9 @@ base 51d0b7e: exit 1, 1 pass, 1 fail
 change: exit 0, 2 pass, 0 fail
 ```
 
+- Played: nothing, the workflow runs from the default branch alone.
+- Not played: a ready with a thread unanswered, on GitHub.
+
 **Decided**
 
 - A reply in the thread answers it as a resolve does: the reader of a declined finding needs the reason, not a closed thread.

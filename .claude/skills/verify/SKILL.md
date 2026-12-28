@@ -91,7 +91,7 @@ A session that starts with a message from `cloud-tools.sh` runs in an environmen
 
 ## 6. Report
 
-In the session's report: each command run and its result, with numbers (tests passed, exit codes), and what section 5 left unplayed. For a change with nothing to verify, the gates that ran, with their count. The pull request body repeats no suite or gate, which its checks show; its **Proof** shows the runs of section 4 and names what section 5 left unplayed (`github-flow/skills/pr/`).
+In the session's report: each command run and its result, with numbers (tests passed, exit codes), and what section 5 left unplayed. For a change with nothing to verify, the gates that ran, with their count. The pull request body repeats no suite or gate, which its checks show; its **Proof** shows the runs of section 4, says on its `Played:` line what ran as its user runs it, or that nothing did, and names what section 5 left unplayed (`github-flow/skills/pr/`).
 
 ## 7. Record it
 

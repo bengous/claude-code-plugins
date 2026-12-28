@@ -49,6 +49,7 @@ import { join } from "node:path";
 
 import type { Subprocess } from "bun";
 
+import { hasPlayedLine } from "../../github-flow/skills/pr/scripts/check-pr.ts";
 import { messageOf } from "../../tools/platform/pure.ts";
 import { hooksModulePlugins } from "../gates/hooks-modules.ts";
 import { TOOLS_TYPES_PATH, TYPES_PATH } from "../lib/claude-code-types-paths.ts";
@@ -638,6 +639,11 @@ function verify(worktree: string, to: string, body: string): void {
 
   if (!existsSync(body) || readFileSync(body, "utf8").trim() === "") {
     throw new Error(`the agent wrote no pull request body at ${body}`);
+  }
+
+  // The factory turns a pull request without the line back into a draft, and nobody is awake here to add it.
+  if (!hasPlayedLine(readFileSync(body, "utf8"))) {
+    throw new Error(`the pull request body has no \`Played:\` line: ${body}`);
   }
 }
 

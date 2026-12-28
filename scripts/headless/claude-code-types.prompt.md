@@ -13,7 +13,7 @@ Your job: find out whether this update affects the repository's hooks modules ({
    - Search the issues first, closed ones included (`gh issue list --state all --search`): an overlap already filed is linked from the body, never filed again. A closed one was refused.
    - Same subject is no overlap: name what a user or a session would stop using, else file nothing. Most releases bring none.
 4. Leave the gates green: `bun ./scripts/gates/run-gates.ts` and `bun ./scripts/gates/affected.ts test`. Leave nothing uncommitted, and stay on `chore/claude-code-types`. Never bypass the hooks or the signing (`--no-verify`, `--no-gpg-sign`, `-c commit.gpgsign=false`): a commit git cannot sign stays uncommitted, and the body says so.
-5. Write the pull request body to `{{body}}`, in the shape the `github-flow:pr` skill gives a body: the range {{from}} → {{to}} first, then one impact table per module (finding, symbol, `file:line`, verdict, what this branch does about it), the commits, the issues opened, one line per overlap of step 3 or one line that says there is none, and what you could not measure.
+5. Write the pull request body to `{{body}}`, in the shape the `github-flow:pr` skill gives a body: the range {{from}} → {{to}} first, then one impact table per module (finding, symbol, `file:line`, verdict, what this branch does about it), the commits, the issues opened, one line per overlap of step 3 or one line that says there is none, and what you could not measure. Under **Proof**, the skill's `Played:` line says what you saw run in a live session, or `Played: nothing, <why>`: the script publishes no body without it.
 
 {{previous}}
 

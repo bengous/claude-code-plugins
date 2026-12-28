@@ -23,6 +23,8 @@ function checks(text: string, caps = DEFAULT_CAPS): string[] {
   return checkBody(text, caps).map(({ check, line }) => `${check}@${line}`);
 }
 
+const PLAYED = "Played: the command, typed in a live session.";
+
 /** A body in the shape, its lines numbered from 1; `extra` lands after the **Proof** table, from line 20. */
 function body({ extra = [] }: { extra?: string[] } = {}): string {
   return [
@@ -40,7 +42,7 @@ function body({ extra = [] }: { extra?: string[] } = {}): string {
     "```", // 12
     "", // 13
     "**Proof**", // 14
-    "", // 15
+    PLAYED, // 15
     "| Situation | Before | After |", // 16
     "|---|---|---|", // 17
     '| `-c ""` | allowed | denied |', // 18
@@ -234,6 +236,40 @@ describe("structure", () => {
   });
 });
 
+describe("what ran in real conditions", () => {
+  const withLine = (...lines: string[]) => checks(body().replace(PLAYED, lines.join("\n")));
+
+  test.each([
+    ["what ran, and where", PLAYED],
+    ["that nothing ran", "Played: nothing, a comment no program reads."],
+    ["a list item, with what is left", "- Played: the command, on Linux.\n- Not played: Windows."],
+    ["both on one line", "Played: the command, on Linux. Not played: Windows."],
+  ])("a body that says %s passes", (_case, line) => {
+    expect(withLine(line)).toEqual([]);
+  });
+
+  test.each([
+    ["no line", ""],
+    ["a line with nothing after the label", "Played:"],
+    ["only what was not played", "Not played: the live session."],
+    ["the word inside a sentence", "Two cases were played: both passed."],
+    ["another word that ends the same", "Replayed: the last ten briefs."],
+  ])("a body with %s is refused on **Proof**", (_case, line) => {
+    expect(withLine(line)).toEqual(["played@14"]);
+  });
+
+  test("the line in a code block, or under another section, does not count", () => {
+    expect(withLine("```text", PLAYED, "```")).toEqual(["played@14"]);
+    expect(checks(body({ extra: ["**Decided**", "", PLAYED, ""] }).replace(PLAYED, ""))).toEqual([
+      "played@14",
+    ]);
+  });
+
+  test("a body with no **Proof** is told that alone", () => {
+    expect(checks(body().replace("**Proof**", ""))).toEqual(["missing@20"]);
+  });
+});
+
 describe("questions", () => {
   test("a question in prose, in a table cell, or under the footer", () => {
     expect(checks(body({ extra: ["Should the hook also cover `gh pr edit`?", ""] }))).toEqual([
@@ -279,10 +315,10 @@ describe("questions", () => {
 });
 
 describe("caps", () => {
-  // The body around holds 17 words of prose.
+  // The body around holds 25 words of prose.
   test("120 words of prose pass, 121 are refused on the line that crosses the cap", () => {
-    expect(checks(body({ extra: [words(103), ""] }))).toEqual([]);
-    expect(checks(body({ extra: [words(104), ""] }))).toEqual(["prose@20"]);
+    expect(checks(body({ extra: [words(95), ""] }))).toEqual([]);
+    expect(checks(body({ extra: [words(96), ""] }))).toEqual(["prose@20"]);
   });
 
   test("views, tables and code do not count; prose under the footer does", () => {

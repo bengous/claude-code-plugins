@@ -72,7 +72,7 @@ if [[ -f $stub/agent-rebases ]]; then git -c core.hooksPath=/dev/null rebase -q 
 if [[ -f $stub/agent-dirty ]]; then echo stray >stray.txt; fi
 if [[ -f $stub/agent-switches ]]; then git switch -qc elsewhere; fi
 body="$(grep -oP 'pull request body to \`\\K[^\`]+' "$stub/agent-prompt")"
-echo "the body" >"$body"
+if [[ -f $stub/agent-silent ]]; then echo "Not played: a live session." >"$body"; else echo "Played: a live session." >"$body"; fi
 `;
 
 const GH_STUB = `#!/usr/bin/env bash

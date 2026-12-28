@@ -29,13 +29,15 @@ Closes #N.
 <a moved flow before and after, as two Mermaid diagrams, or one diagram of the relation the decision hangs on; then one view: pseudocode, call tree or file tree as a diff; Mermaid for a topology>
 **Proof**     the issue's situations, before → after; for a UI change, stills, and clips
               each with a protocol line and the e2e test that asserts it
+              Played: what ran as its user runs it, or "nothing", and why
+              Not played: what no one has seen run
 **Decided**   three facts at most, never a question
 <sub>Written by <model></sub>
 ```
 
 `skills/pr/references/bodies/` holds a worked body for a fix, a feature, a flow, a UI change and a change across modules.
 
-The body repeats no CI check, which the pull request shows; its **Proof** shows each run of the change, the command and what it returned: a new test red on the base and green on the branch, a parser run on generated inputs, each assertion an edited test changed. `skills/pr/scripts/check-pr.ts` holds the structure of that shape as a contract, and the skill runs it on the body before it publishes; what the prose says is the review's to judge. It imports only `node:` modules, so `skills/pr/` copied whole into another repository runs it there.
+The body repeats no CI check, which the pull request shows; its **Proof** shows each run of the change, the command and what it returned: a new test red on the base and green on the branch, a parser run on generated inputs, each assertion an edited test changed. A green test does not show that the change runs for its user, so a `Played:` line says what someone saw run in real conditions, or that nothing did, and `Not played:` what is left. `skills/pr/scripts/check-pr.ts` holds the structure of that shape as a contract, and the skill runs it on the body before it publishes; what the prose says is the review's to judge. It imports only `node:` modules, so `skills/pr/` copied whole into another repository runs it there.
 
 ```bash
 bun skills/pr/scripts/check-pr.ts <body.md>...   # or - to read the body from stdin
@@ -47,6 +49,7 @@ Each finding prints as `<file>:<line>: <check>: <message>`; the exit code is 1 o
 |---|---|
 | `section` | a heading (`#`, setext or `<h1>`–`<h6>`), a label that is no section of the shape (*Ask*, *Left open*, *Checks*...) as `**…**`, `__…__`, `<b>`, `<strong>` or a folded `<summary>`, a section twice; **Before**, **After** and **Protocol** are labels |
 | `missing`, `order`, `footer` | a section of the shape absent or out of order (**Decided** may be absent), no footer |
+| `played` | **Proof** with no `Played:` line: what ran in real conditions, or `Played: nothing, <why>` |
 | `view` | **Start at** with no code block or table under it |
 | `question` | a `?` in prose or a table, outside code, code spans and link targets |
 | `prose` | more than 120 words of prose outside views, tables and code |

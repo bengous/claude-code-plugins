@@ -683,6 +683,19 @@ describe("run", () => {
     expect(failureReason()).toBe("the agent left HEAD on refs/heads/elsewhere");
   });
 
+  test("fails at verify, and publishes nothing, when the body does not say what ran in real conditions", () => {
+    write(stub("agent-silent"), "");
+
+    runScript();
+
+    expect(outcome()).toMatchObject({ kind: "failed", step: "verify" });
+    expect(failureReason()).toBe(
+      `the pull request body has no \`Played:\` line: ${state("pr-body.md")}`,
+    );
+    expect(git(origin, "branch", "--list", ROLLING_BRANCH)).toBe("");
+    expect(recorded("gh-calls")).not.toContain("pr create");
+  });
+
   test("settles nothing and notifies nobody when it fails before the agent, so the next session retries", () => {
     write(stub("types-silent"), "");
 

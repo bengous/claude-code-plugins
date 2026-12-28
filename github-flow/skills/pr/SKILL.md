@@ -32,6 +32,7 @@ Agents review the pull request first. The body is for the reader who opens it af
    - a new behaviour, or a bug fix from the input that reproduces it: its test red on the base and green on the branch;
    - code that reads an open input (Markdown, a command line): generated inputs, how many ran and how many failed;
    - an edited test: each assertion removed or changed, named, with why the new one is no weaker;
+   - the change itself run as its user runs it, when it was: no test shows that, and the `Played:` line of [Body](#body) says it either way;
    - a behaviour the session cannot run: named as not played, with no regression claimed;
    - a change the reader sees (a page, a component, a stylesheet), when the input gave no image: two stills, Before then After, taken with the session's browser from the base (the live page, else the base branch served) and from the branch, in a directory from `mktemp -d`. No reachable base: After alone, and the caption says what it shows. A transition two stills cannot show adds a clip: `references/video.md`.
 6. **Decisions.** A file of the diff that the issue rules out, a form the diff leaves open, or a behaviour read but not run whose answer would change the branch.
@@ -68,13 +69,16 @@ Closes #N.
 **Danger** one-way door or two-way door · reach: what breaks if the change is wrong.
 **Start at** the test or the contract the reader opens first; for a change across modules, "read in this order:" then the files.
 <the view>
-**Proof** the situations, before → after, one table row each, one line per cell; the command of each run beside what it returned; what was not played.
+**Proof** the situations, before → after, one table row each, one line per cell; the command of each run beside what it returned.
+- Played: what ran as its user runs it, where, and what it showed; or "nothing", and why.
+- Not played: what no one has seen run. Omitted when nothing is left.
 **Decided** choices made that a reader would ask about, never a question. Omitted when empty.
 <sub>Written by <the model that wrote the body></sub>
 ```
 
 - **Danger**: a one-way door cannot be undone by reverting the commit (a migration, a published name, a deleted file someone reads); a two-way door can.
 - **Proof** writes a still as `**Before**, <where>:` then `![<what the reader sees>](<capture dir>/before.png)`, the same for After. A changed output (an error message, a printed report) is shown before and after. It repeats no build, linter or whole suite: the checks of the pull request show them.
+- **Played** claims no more than what someone saw: the command typed on a real input, the page opened in a browser, the hook or the skill in a live session, the workflow on its host. A test, a build, a hook fed its input by hand or a stand-in is none of these, and stays above the line. The label is written `Played:`, plain, in every language, and the check refuses a body without it.
 - The check refuses a question outside code, more than 120 words of prose outside views, tables and code, more than three facts under **Decided** and more than three clips. A repository sets its own caps in `.github/github-flow.json`: `{ "pr": { "proseWords": 120, "decided": 3, "clips": 3 } }`.
 
 **The view** is the smallest that makes the key point clear, always as text, so an agent reads the same facts. Two cases are drawn, whatever the size of the change, the diagram ahead of any other view:

@@ -40,6 +40,9 @@ base c27f9a4: exit 1, 1 pass, 2 fail
 change: exit 0, 3 pass, 0 fail
 ```
 
+- Played: the CLI on 14 plans.
+- Not played: the hook in a session.
+
 **Decided**
 
 - `scan()` stays in `plan-lint.ts` rather than a module of its own: its two readers sit beside it.
