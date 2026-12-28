@@ -43,6 +43,12 @@ function everywhere(value: string) {
 const said = (word: string) =>
   JSON.stringify({ messages: [{ role: "assistant", content: [text(`the ${word}`)] }] });
 
+/** The end of a conversation alone, as Claude Code sends it once the API keeps the rest. */
+const rest = JSON.stringify({
+  messages: [{ role: "user", content: [text("go on")] }],
+  thread: { type: "continue", previous_message_id: "msg_1" },
+});
+
 describe("valuesIn", () => {
   test("counts each value that stands in a JSON text, a quote and a new line of it escaped", () => {
     const value = 'pass "word"\nline two';
@@ -151,18 +157,27 @@ type Init = { readonly body?: Body; readonly headers?: Record<string, string> };
 
 type Event = { readonly url: string; readonly init?: Init };
 
-type Answer = "went" | { readonly deny: string };
+type Answered = {
+  readonly value: { readonly status: number; readonly ok: boolean; readonly text: string };
+};
+
+type Answer = Answered | { readonly deny: string };
+
+const went: Answered = { value: { status: 200, ok: true, text: "" } };
+
+const refused: Answered = { value: { status: 400, ok: false, text: "" } };
 
 type Hook = (
   $: { readonly ui: { readonly toast: (text: string) => void } },
   e: Event,
-  next: ((e: Event) => Answer) & { origin: { plugin: string }; called: boolean },
-) => Answer;
+  next: ((e: Event) => Promise<Answer>) & { origin: { plugin: string }; called: boolean },
+) => Answer | Promise<Answer>;
 
 /** The mod's hook as the engine runs it, its `.catch` included: `claude plugin test` raises no request of the engine's. */
-function guard(vault: Vault) {
+function guard(vault: Vault, answer: Answered = went) {
   const hooks: Hook[] = [];
   const sent: (Body | undefined)[] = [];
+  const urls: string[] = [];
   const toasts: string[] = [];
 
   const on = (_name: string, hook: Hook) => {
@@ -175,76 +190,151 @@ function guard(vault: Vault) {
   /* oxlint-disable-next-line anti-slop/no-chained-type-assertions, typescript/no-unnecessary-type-assertion -- a two-member stand-in for the engine's registrar, whose overloads no plain function matches. */
   hideInRequests(on as unknown as On, vault);
 
-  const send = (body: Body | undefined, headers = {}, plugin = "engine") => {
+  const send = async (
+    body: Body | undefined,
+    { headers = {}, plugin = "engine", url = "https://a.example/v1/messages" } = {},
+  ) => {
     const next = Object.assign(
-      (e: Event): Answer => {
+      (e: Event): Promise<Answer> => {
         next.called = true;
         sent.push(e.init?.body);
+        urls.push(e.url);
 
-        return "went";
+        return Promise.resolve(answer);
       },
       { origin: { plugin }, called: false },
     );
 
     const $ = { ui: { toast: (line: string) => toasts.push(line) } };
-    const e = { url: "https://a.example/v1/messages", init: { headers, ...(body && { body }) } };
+    const e = { url, init: { headers, ...(body && { body }) } };
 
     try {
-      return hooks[0]?.($, e, next);
+      return await hooks[0]?.($, e, next);
     } catch {
-      return hooks[1]?.($, e, next);
+      return await hooks[1]?.($, e, next);
     }
   };
 
-  return { send, sent, toasts };
+  return { send, sent, urls, toasts };
 }
 
 describe("hideInRequests", () => {
-  test("a value standing in the engine's requests is hidden in each, and the person is told once", () => {
+  test("a value standing in the engine's requests is hidden in each, and the person is told once", async () => {
     const vault = createVault();
     const tag = vault.tagOf("PAT", PAT, 7);
     const { send, sent, toasts } = guard(vault);
 
-    expect([send(said(`${PAT} ${PAT}`)), send(said(PAT))]).toEqual(["went", "went"]);
+    expect([await send(said(`${PAT} ${PAT}`)), await send(said(PAT))]).toEqual([went, went]);
     expect(sent).toEqual([said(`${tag} ${tag}`), said(tag)]);
     expect(toasts).toEqual([
       "secret-pane: hid PAT in what Claude is sent (2 places); this session's file may still hold it",
     ]);
   });
 
-  test("a request with no kept value, another plugin's, or one while none is kept goes as it was written", () => {
+  test("a request with no kept value, another plugin's, or one while none is kept goes as it was written", async () => {
     const vault = createVault();
     const { send, sent, toasts } = guard(vault);
     const spaced = String.raw`{ "messages": [ {"role": "user", "content": "caf\u00e9"} ] }`;
 
-    send(said(PAT));
+    await send(said(PAT));
+    await send(rest);
     vault.tagOf("PAT", PAT, 7);
-    send(spaced);
-    send(undefined);
-    send(said(PAT), {}, "another-mod");
+    await send(spaced);
+    await send(undefined);
+    await send(said(PAT), { plugin: "another-mod" });
+    await send(rest, { plugin: "another-mod" });
 
-    expect(sent).toEqual([said(PAT), spaced, undefined, said(PAT)]);
+    expect(sent).toEqual([said(PAT), rest, spaced, undefined, said(PAT), rest]);
     expect(toasts).toEqual([]);
   });
 
-  test("a request that cannot be rewritten is refused only when it holds a kept value", () => {
+  test("the person is told a value was hidden only once the API took the rewritten request", async () => {
+    const vault = createVault();
+
+    vault.tagOf("PAT", PAT, 7);
+    const { send, toasts } = guard(vault, refused);
+
+    expect(await send(said(PAT))).toEqual(refused);
+    expect(toasts).toEqual([]);
+  });
+
+  test("a request that leaves the conversation's start on the API's side goes with none of its words, to a thread the API does not hold, while a value is kept", async () => {
+    const vault = createVault();
+
+    vault.tagOf("PAT", PAT, 7);
+    const { send, sent, urls, toasts } = guard(vault, refused);
+    const threads = "https://a.example/v1/messages/threads";
+    const lost = `msg_01${"0".repeat(22)}`;
+
+    const continued = JSON.stringify({
+      model: "m",
+      system: PAT,
+      tools: [{ name: "Bash", description: PAT }],
+      safeguards: { claude_md: PAT },
+      messages: [{ role: "user", content: [text(`go on ${PAT}`)] }],
+      thread: { type: "continue", previous_message_id: "msg_1" },
+      stream: true,
+    });
+
+    expect([
+      await send(continued),
+      await send(said(PAT), { url: `${threads}/msg_1/messages?beta=true` }),
+    ]).toEqual([refused, refused]);
+    expect(sent).toEqual([
+      JSON.stringify({
+        model: "m",
+        stream: true,
+        messages: [{ role: "user", content: "." }],
+        thread: { type: "continue", previous_message_id: lost },
+      }),
+      JSON.stringify({ messages: [{ role: "user", content: "." }] }),
+    ]);
+    expect(urls).toEqual([
+      "https://a.example/v1/messages",
+      `${threads}/${lost}/messages?beta=true`,
+    ]);
+    expect(toasts).toEqual([]);
+  });
+
+  test("a request that starts a thread, or whose text quotes one, goes on", async () => {
     const vault = createVault();
 
     vault.tagOf("PAT", PAT, 7);
     const { send, sent } = guard(vault);
-    const signed = { "X-Amz-Date": "20261221T000000Z" };
+
+    const starts = JSON.stringify({
+      thread: { type: "create" },
+      diagnostics: { previous_message_id: "msg_1" },
+      messages: [],
+    });
+
+    await send(starts);
+    await send(said(rest));
+
+    expect(sent).toEqual([starts, said(rest)]);
+  });
+
+  test("a request that cannot be rewritten is refused only when it holds a kept value", async () => {
+    const vault = createVault();
+
+    vault.tagOf("PAT", PAT, 7);
+    const { send, sent } = guard(vault);
+    const signed = { headers: { "X-Amz-Date": "20261221T000000Z" } };
     const unchecked = { deny: expect.stringContaining("could not check this request") };
 
-    expect(send(said(PAT), signed)).toEqual({
+    expect(await send(said(PAT), signed)).toEqual({
       deny: "secret-pane: not sent: this conversation holds the value kept as PAT, and a request signed for AWS cannot be rewritten. Go back to before it came in with /rewind, or start over with /clear.",
     });
-    expect(send(`not JSON ${PAT}`)).toEqual(unchecked);
-    expect(send({ base64: new Uint8Array([0xff, ...Buffer.from(PAT)]).toBase64() })).toEqual(
+    expect(await send(rest, signed)).toEqual({
+      deny: expect.stringContaining("Start Claude Code again with CLAUDE_CODE_TETHER_LIVE=0"),
+    });
+    expect(await send(`not JSON ${PAT}`)).toEqual(unchecked);
+    expect(await send({ base64: new Uint8Array([0xff, ...Buffer.from(PAT)]).toBase64() })).toEqual(
       unchecked,
     );
     expect(sent).toEqual([]);
 
-    expect(send(said("no value"), signed)).toBe("went");
-    expect(send({ base64: "/w==" })).toBe("went");
+    expect(await send(said("no value"), signed)).toEqual(went);
+    expect(await send({ base64: "/w==" })).toEqual(went);
   });
 });
