@@ -14,7 +14,6 @@ export const CONSUMERS: readonly string[] = [
   "git/lib/platform",
   "git-sweep/lib/platform",
   "github-flow/lib/platform",
-  "github-flow-hooks/lib/platform",
   "pinpoint/lib/platform",
   "secret-pane/lib/platform",
   "session-archive/lib/platform",

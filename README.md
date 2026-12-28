@@ -23,7 +23,6 @@ A curated marketplace of Claude Code plugins for development workflow automation
 |--------|---------|-------------|
 | [git](git/) | 2.0.0 | Local history without an editor: commit with an optional issue-closing trailer, interactive rebase, squash by pattern or hash, GPG re-signing of past commits |
 | [github-flow](github-flow/) | 5.0.0 | GitHub lifecycle through gh: agent-ready issues, review-ready PRs that show the change in diagrams, images and video, issue and PR triage, and stacked PRs with gh stack |
-| [github-flow-hooks](github-flow-hooks/) | 0.1.0 | Hooks for the pull requests of a session: lint a plan before its approval, attach it to the pull request that lands it, and refuse to close a pull request without a comment saying what became of it |
 | [repo-bootstrap](repo-bootstrap/) | 2.0.0 | One-shot setup of a GitHub repository for coding agents: one check on every pull request, a trunk no one pushes to, pull requests that merge themselves once green, and a proof that a red one stays out |
 | [code-quality](code-quality/) | 3.0.0 | Turn a mistake that must not come back into a control that fails on it: architecture, types, a lint, a test, then a hook |
 | [clean-comments](clean-comments/) | 1.1.7 | Audit and clean code comments: protects why/constraint comments, hunts comments that lie |

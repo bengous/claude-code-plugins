@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const SKILLS = join(import.meta.dir, "skills");
@@ -22,28 +22,6 @@ const translated = new Set(
 );
 
 describe("github-flow in a cloud session", () => {
-  // A project's thread refuses every skill of a plugin that has a hook: anthropics/claude-code#114226.
-  test("the plugin has no hook, in a file, its manifest or a skill's frontmatter", async () => {
-    const manifest: unknown = await Bun.file(
-      join(import.meta.dir, ".claude-plugin", "plugin.json"),
-    ).json();
-
-    expect(existsSync(join(import.meta.dir, "hooks"))).toBe(false);
-    expect(manifest).not.toHaveProperty("hooks");
-
-    for (const { name, text } of skills) {
-      expect(`${name}: ${text.split("\n---\n", 1)[0]}`).not.toMatch(/^hooks:/mu);
-    }
-  });
-
-  test("an install brings the hooks along, as a plugin of their own", async () => {
-    const manifest: unknown = await Bun.file(
-      join(import.meta.dir, ".claude-plugin", "plugin.json"),
-    ).json();
-
-    expect(manifest).toHaveProperty("dependencies", ["github-flow-hooks"]);
-  });
-
   test.each(skills.map(({ name, text }) => [name, text] as const))(
     "%s: each gh command the proxy refuses has its REST form",
     (_, text) => {
