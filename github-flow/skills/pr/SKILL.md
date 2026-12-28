@@ -19,6 +19,8 @@ Agents review the pull request first. The body is for the reader who opens it af
 
 ## Protocol
 
+`gh pr` or `gh issue` refused with `GitHub GraphQL is not available`, as in a Claude Code cloud session: run the REST form `${CLAUDE_PLUGIN_ROOT}/references/rest.md` gives of each command below, images included.
+
 1. **Branch.** On `dev`, `main`, the repo's default branch, or no branch: stop, show `git status --short`, ask for a branch name; with no user to ask, report `no branch` and stop. Uncommitted changes: stop and say so; the commit comes first.
 2. **Base.** The base of the pull request already open on the branch (`gh pr view --json baseRefName`), else `dev` when `origin/dev` exists, else `gh repo view --json defaultBranchRef`. `gh` takes that bare name; `git` and the scripts take `origin/<base>`, since a local branch may be missing or stale.
 3. **Evidence.** Read before citing.

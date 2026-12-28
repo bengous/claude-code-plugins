@@ -21,6 +21,8 @@ Decide the fate of one issue or PR from the current code. Never state something 
 
 ## Protocol
 
+`gh pr` or `gh issue` refused with `GitHub GraphQL is not available`, as in a Claude Code cloud session: run the REST form `${CLAUDE_PLUGIN_ROOT}/references/rest.md` gives of each command below.
+
 1. **Fetch.**
    - Issue: `gh issue view <n> --json title,body,state,labels,comments,url`
    - PR: `gh pr view <n> --json title,body,state,baseRefName,headRefName,mergeable,reviewDecision,statusCheckRollup,comments,url,additions,deletions` and `gh pr diff <n> --stat`

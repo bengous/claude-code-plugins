@@ -17,6 +17,8 @@ A stack is a chain of branches above the trunk, one PR per branch, each PR based
 
 Written against `gh stack` v0.3.0 (`gh stack --version`; `gh extension install github/gh-stack` when it is missing, `gh extension upgrade gh-stack` when it is older, once the user agrees). Where `gh stack <command> --help` disagrees with this page, the help is right. Exit code 9: stacked PRs are not enabled on the repository.
 
+`gh pr` refused with `GitHub GraphQL is not available`, as in a Claude Code cloud session: `gh stack` cannot be installed there. Chain the layers as *Under the factory gate* says, in any repository, with the REST forms of `${CLAUDE_PLUGIN_ROOT}/references/rest.md`.
+
 ```
 trunk
  └── layer-1      PR → trunk

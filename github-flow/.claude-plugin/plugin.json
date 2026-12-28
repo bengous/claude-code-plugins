@@ -18,5 +18,8 @@
     "linear-history",
     "stacked-prs",
     "worktree"
+  ],
+  "dependencies": [
+    "github-flow-hooks"
   ]
 }

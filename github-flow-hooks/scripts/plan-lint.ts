@@ -4,7 +4,7 @@
  * The checks a script can decide on a plan, with no model call: what the
  * ExitPlanMode gate (`gate-plan.ts`) refuses, and what `bun plan-lint.ts
  * <plan.md>` prints. The checks measured and left out, and why, are in the
- * github-flow README under "Plan lint".
+ * README under "Plan lint".
  */
 
 import { messageOf } from "../lib/platform/pure.ts";
