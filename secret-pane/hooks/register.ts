@@ -324,6 +324,11 @@ function hiddenContent<B extends { readonly type: string }>(
   });
 }
 
+/** Whether an environment variable turns something on, read as Claude Code reads its own. */
+function isOn(value = ""): boolean {
+  return ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
+}
+
 function forget(): void {
   vault.clear();
   asWritten.clear();
@@ -352,6 +357,15 @@ export const register: Register = (on) => {
       },
       isDeferred: false,
     });
+
+    // A request signed for AWS cannot be changed to ask for the whole conversation, and the variable has no effect when a mod sets it later in the session (Claude Code 2.1.358).
+    if (isOn(await $.env.get("CLAUDE_CODE_USE_ANTHROPIC_AWS"))) {
+      const { deny } = await $.env
+        .set("CLAUDE_CODE_TETHER_LIVE", "0")
+        .catch(() => ({ deny: "the write failed" }));
+
+      if (deny !== undefined) $.ui.log(`${PLUGIN}: message threads stay on: ${deny}`);
+    }
 
     return await next(e);
   });

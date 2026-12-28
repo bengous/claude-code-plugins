@@ -364,6 +364,34 @@ async function kept($: Engine, world: World, value = PAT) {
   return { answer, tag: String(answer.result).match(TAG)?.[0] ?? "no tag" };
 }
 
+/** The variables the mod sets when a session starts in this environment. */
+async function setAtStart($: Engine, on: On, env: Readonly<Record<string, string>>) {
+  const set: { readonly name: string; readonly value?: string }[] = [];
+
+  on("env.set", (_$, { name, value }) => {
+    set.push({ name, ...(value !== undefined && { value }) });
+
+    return { value: {} };
+  });
+  await started($, on, { env });
+
+  return set;
+}
+
+test("message threads are turned off from the session's start on Claude Platform on AWS", async ($, on) => {
+  expect(await setAtStart($, on, { CLAUDE_CODE_USE_ANTHROPIC_AWS: "1" })).toEqual([
+    { name: "CLAUDE_CODE_TETHER_LIVE", value: "0" },
+  ]);
+});
+
+test("message threads are left as they are anywhere else", async ($, on) => {
+  expect(await setAtStart($, on, {})).toEqual([]);
+});
+
+test("message threads are left as they are where the variable for AWS is off", async ($, on) => {
+  expect(await setAtStart($, on, { CLAUDE_CODE_USE_ANTHROPIC_AWS: "0" })).toEqual([]);
+});
+
 test("the session start registers request_secret in the prompt's tool list", async ($, on) => {
   const world = await started($, on);
 

@@ -122,7 +122,54 @@ export function hiddenRequest(body: string, hide: (text: string) => string): str
   return isFound ? JSON.stringify({ ...request, ...head, messages: kept }) : null;
 }
 
+/** The address of a message thread: what is posted there is the end of a conversation the API holds. */
+const THREAD_PATH = "/messages/threads/";
+
+/** Whether a request carries the end of a conversation alone, the API holding the rest under a reply's id. */
+function continuesThread(url: string, body: string): boolean {
+  if (new URL(url).pathname.includes(THREAD_PATH)) return true;
+
+  // A quote inside a text is escaped, so the key found this way is the body's own.
+  if (!body.includes('"previous_message_id"')) return false;
+  // SAFETY: `JSON.parse` answers JSON or throws.
+  const request = JSON.parse(body) as Json;
+  const thread = isObject(request) ? request["thread"] : undefined;
+
+  return isObject(thread) && thread["type"] === "continue";
+}
+
+/** A reply's id the API never gave. */
+const NO_REPLY = `msg_01${"0".repeat(22)}`;
+
+/**
+ * A request with none of the first one's words, continuing a thread the API does not hold: the API
+ * answers `thread_not_found` before any token, and Claude Code then sends the whole conversation. The
+ * same answer given by the mod does not do: Claude Code reads it as a refusal, and the turn ends there.
+ */
+function onLostThread(url: string, body: string) {
+  // SAFETY: `JSON.parse` answers JSON or throws.
+  const request = JSON.parse(body) as Json;
+  const { model, max_tokens, stream, thread } = isObject(request) ? request : {};
+
+  return {
+    url: url.replace(/(\/messages\/threads\/)[^/?]+/u, `$1${NO_REPLY}`),
+    body: JSON.stringify({
+      model,
+      max_tokens,
+      stream,
+      messages: [{ role: "user", content: "." }],
+      ...(isObject(thread) && { thread: { type: "continue", previous_message_id: NO_REPLY } }),
+    }),
+  };
+}
+
 const NOT_SENT = `${PLUGIN}: could not check this request for a kept value, so it was not sent. Try again, or start over with /clear.`;
+
+const SIGNED_THREAD = `${PLUGIN}: not sent: while a value is kept, the whole conversation has to be in the request, and one signed for AWS cannot be changed to ask for it. Start Claude Code again with CLAUDE_CODE_TETHER_LIVE=0, or go on without the value with /clear.`;
+
+function isSigned(headers: Readonly<Record<string, string>> = {}): boolean {
+  return Object.keys(headers).some((name) => name.toLowerCase() === "x-amz-date");
+}
 
 function signedRefusal(names: string): string {
   return `${PLUGIN}: not sent: this conversation holds the value kept as ${names}, and a request signed for AWS cannot be rewritten. Go back to before it came in with /rewind, or start over with /clear.`;
@@ -131,32 +178,46 @@ function signedRefusal(names: string): string {
 /**
  * Where every door ends: a value still standing in a request of the engine is hidden there. A
  * refusal would come back on every later turn, the conversation holding the value, so it is kept
- * for a request that cannot be rewritten.
+ * for a request that cannot be rewritten. While a value is kept, a request that continues a message
+ * thread is made to bring the whole conversation, so that all of it is read here.
  */
 export function hideInRequests(on: On, vault: Vault): void {
   /** The placeholders the person was told were hidden in a request. */
   const told = new Set<string>();
 
-  on("http.fetch", ($, e, next) => {
+  on("http.fetch", async ($, e, next) => {
     const body = e.init?.body;
 
-    if (next.origin.plugin !== "engine" || body === undefined || vault.isEmpty()) return next(e);
+    if (next.origin.plugin !== "engine" || body === undefined || vault.isEmpty())
+      return await next(e);
     const text = textOf(body);
+
+    if (continuesThread(e.url, text)) {
+      if (isSigned(e.init?.headers)) return { deny: SIGNED_THREAD };
+      const lost = onLostThread(e.url, text);
+
+      return await next({ ...e, url: lost.url, init: { ...e.init, body: lost.body } });
+    }
+
     const found = valuesIn(text, vault.values());
 
-    if (found.size === 0) return next(e);
+    if (found.size === 0) return await next(e);
 
     // The body was bytes: its text is read for the search, and would not send them back as they were.
     if (text !== body) return { deny: NOT_SENT };
     const out = hiddenRequest(text, vault.hide);
 
-    if (out === null) return next(e);
+    if (out === null) return await next(e);
     // A kept value hidden whole is its own placeholder.
     const hits = [...found].map(([value, count]) => ({ tag: vault.hide(value), count }));
 
-    if (Object.keys(e.init?.headers ?? {}).some((name) => name.toLowerCase() === "x-amz-date")) {
+    if (isSigned(e.init?.headers)) {
       return { deny: signedRefusal(hits.map(({ tag }) => nameOf(tag)).join(", ")) };
     }
+
+    const answer = await next({ ...e, init: { ...e.init, body: out } });
+
+    if (answer.value?.ok !== true) return answer;
 
     for (const { tag, count } of hits) {
       if (told.has(tag)) continue;
@@ -167,7 +228,7 @@ export function hideInRequests(on: On, vault: Vault): void {
       );
     }
 
-    return next({ ...e, init: { ...e.init, body: out } });
+    return answer;
   }).catch((_$, e, next) =>
     next.called || next.origin.plugin !== "engine" || vault.isEmpty()
       ? next(e)
