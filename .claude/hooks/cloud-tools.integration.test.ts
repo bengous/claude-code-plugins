@@ -333,6 +333,57 @@ async function runSetup(env: Record<string, string> = {}, packages = "") {
 /** A `lefthook.yml` entry that notes the hook git ran. */
 const noteJob = (hook: string) => `${hook}:\n  jobs:\n    - run: echo ${hook} >> .git/ran\n`;
 
+type Git = (...args: string[]) => void;
+
+interface LaterRepository {
+  readonly clone: string;
+  readonly git: Git;
+}
+
+/** A repository git creates once `setup.sh` ran, with the hooks of its templates. */
+function laterRepository(env: Record<string, string> = {}): LaterRepository {
+  const clone = join(root, "later");
+
+  const identity = [
+    "-c",
+    "user.name=T",
+    "-c",
+    "user.email=t@example.com",
+    "-c",
+    "commit.gpgsign=false",
+  ];
+
+  const git: Git = (...args) => {
+    const { exitCode, stderr } = Bun.spawnSync(["git", ...identity, "-C", clone, ...args], {
+      env: {
+        ...process.env,
+        GIT_DIR: undefined,
+        GIT_TEMPLATE_DIR: join(home, "templates"),
+        ...env,
+      },
+    });
+
+    expect({ exitCode, stderr: exitCode === 0 ? "" : stderr.toString() }).toEqual({
+      exitCode: 0,
+      stderr: "",
+    });
+  };
+
+  mkdirSync(clone);
+  git("init", "--quiet", "-b", "dev");
+
+  return { clone, git };
+}
+
+/** Two commits, the first amended, then a merge: what fires `post-commit`, `post-rewrite` and `post-merge`. */
+function commitAmendAndMerge(git: Git): void {
+  git("commit", "--quiet", "--allow-empty", "-m", "one");
+  git("commit", "--quiet", "--allow-empty", "--amend", "-m", "two");
+  git("commit", "--quiet", "--allow-empty", "-m", "three");
+  git("switch", "--quiet", "-c", "behind", "HEAD~1");
+  git("merge", "--quiet", "--ff-only", "dev");
+}
+
 describe("setup.sh", () => {
   test("records the digest cloud-tools.sh takes of the clone's file, which then has nothing to say", async () => {
     const { exitCode } = await runSetup();
@@ -375,34 +426,17 @@ describe("setup.sh", () => {
   test("runs lefthook.yml's jobs after a commit, a rewrite and a merge, and keeps the pre-push hook", async () => {
     await runSetup();
 
-    const clone = join(root, "later");
-    const env = { ...process.env, GIT_DIR: undefined, GIT_TEMPLATE_DIR: join(home, "templates") };
-
-    const git = async (...args: string[]) => {
-      const identity = ["-c", "user.name=T", "-c", "user.email=t@example.com"];
-      const command = ["git", ...identity, "-c", "commit.gpgsign=false", ...args];
-      const cwd = args[0] === "init" ? root : clone;
-
-      expect(
-        await Bun.spawn(command, { cwd, env, stdout: "ignore", stderr: "ignore" }).exited,
-      ).toBe(0);
-    };
-
-    await git("init", "--quiet", "-b", "dev", clone);
+    const { clone, git } = laterRepository();
     const prePush = readFileSync(join(clone, ".git/hooks/pre-push"), "utf8");
+
     writeFileSync(
       join(clone, "lefthook.yml"),
       ["pre-push", "post-commit", "post-rewrite", "post-merge"]
         .map((hook) => noteJob(hook))
         .join(""),
     );
-
-    await git("add", "lefthook.yml");
-    await git("commit", "--quiet", "-m", "one");
-    await git("commit", "--quiet", "--amend", "-m", "two");
-    await git("commit", "--quiet", "--allow-empty", "-m", "three");
-    await git("switch", "--quiet", "-c", "behind", "HEAD~1");
-    await git("merge", "--quiet", "--ff-only", "dev");
+    git("add", "lefthook.yml");
+    commitAmendAndMerge(git);
 
     expect(readFileSync(join(clone, ".git/ran"), "utf8").trim().split("\n")).toEqual([
       "post-commit",
@@ -412,6 +446,17 @@ describe("setup.sh", () => {
       "post-merge",
     ]);
     expect(readFileSync(join(clone, ".git/hooks/pre-push"), "utf8")).toBe(prePush);
+  });
+
+  test("starts no lefthook in a repository without a lefthook.yml", async () => {
+    await runSetup();
+    rmSync(join(home, "lefthook.calls"));
+
+    const { git } = laterRepository({ HOME: home, PATH: `${bin}:${process.env["PATH"]}` });
+
+    commitAmendAndMerge(git);
+
+    expect(existsSync(join(home, "lefthook.calls"))).toBe(false);
   });
 
   test("replaces no pre-push hook the clone has", async () => {
