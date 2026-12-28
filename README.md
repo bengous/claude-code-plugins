@@ -53,7 +53,8 @@ cd claude-code-plugins
 mise install && lefthook install
 ```
 
-Requires [mise](https://mise.jdx.dev) for tool management.
+Requires [mise](https://mise.jdx.dev) for tool management. A Claude Code cloud session runs neither: its
+[environment](docs/repo-ops/cloud.md) has the tools, and its own git hook.
 
 To run a plugin from the checkout, start Claude Code with `claude --plugin-dir <plugin>`: it reads the
 source, with no install and no version bump.

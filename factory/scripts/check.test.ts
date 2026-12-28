@@ -121,10 +121,11 @@ const withFile = (path: string, text: string): Facts => ({
 
 const NO_RULES = parseRuleLines("");
 
+/** The items that keep the check from passing, those not visible with their reason. */
 const missing = (facts: Facts): string[] =>
   evaluate(facts)
     .filter((item) => !item.ok)
-    .map(({ name }) => name);
+    .map(({ name, hidden }) => (hidden === undefined ? name : `not visible: ${name}: ${hidden}`));
 
 describe("evaluate", () => {
   test("a repository set up like the trial is all ok", () => {
@@ -274,9 +275,9 @@ describe("evaluate", () => {
     );
   });
 
-  test("an auto-merge setting the token cannot see is missing and says so", () => {
+  test("an auto-merge setting the token cannot see is not visible, and not ok", () => {
     expect(missing({ ...COMPLETE, allowAutoMerge: null })).toEqual([
-      "auto-merge allowed (not visible to this token)",
+      "not visible: auto-merge allowed: GitHub does not show this setting to this token",
     ]);
   });
 
@@ -422,9 +423,15 @@ describe("what the required files say", () => {
     const bare = withFile(".github/factory/setup.sh", "#!/usr/bin/env bash\nexit 0\n");
 
     expect(missing(bare)).toEqual([
-      ".github/factory/setup.sh installs the github-flow plugin, which a cloud session does not install from the settings",
+      ".github/factory/setup.sh installs the github-flow plugin, which a cloud session does not install from the settings, or names the claude.ai account's copy, github-flow@synced",
     ]);
     expect(format(evaluate(bare))).toContain("add the template's install_plugin step to it");
+  });
+
+  test("a setup script that leaves github-flow to the owner's claude.ai account, and says so, passes", () => {
+    const account = "#!/usr/bin/env bash\n# The account's plugin: github-flow@synced.\nexit 0\n";
+
+    expect(missing(withFile(SETUP_SCRIPT, account))).toEqual([]);
   });
 
   test("the templates and the CLAUDE.md sections pass, each with its own ok line", () => {
@@ -457,12 +464,12 @@ describe("what the required files say", () => {
 });
 
 describe("the repository's settings", () => {
-  test("squash merge disallowed, or not visible, is missing", () => {
+  test("squash merge disallowed is missing, and one the token cannot see not visible", () => {
     expect(format(evaluate({ ...COMPLETE, allowSquashMerge: false }))).toContain(
       "missing  squash merge allowed: github.ts apply --repo o/r",
     );
     expect(missing({ ...COMPLETE, allowSquashMerge: null })).toEqual([
-      "squash merge allowed (not visible to this token)",
+      "not visible: squash merge allowed: GitHub does not show this setting to this token",
     ]);
   });
 
@@ -474,14 +481,14 @@ describe("the repository's settings", () => {
     );
   });
 
-  test("bypass actors the token cannot read are not visible, and missing", () => {
+  test("bypass actors the token cannot read are not visible, and not ok", () => {
     expect(
       missing({
         ...COMPLETE,
         bypass: { kind: "hidden", reason: "HTTP 403: Must have admin rights" },
       }),
     ).toEqual([
-      "main's rulesets have no bypass actor but an App on a signed-commits rule alone (not visible: HTTP 403: Must have admin rights)",
+      "not visible: main's rulesets have no bypass actor but an App on a signed-commits rule alone: HTTP 403: Must have admin rights",
     ]);
   });
 
@@ -501,7 +508,7 @@ describe("the repository's settings", () => {
     ],
     [
       { kind: "hidden", reason: "HTTP 403: Resource not accessible" },
-      "missing  GitHub Actions runs the workflows' actions (not visible: HTTP 403: Resource not accessible)",
+      "not visible  GitHub Actions runs the workflows' actions: HTTP 403: Resource not accessible; run check.ts from a terminal whose gh may read it",
     ],
   ] as const)("actions %p", (actions, line) => {
     expect(format(evaluate({ ...COMPLETE, actions }))).toContain(line);
@@ -544,9 +551,9 @@ describe("the interaction limit", () => {
     );
   });
 
-  test("one the token cannot read is not visible, and missing", () => {
+  test("one the token cannot read is not visible, with no fix to follow", () => {
     expect(limitLineOf({ kind: "hidden", reason: "HTTP 403" })).toBe(
-      `missing  ${LIMIT_NAME} (not visible: HTTP 403): github.ts apply --repo o/r`,
+      `not visible  ${LIMIT_NAME}: HTTP 403; run check.ts from a terminal whose gh may read it`,
     );
   });
 
@@ -781,17 +788,29 @@ describe("parseRepositoryLines", () => {
 });
 
 describe("secrets the token cannot list", () => {
-  test("each is reported not visible, with the reason, and missing", () => {
+  test("each is reported not visible, with the reason, and not ok", () => {
     expect(
       missing({
         ...COMPLETE,
         secrets: { kind: "hidden", reason: "HTTP 403: Resource not accessible" },
       }),
     ).toEqual([
-      "secret CLAUDE_CODE_OAUTH_TOKEN (not visible: HTTP 403: Resource not accessible)",
-      "secret ROUTINE_FIRE_TOKEN (not visible: HTTP 403: Resource not accessible)",
-      "AGENTS_APP_KEY is no repository secret (not visible: HTTP 403: Resource not accessible)",
+      "not visible: secret CLAUDE_CODE_OAUTH_TOKEN: HTTP 403: Resource not accessible",
+      "not visible: secret ROUTINE_FIRE_TOKEN: HTTP 403: Resource not accessible",
+      "not visible: AGENTS_APP_KEY is no repository secret: HTTP 403: Resource not accessible",
     ]);
+  });
+
+  test("the report calls none of them missing, and never says to delete a key it could not look for", () => {
+    const report = format(
+      evaluate({ ...COMPLETE, secrets: { kind: "hidden", reason: "HTTP 403: proxy" } }),
+    );
+
+    expect(report).toContain(
+      "not visible  AGENTS_APP_KEY is no repository secret: HTTP 403: proxy; run check.ts from a terminal whose gh may read it\n",
+    );
+    expect(report).not.toContain("missing  ");
+    expect(report).not.toContain("gh secret delete");
   });
 
   test("the App's secrets are read in the environment factory, not the repository", () => {
@@ -809,8 +828,8 @@ describe("secrets the token cannot list", () => {
         },
       }),
     ).toEqual([
-      "secret AGENTS_APP_ID in the environment factory (not visible: HTTP 403: Resource not accessible)",
-      "secret AGENTS_APP_KEY in the environment factory (not visible: HTTP 403: Resource not accessible)",
+      "not visible: secret AGENTS_APP_ID in the environment factory: HTTP 403: Resource not accessible",
+      "not visible: secret AGENTS_APP_KEY in the environment factory: HTTP 403: Resource not accessible",
     ]);
   });
 });
@@ -845,13 +864,13 @@ describe("the environment factory", () => {
     );
   });
 
-  test("not visible, it is missing and says why", () => {
+  test("not visible, it is not ok and says why", () => {
     expect(
       missing({ ...COMPLETE, environment: { kind: "hidden", reason: "HTTP 403: proxy" } }),
     ).toEqual([
-      "environment factory deploys from main alone (not visible: HTTP 403: proxy)",
-      "secret AGENTS_APP_ID in the environment factory (not visible: HTTP 403: proxy)",
-      "secret AGENTS_APP_KEY in the environment factory (not visible: HTTP 403: proxy)",
+      "not visible: environment factory deploys from main alone: HTTP 403: proxy",
+      "not visible: secret AGENTS_APP_ID in the environment factory: HTTP 403: proxy",
+      "not visible: secret AGENTS_APP_KEY in the environment factory: HTTP 403: proxy",
     ]);
   });
 });
@@ -870,6 +889,14 @@ describe("the report's count", () => {
 
     expect(report.split("\n").at(-1)).toBe(
       "gestures: automatic 10/17 ok, guided 3/5 ok, owner's 45/45 ok",
+    );
+  });
+
+  test("it counts the items not visible apart, among those not ok", () => {
+    const actions = { kind: "hidden", reason: "HTTP 403" } as const;
+
+    expect(tally(evaluate({ ...COMPLETE, actions }))).toBe(
+      "gestures: automatic 17/17 ok, guided 5/5 ok, owner's 44/45 ok; 1 not visible",
     );
   });
 });
