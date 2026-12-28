@@ -90,16 +90,16 @@ jobs:
         run: bun ./scripts/gates/check-lint-config.ts
 
       - name: Typecheck (tsgo)
-        run: bun x tsgo --noEmit
+        run: bun run tsgo --noEmit
 
       - name: Check that the typecheck covers every tracked TypeScript file
         run: bun ./scripts/gates/check-typecheck-coverage.ts
 
       - name: Lint TypeScript (oxlint)
-        run: bun x oxlint
+        run: bun run oxlint
 
       - name: Check formatting (oxfmt)
-        run: bun x oxfmt --check '**/*.ts' '**/*.tsx' '**/*.js' '**/*.mjs' '**/*.cjs'
+        run: bun run oxfmt --check '**/*.ts' '**/*.tsx' '**/*.js' '**/*.mjs' '**/*.cjs'
 
       - name: Lint shell (shellcheck + shfmt)
         run: bun ./scripts/gates/lint-shell.ts

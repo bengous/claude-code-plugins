@@ -43,7 +43,7 @@ describe("rewritersFor", () => {
     for (const path of ["a.ts", "a.js", "a.mjs", "a.cjs", "archive/plugin/a.ts"]) {
       const oxfmt: Rewriter = {
         tool: "oxfmt",
-        argv: ["bun", "x", "oxfmt", "--no-error-on-unmatched-pattern", path],
+        argv: ["bun", "run", "--silent", "oxfmt", "--no-error-on-unmatched-pattern", path],
       };
 
       expect(rewritersFor(path)).toEqual([
@@ -52,7 +52,8 @@ describe("rewritersFor", () => {
           tool: "oxlint --fix",
           argv: [
             "bun",
-            "x",
+            "run",
+            "--silent",
             "oxlint",
             "--fix",
             "--silent",
@@ -259,6 +260,25 @@ describe("hook subprocess", () => {
     });
   });
 
+  test("names the tool a checkout without its packages lacks, and leaves the file as written", async () => {
+    const file = join(projectDir, "a.ts");
+    const source = "export const   a = 1\n";
+    writeFileSync(file, source);
+
+    const { exitCode, stdout } = await runHook(file);
+
+    expect(exitCode).toBe(0);
+
+    expect(JSON.parse(stdout)).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PostToolUse",
+        additionalContext: expect.stringMatching(/^`oxfmt` failed on `a\.ts`:\n\S/u),
+      },
+    });
+
+    expect(readFileSync(file, "utf8")).toBe(source);
+  });
+
   test("ignores a file outside the project", async () => {
     const { exitCode, stdout } = await runHook("/elsewhere/a.sh");
 
@@ -410,7 +430,7 @@ describe("hook subprocess", () => {
       mkdirSync(bin);
       writeFileSync(
         join(bin, "bun"),
-        `#!/bin/sh\necho "$2" >> ${JSON.stringify(log)}\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
+        `#!/bin/sh\necho "$3" >> ${JSON.stringify(log)}\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
       );
       chmodSync(join(bin, "bun"), 0o755);
       const PATH = `${bin}:${process.env["PATH"] ?? ""}`;
@@ -448,7 +468,7 @@ describe("hook subprocess", () => {
         expect(stdout).toBe("");
         expect(readFileSync(file, "utf8")).toBe(source);
 
-        const lint = await $`bun x oxlint d.ts`.cwd(root).nothrow().quiet();
+        const lint = await $`bun run oxlint d.ts`.cwd(root).nothrow().quiet();
 
         expect(lint.exitCode).toBe(1);
         expect(lint.stdout.toString()).toContain("no-unnecessary-type-assertion");
@@ -465,7 +485,7 @@ describe("hook subprocess", () => {
       expect(stdout).toBe("");
       expect(readFileSync(file, "utf8")).toBe(NO_FIXER);
 
-      const lint = await $`bun x oxlint b.ts`.cwd(root).nothrow().quiet();
+      const lint = await $`bun run oxlint b.ts`.cwd(root).nothrow().quiet();
 
       expect(lint.exitCode).toBe(1);
       expect(lint.stdout.toString()).toContain("no-array-callback-reference");

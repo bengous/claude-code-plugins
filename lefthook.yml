@@ -52,7 +52,7 @@ pre-commit:
         - "*.ts"
         - "*.tsx"
         - "tsconfig.json"
-      run: bun x tsgo --noEmit
+      run: bun run tsgo --noEmit
     - name: typecheck-coverage
       glob:
         - "*.ts"
@@ -67,7 +67,7 @@ pre-commit:
         - "*.mjs"
         - "*.cjs"
         - "oxlint.config.ts"
-      run: bun x oxlint
+      run: bun run oxlint
     - name: fmt
       glob:
         - "*.ts"
@@ -76,7 +76,7 @@ pre-commit:
         - "*.mjs"
         - "*.cjs"
         - ".oxfmtrc.json"
-      run: bun x oxfmt --check '**/*.ts' '**/*.tsx' '**/*.js' '**/*.mjs' '**/*.cjs'
+      run: bun run oxfmt --check '**/*.ts' '**/*.tsx' '**/*.js' '**/*.mjs' '**/*.cjs'
     - name: lint-sh
       glob:
         - "*.sh"

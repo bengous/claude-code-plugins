@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -165,7 +166,9 @@ describe("checkCommandParity", () => {
   });
 
   test("fails an argument changed on one side only", () => {
-    const weakened = ciRuns.map((run) => (run === "bun x oxlint" ? "bun x oxlint --quiet" : run));
+    const weakened = ciRuns.map((run) =>
+      run === "bun run oxlint" ? "bun run oxlint --quiet" : run,
+    );
 
     expect(checkCommandParity(EXPECTED_COMMANDS, lefthookRuns, weakened)).toHaveLength(1);
   });
@@ -354,4 +357,18 @@ describe("unifiedDiff", () => {
       "+ J",
     ]);
   });
+});
+
+// `bun x` runs another version of a tool the checkout has not installed; `bun run` stops there and says so.
+// The commands of lefthook.yml and ci.yml are among these sources: `EXPECTED_COMMANDS` holds both files to them.
+test("no gate runs a tool through `bun x`", async () => {
+  const gates = join(repoRoot, "scripts/gates");
+  const scripts = readdirSync(gates).filter((name) => /(?<!\.test)\.ts$/u.test(name));
+  const sources = await Promise.all(scripts.map((name) => Bun.file(join(gates, name)).text()));
+
+  expect(scripts).toContain("check-lint-config.ts");
+
+  expect(
+    scripts.filter((_, index) => /\bbunx\b|\bbun x\b|"bun",\s*"x"/u.test(sources[index] ?? "")),
+  ).toEqual([]);
 });
