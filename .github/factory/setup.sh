@@ -5,8 +5,12 @@
 # environment's variables unset, and caches its filesystem for the sessions that follow; .claude/hooks/cloud-tools.sh
 # runs it again at the start of a session whose cache ran another revision of it.
 #
-# It installs what a session cannot install for itself: the system packages of PACKAGES, mise, and the github-flow
-# plugin, which a cloud session does not install from .claude/settings.json as a local one does.
+# It installs what a session starts without: the system packages of PACKAGES, mise, and the packages of the root's
+# bun.lock.
+#
+# It installs no copy of the github-flow plugin: a cloud session gets the owner's, github-flow@synced, from his claude.ai
+# account. A copy installed here would take its place, and in a project's thread, which refuses the skills of a plugin
+# with hooks installed in its container, `github-flow:pr` and `github-flow:issue` would not launch.
 #
 # A project's thread runs no Claude Code hook, neither those of .claude/settings.json nor those of its container's user
 # settings, so this also does what such a thread needs of them: it installs the tools of the mise.toml beside this
@@ -22,10 +26,6 @@ readonly PACKAGES=()
 
 readonly MISE_VERSION="2026.11.2"
 readonly MISE_SHA256="c914dc3be1ad3588c3a7fa8ddae86c65e77eaf1777aa4a900c215e467f4c94a4"
-
-# The plugin whose skills write the issues and the pull requests, with the checks they run, at its released version.
-readonly MARKETPLACE="bengous/claude-code-plugins#main"
-readonly PLUGIN="github-flow@bengous-plugins"
 
 readonly BIN_DIR="${HOME}/.local/bin"
 readonly MISE_CONFIG="${HOME}/.config/mise"
@@ -55,10 +55,6 @@ install_mise() {
     printf '%s  %s\n' "${MISE_SHA256}" "${WORKDIR}/mise.tar.gz" | sha256sum --check --status &&
     tar -xzf "${WORKDIR}/mise.tar.gz" -C "${WORKDIR}" mise/bin/mise &&
     install -m 0755 "${WORKDIR}/mise/bin/mise" "${BIN_DIR}/mise"
-}
-
-install_plugin() {
-  claude plugin marketplace add "${MARKETPLACE}" && claude plugin install "${PLUGIN}"
 }
 
 # The image ships Claude Code, which the root mise.toml names for the workstation and CI. No `locked` here: the root
@@ -109,11 +105,15 @@ install_tools() {
   return 1
 }
 
+# What the gates and the suites import, at the versions of bun.lock. Runs after install_tools, which gives it bun.
+install_dependencies() {
+  (cd -- "${CLONE}" && PATH="${BIN_DIR}:${PATH}" bun install --frozen-lockfile)
+}
+
 main() {
   mkdir -p "${BIN_DIR}" "${MISE_CONFIG}"
   install_packages || log "FAILED  apt-get install ${PACKAGES[*]}"
   install_mise || log "FAILED  mise ${MISE_VERSION}: download or checksum"
-  install_plugin || log "FAILED  plugin ${PLUGIN} from ${MARKETPLACE}"
   write_pre_push || log "FAILED  the git pre-push hook, in ${GIT_TEMPLATES} or ${CLONE}"
   write_mise_settings || log "FAILED  writing ${MISE_CONFIG}/config.toml"
   if write_revision; then
@@ -121,6 +121,7 @@ main() {
   else
     log "FAILED  recording the script's revision: it does not run from a file"
   fi
+  install_dependencies || log "FAILED  bun install in ${CLONE}"
   log "done"
 }
 

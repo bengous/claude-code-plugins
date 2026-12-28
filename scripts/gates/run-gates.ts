@@ -13,6 +13,7 @@ import { join } from "node:path";
 
 import { $ } from "bun";
 
+import { withoutSessionIdentity } from "../lib/session-env.ts";
 import { currentScope, kitsOf, type Scope } from "./affected.ts";
 import { EXPECTED_COMMANDS, hooksModuleGates } from "./check-lint-config.ts";
 import { hooksModulePlugins } from "./hooks-modules.ts";
@@ -35,8 +36,19 @@ export function failureReport(results: GateResult[]): string {
   ].join("\n\n");
 }
 
-async function runGate(repoRoot: string, gate: string, command: string): Promise<GateResult> {
-  const result = await $`sh -c ${command}`.cwd(repoRoot).nothrow().quiet();
+/** Runs `command` with `env` but for the session's identity, which CI has none of. */
+export async function runGate(
+  repoRoot: string,
+  gate: string,
+  command: string,
+  env: NodeJS.ProcessEnv,
+): Promise<GateResult> {
+  const result = await $`sh -c ${command}`
+    .cwd(repoRoot)
+    .env(withoutSessionIdentity(env))
+    .nothrow()
+    .quiet();
+
   const output = `${result.stdout.toString()}${result.stderr.toString()}`.trim();
 
   return { gate, command, exitCode: result.exitCode, output };
@@ -80,7 +92,10 @@ if (import.meta.main) {
     ...hooksModuleGates(kitsOf(scope, await hooksModulePlugins(repoRoot))),
   ];
 
-  const results = await Promise.all(gates.map((pair) => runGate(repoRoot, pair.gate, pair.ci)));
+  const results = await Promise.all(
+    gates.map((pair) => runGate(repoRoot, pair.gate, pair.ci, process.env)),
+  );
+
   const report = failureReport(results);
 
   if (report !== "") {

@@ -49,7 +49,7 @@ import { ENVIRONMENT_FILES, readTemplates, REPO_PREFIX, SETTINGS_FRAGMENT } from
 const USAGE = `Usage: check.ts --repo <owner/name>
 
   Reads, through gh, what the factory needs of a repository and prints one line per item:
-  ok, or missing with what fixes it. The labels, the files on the default branch, a workflow's
+  ok, missing with what fixes it, or not visible with why the token could not read it. The labels, the files on the default branch, a workflow's
   script where that workflow runs it from, what the gate, the review, CODEOWNERS, setup.sh, the
   verify skill and CLAUDE.md say, the hooks, run by the settings or by a script the settings run
   on the same event, and the github-flow plugin of its .claude/settings.json, the CI workflow trunk-red.yml
@@ -58,10 +58,9 @@ const USAGE = `Usage: check.ts --repo <owner/name>
   its deployment branches, the auto-merge and squash merge settings, on a public repository
   the interaction limit to collaborators, missing from ${RENEWAL_DAYS} days before it ends, whether GitHub
   Actions runs the workflows' actions, and the secret names, the repository's and the environment's.
-  Writes nothing; reads secret names only, and reports an item not visible when the token
-  cannot read it. The last line counts the items by kind: automatic (github.ts apply),
-  guided (github.ts guide) and owner's.
-  Exit 0 when every item is ok, 1 when one is missing, 2 on an error.`;
+  Writes nothing; reads secret names only. The last line counts the items by kind: automatic
+  (github.ts apply), guided (github.ts guide) and owner's.
+  Exit 0 when every item is ok, 1 when one is missing or not visible, 2 on an error.`;
 
 /** The repository's secrets, which the owner sets in his terminal, each with the gesture that sets it. */
 export const SECRETS: ReadonlyMap<string, string> = new Map([
@@ -170,10 +169,11 @@ export const CONTENT_RULES: readonly ContentRule[] = [
   },
   {
     path: SETUP_SCRIPT,
-    says: "installs the github-flow plugin, which a cloud session does not install from the settings",
+    says: "installs the github-flow plugin, which a cloud session does not install from the settings, or names the claude.ai account's copy, github-flow@synced",
     holds: (text) =>
-      text.includes("claude plugin install") && text.includes("github-flow@bengous-plugins"),
-    fix: "add the template's install_plugin step to it: the next session runs it",
+      (text.includes("claude plugin install") && text.includes("github-flow@bengous-plugins")) ||
+      text.includes("github-flow@synced"),
+    fix: "add the template's install_plugin step to it: the next session runs it; or, when the owner added the plugin to his claude.ai account at https://claude.ai/customize/plugins, a comment that says so and names github-flow@synced",
   },
   {
     path: VERIFY_HOOK,
@@ -255,6 +255,8 @@ export type Kind = "automatic" | "guided" | "owner";
 export type Item = {
   readonly name: string;
   readonly ok: boolean;
+  /** Why the token could not read what decides the item, which is then not ok and has no fix to follow. */
+  readonly hidden?: string | undefined;
   readonly fix: string;
   readonly kind: Kind;
 };
@@ -425,6 +427,9 @@ export function tierStalenessOf(cases: string | null, prompt: string | null): st
 
 type Judged = Omit<Item, "kind">;
 
+/** GitHub leaves a repository's merge settings out of its answer to a token that may not see them. */
+const UNSEEN_SETTING = "GitHub does not show this setting to this token";
+
 const kinded =
   (kind: Kind) =>
   (item: Judged): Item => ({ ...item, kind });
@@ -443,8 +448,9 @@ function environmentItem({ repo, defaultBranch, environment }: Facts): Judged {
 
   if (environment.kind === "hidden") {
     return {
-      name: `environment ${ENVIRONMENT_NAME} deploys from ${defaultBranch} alone (not visible: ${environment.reason})`,
+      name: `environment ${ENVIRONMENT_NAME} deploys from ${defaultBranch} alone`,
       ok: false,
+      hidden: environment.reason,
       fix: apply(repo),
     };
   }
@@ -476,7 +482,7 @@ function interactionLimitItems({ repo, interactionLimit }: Facts): Judged[] {
   const fix = accountLimitFix(repo, interactionLimit) ?? apply(repo);
 
   if (interactionLimit.kind === "hidden") {
-    return [{ name: `${name} (not visible: ${interactionLimit.reason})`, ok: false, fix }];
+    return [{ name, ok: false, hidden: interactionLimit.reason, fix }];
   }
 
   const lack = interactionLimitLack(interactionLimit);
@@ -548,7 +554,7 @@ function bypassItem({ repo, defaultBranch, bypass }: Facts): Judged {
   const fix = `${apply(repo)}, which empties those of the ruleset that targets ${defaultBranch} alone; another ruleset's, at https://github.com/${repo}/settings/rules or in its organization's settings. The agents' App, whose commits are unsigned, may bypass a ruleset whose one rule requires signed commits`;
 
   return bypass.kind === "hidden"
-    ? { name: `${name} (not visible: ${bypass.reason})`, ok: false, fix }
+    ? { name, ok: false, hidden: bypass.reason, fix }
     : { name, ok: bypass.rulesets.length === 0, fix };
 }
 
@@ -557,8 +563,9 @@ function actionsItem({ repo, actions }: Facts): Judged {
 
   if (actions.kind === "hidden") {
     return {
-      name: `GitHub Actions runs the workflows' actions (not visible: ${actions.reason})`,
+      name: "GitHub Actions runs the workflows' actions",
       ok: false,
+      hidden: actions.reason,
       fix,
     };
   }
@@ -650,34 +657,32 @@ export function evaluate(facts: Facts): Item[] {
     },
     bypassItem(facts),
     {
-      name:
-        facts.allowAutoMerge === null
-          ? "auto-merge allowed (not visible to this token)"
-          : "auto-merge allowed",
+      name: "auto-merge allowed",
       ok: facts.allowAutoMerge === true,
+      hidden: facts.allowAutoMerge === null ? UNSEEN_SETTING : undefined,
       fix: automatic,
     },
     {
-      name:
-        facts.allowSquashMerge === null
-          ? "squash merge allowed (not visible to this token)"
-          : "squash merge allowed",
+      name: "squash merge allowed",
       ok: facts.allowSquashMerge === true,
+      hidden: facts.allowSquashMerge === null ? UNSEEN_SETTING : undefined,
       fix: automatic,
     },
     ...interactionLimitItems(facts),
     environmentItem(facts),
   ];
 
-  const secretItem = (secrets: Secrets, secret: string, where: string, gesture: string): Judged => {
-    const name = `secret ${secret}${where}`;
-
-    return {
-      name: secrets.kind === "hidden" ? `${name} (not visible: ${secrets.reason})` : name,
-      ok: secrets.kind === "listed" && secrets.names.has(secret),
-      fix: guide(repo, gesture),
-    };
-  };
+  const secretItem = (
+    secrets: Secrets,
+    secret: string,
+    where: string,
+    gesture: string,
+  ): Judged => ({
+    name: `secret ${secret}${where}`,
+    ok: secrets.kind === "listed" && secrets.names.has(secret),
+    hidden: secrets.kind === "hidden" ? secrets.reason : undefined,
+    fix: guide(repo, gesture),
+  });
 
   const envSecrets: Secrets =
     facts.environment.kind === "read"
@@ -692,11 +697,9 @@ export function evaluate(facts: Facts): Item[] {
       secretItem(envSecrets, secret, ` in the environment ${ENVIRONMENT_NAME}`, GESTURE.appSecrets),
     ),
     {
-      name:
-        facts.secrets.kind === "hidden"
-          ? `${APP_KEY} is no repository secret (not visible: ${facts.secrets.reason})`
-          : `${APP_KEY} is no repository secret`,
+      name: `${APP_KEY} is no repository secret`,
       ok: facts.secrets.kind === "listed" && !facts.secrets.names.has(APP_KEY),
+      hidden: facts.secrets.kind === "hidden" ? facts.secrets.reason : undefined,
       fix: `gh secret delete ${APP_KEY} --repo ${repo}, once it is set in the environment ${ENVIRONMENT_NAME}: a workflow a pull request adds reads every repository secret, and would sign as the App`,
     },
   ];
@@ -752,7 +755,7 @@ const KIND_WORDS: readonly (readonly [Kind, string])[] = [
   ["owner", "owner's"],
 ];
 
-/** The count of each kind: how many of its items are ok, out of all. */
+/** The count of each kind: how many of its items are ok, out of all; then of the items not visible, if any. */
 export function tally(items: readonly Item[]): string {
   const counts = KIND_WORDS.map(([kind, word]) => {
     const of = items.filter((item) => item.kind === kind);
@@ -760,16 +763,22 @@ export function tally(items: readonly Item[]): string {
     return `${word} ${of.filter((item) => item.ok).length}/${of.length} ok`;
   });
 
-  return `gestures: ${counts.join(", ")}`;
+  const hidden = items.filter((item) => item.hidden !== undefined).length;
+
+  return `gestures: ${counts.join(", ")}${hidden === 0 ? "" : `; ${hidden} not visible`}`;
+}
+
+/** No fix on an item not visible: the setting may be in place, and one of the fixes deletes a secret. */
+function lineOf({ name, ok, hidden, fix }: Item): string {
+  if (ok) return `ok       ${name}`;
+
+  return hidden === undefined
+    ? `missing  ${name}: ${fix}`
+    : `not visible  ${name}: ${hidden}; run check.ts from a terminal whose gh may read it`;
 }
 
 export function format(items: readonly Item[]): string {
-  return [
-    ...items.map((item) =>
-      item.ok ? `ok       ${item.name}` : `missing  ${item.name}: ${item.fix}`,
-    ),
-    tally(items),
-  ].join("\n");
+  return [...items.map((item) => lineOf(item)), tally(items)].join("\n");
 }
 
 function secretsOf(answer: GhAnswer): Secrets {

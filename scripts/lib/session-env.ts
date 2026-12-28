@@ -10,6 +10,8 @@ const SESSION_IDENTITY: ReadonlySet<string> = new Set([
   "CLAUDE_CODE_CHILD_SESSION",
   "CLAUDE_CODE_ENTRYPOINT",
   "CLAUDE_CODE_EXECPATH",
+  // Set in a cloud thread of a project; with it, `claude plugin test` answers "hooks modules are turned off here".
+  "CLAUDE_CODE_MCP_SERVE_CHILD",
   "CLAUDE_CODE_MESSAGING_SOCKET",
   "CLAUDE_CODE_MESSAGING_TOKEN",
   "CLAUDE_CODE_SESSION_ATTENDED",
