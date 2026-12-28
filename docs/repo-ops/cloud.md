@@ -10,7 +10,7 @@ A cloud session of this repository, the factory's Worker among them, runs in the
 | Instructions, skills, hooks, MCP servers | `CLAUDE.md`, `.claude/`, `.mcp.json` | with the clone; a project's thread reads no hook, permission rule or `env` of `.claude/settings.json`, and no `.mcp.json` |
 | The git `pre-push` hook of the clone, which holds to `verify` a session that runs no Claude Code hook: a project's thread, a session with several repositories | `write_pre_push` in `.github/factory/setup.sh`, which runs `.claude/hooks/pre-push.sh` | with the environment's cache: from git's templates for a clone made after it, by `git init` for the clone the setup runs from, unless that clone has a `pre-push` hook |
 
-Nothing of the owner's machine reaches a session: no user `CLAUDE.md`, skill, plugin or MCP server. What a session needs is committed here.
+Nothing of the owner's machine reaches a session: no user `CLAUDE.md`, skill, plugin or MCP server. What a session needs is committed here, but the `github-flow` plugin, which comes from the owner's claude.ai account (below).
 
 - A secret's value never enters `environment.json`: the file is public. A secret lives on the environment on claude.ai, as a network secret or a variable, and a variable the file names like one holds `<redacted>`.
 - A system package a session lacks goes in `PACKAGES` of `setup.sh`.
