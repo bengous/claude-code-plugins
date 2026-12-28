@@ -2,6 +2,29 @@
 
 What each version of claude-meta-tools changed for the person using it, newest first.
 
+## 11.0.0 - 2026-12-28
+
+### Changed
+
+- `/mission` now does the work instead of only writing a prompt. It calls `EnterPlanMode` unless plan mode is already on. It looks up what the files can tell it and asks you what only you know, and what would change the outcome, its proof or its limits, until no such question is left. It then presents a mission as the plan, in place of the usual outline of approach, steps and files. Once you approve, the same session carries it out until the proof has been seen. In a session where plan mode does not block edits, such as a `/plan` sidebar, the skill still tells Claude to hold edits until you approve.
+- A mission now aims at about 300 words, one line per point. It covers:
+  - the outcome and why it matters
+  - your decisions with their reasons, and the options you ruled out
+  - facts that took time to establish, and what is still open
+  - Claude's own choices, kept apart from yours so you can correct them
+  - for each outcome, the proof a plausible shortcut would fail
+  - the limits: what must not change, which actions wait for you, and extra work listed but not done
+- When a wrong result would be costly, a fresh agent judges the proof against the mission.
+- If you ask for a subagent to do the work, the approved mission becomes the prompt the subagent is launched with. Since the subagent can ask nobody, the prompt says what to do about each open point, what it may change and what to return.
+- New argument hint: `[--prompt | --review] [request or draft]`. With `--prompt`, `/mission` skips plan mode, asks first what would change the outcome, and answers with the mission alone. That mission is written in your first person and language, for a reader who has none of the conversation, and nothing is started.
+- `--review` still returns only the gaps that matter, each with its smallest correction, or says there are none. It no longer combines with a model profile.
+
+### Removed
+
+- `/meta-prompt`: write handoff prompts with `/mission --prompt` instead.
+- `/mission`'s `--for opus|fable|sonnet` reader profiles.
+- The README's "Which brief" table.
+
 ## 10.0.0 - 2026-12-27
 
 ### Added

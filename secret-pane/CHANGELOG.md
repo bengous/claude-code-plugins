@@ -2,6 +2,18 @@
 
 What each version of secret-pane changed for the person using it, newest first.
 
+## 0.3.6 - 2026-12-28
+
+### Fixed
+
+- While a value is kept, every request now carries the whole conversation, so a kept value is hidden everywhere in it, message threads included. With threads, Claude Code leaves the conversation with the API and sends only the new messages. For a request that continues a thread, the plugin sends instead a request with no words that names a reply the API never gave. The API answers `thread_not_found` before any token. Claude Code then sends the whole conversation, and every kept value in it is hidden. The cost is that short extra request and uploading the whole conversation on every request. The prompt cache does not depend on threads.
+
+### Changed
+
+- On Claude Platform on AWS (`CLAUDE_CODE_USE_ANTHROPIC_AWS` on), the plugin turns message threads off when the session starts, whether or not a value is kept, because a signed request cannot be changed. It sets `CLAUDE_CODE_TETHER_LIVE` to `0`, overriding any value you set yourself, and every command the session runs inherits it. If the variable cannot be set, a log line says that message threads stay on and why.
+- While a value is kept, a request signed for AWS that continues a message thread is now refused, whatever it holds. The message says to start Claude Code again with `CLAUDE_CODE_TETHER_LIVE=0`, or to go on without the value with `/clear`.
+- The toast saying a kept value was hidden in a request now appears only once the API accepts the rewritten request. Before, it appeared before the request was sent.
+
 ## 0.3.5 - 2026-12-22
 
 ### Added
