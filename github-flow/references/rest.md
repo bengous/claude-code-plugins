@@ -37,4 +37,4 @@ git push -u origin HEAD && git rev-parse HEAD~1
 
 `![<alt>](https://github.com/<owner>/<repo>/blob/<that sha>/pr-images/before.png?raw=true)`
 
-GitHub keeps the commits of a pull request, so the image outlives the branch, and a reader needs the same access as for the code. A squash merge brings neither commit to the trunk; in a repository that merges otherwise, leave the images out and say so in the report. A clip does not play from there: attach a still of it.
+GitHub keeps the commits of a pull request for good. The image outlives the branch, no later commit takes it back, and whoever reads the code can read it: anyone, on a public repository. Look at each capture before its commit, and leave out one that shows a secret or personal data. A squash merge brings neither commit to the trunk; in a repository that merges otherwise, leave the images out and say so in the report. A clip does not play from there: attach a still of it.

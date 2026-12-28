@@ -52,7 +52,7 @@ Agents review the pull request first. The body is for the reader who opens it af
    gh pr edit <n> --title "<title>" --body-file <tmp>/body.md --attach '<capture dir>/after.png#<alt>'
    ```
 
-   `![alt](<path>)` in the body becomes the uploaded image when `<path>` is the string given to `--attach`: the absolute path of the capture in both. Images stay outside the repo. `--attach` needs gh 2.99.0 or later.
+   `![alt](<path>)` in the body becomes the uploaded image when `<path>` is the string given to `--attach`: the absolute path of the capture in both. Images stay outside the repo; the one exception is a cloud session, where `--attach` is refused and `references/rest.md` passes them through two commits of the branch. `--attach` needs gh 2.99.0 or later.
 10. **Render check.** A published body with a diagram: look at it as *Checking the render* of `references/mermaid.md` says.
 11. **Report.** The title and the URL, and whether GitHub's drawing of a diagram was seen.
 
