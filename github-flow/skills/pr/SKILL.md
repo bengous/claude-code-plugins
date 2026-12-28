@@ -19,6 +19,8 @@ Agents review the pull request first. The body is for the reader who opens it af
 
 ## Protocol
 
+`gh pr` or `gh issue` refused with `GitHub GraphQL is not available`, as in a Claude Code cloud session: run the REST form `${CLAUDE_PLUGIN_ROOT}/references/rest.md` gives of each command below, images included.
+
 1. **Branch.** On `dev`, `main`, the repo's default branch, or no branch: stop, show `git status --short`, ask for a branch name; with no user to ask, report `no branch` and stop. Uncommitted changes: stop and say so; the commit comes first.
 2. **Base.** The base of the pull request already open on the branch (`gh pr view --json baseRefName`), else `dev` when `origin/dev` exists, else `gh repo view --json defaultBranchRef`. `gh` takes that bare name; `git` and the scripts take `origin/<base>`, since a local branch may be missing or stale.
 3. **Evidence.** Read before citing.
@@ -50,7 +52,7 @@ Agents review the pull request first. The body is for the reader who opens it af
    gh pr edit <n> --title "<title>" --body-file <tmp>/body.md --attach '<capture dir>/after.png#<alt>'
    ```
 
-   `![alt](<path>)` in the body becomes the uploaded image when `<path>` is the string given to `--attach`: the absolute path of the capture in both. Images stay outside the repo. `--attach` needs gh 2.99.0 or later.
+   `![alt](<path>)` in the body becomes the uploaded image when `<path>` is the string given to `--attach`: the absolute path of the capture in both. Images stay outside the repo; the one exception is a cloud session, where `--attach` is refused and `references/rest.md` passes them through two commits of the branch. `--attach` needs gh 2.99.0 or later.
 10. **Render check.** A published body with a diagram: look at it as *Checking the render* of `references/mermaid.md` says.
 11. **Report.** The title and the URL, and whether GitHub's drawing of a diagram was seen.
 

@@ -22,6 +22,8 @@ Ask nothing else unless the request cannot be located in the code at all.
 
 ## Protocol
 
+`gh pr` or `gh issue` refused with `GitHub GraphQL is not available`, as in a Claude Code cloud session: run the REST form `${CLAUDE_PLUGIN_ROOT}/references/rest.md` gives of each command below.
+
 1. **What can be tested.** Read the repository's `AGENTS.md` or `CLAUDE.md` for what a cloud session can run there: its test commands, its fixtures, what it cannot reach. Each situation of *Done when* is a test that session can run.
 2. **Context.** Do not explore the code to write the issue: the agent that takes it will. The situations and the *Today* column come from what this session already holds, the request and what earlier work here observed; without more, the issue stays vague where it must. Search once for a duplicate: `gh issue list --search "<keywords>" --state all --limit 10`, and tell the user what matches.
 3. **Body.** Fill the shape below.

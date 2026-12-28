@@ -162,6 +162,14 @@ A pull request integrated by squash, rebase or cherry-pick stays "closed" on Git
 
 The hook matches the whole command with two regexes, with no git or network call. A `gh pr close` written as text, in a commit message or a heredoc, is denied too, which costs Claude one retry; in a chain of closes, one comment lets them all through. A variable such as `-c "$NOTE"` counts as a comment, since the hook cannot expand it. Any failure lets the call through.
 
+## In a cloud session
+
+Enable the plugin on your claude.ai account: at [claude.ai/customize/plugins](https://claude.ai/customize/plugins), **Add**, then **Add marketplace** with `bengous/claude-code-plugins`, then add `github-flow` from the list. The sessions started afterwards have its skills and its hooks, a thread of a claude.ai project included.
+
+Leave it out of the environment's setup script. Such a thread refuses each skill of a plugin that was installed in its container and has a hook ([anthropics/claude-code#114226](https://github.com/anthropics/claude-code/issues/114226), Claude Code 2.1.337 to 2.1.358 at least), and an installed plugin takes the place of the account's plugin of the same name.
+
+The GitHub proxy of a cloud session refuses `gh pr`, `gh issue`, `gh label` and `gh repo view`, which need GraphQL. `references/rest.md` gives the `gh api` form of each command the skills name, and the way an image reaches a pull request there. `gh stack` cannot be installed there: `stacked-prs` chains the layers by their bases instead.
+
 ## Requirements
 
 - GitHub CLI (`gh`) authenticated, 2.99.0 or later for `pr` to attach images
