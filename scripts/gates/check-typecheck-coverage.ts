@@ -80,7 +80,7 @@ if (import.meta.main) {
   const tracked = all.filter((path) => /\.tsx?$/u.test(path));
 
   // SAFETY: tsgo prints the resolved tsconfig.json as JSON, `files` listing paths relative to it.
-  const { files } = (await $`bun x tsgo --showConfig`.cwd(root).json()) as ShownConfig;
+  const { files } = (await $`bun run tsgo --showConfig`.cwd(root).json()) as ShownConfig;
   const missing = uncovered(root, tracked, files);
 
   if (missing.length > 0) {

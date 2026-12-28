@@ -26,7 +26,7 @@ agent meets any finding left once, at the end of its turn, not on each edit.
   findings left. Claude Code renders a Write or Edit result from the file
   path alone, so `updatedToolOutput` cannot carry code there.
 - `--fix` applies the fixes oxlint rates safe, never suggestions or dangerous
-  fixes. `bun x oxlint --rules -f json` gives the fix kind of each built-in
+  fixes. `bun run oxlint --rules -f json` gives the fix kind of each built-in
   rule and omits JS plugin rules; among the `anti-slop` rules, only
   `require-readable-spacing` has a fixer (`fixable: 'whitespace'` in its
   vendored padding rule). Enabling a rule with a safe fixer changes what
@@ -35,7 +35,7 @@ agent meets any finding left once, at the end of its turn, not on each edit.
   which `oxlint.config.ts` answers with `typeAware: false`. With types,
   oxlint loads the whole program to lint one file. A safe fix that needs
   them (`no-confusing-void-expression`, `return-await`) waits for the
-  `lint-ts` gate, which reads them; `bun x oxlint --fix <file>` applies it.
+  `lint-ts` gate, which reads them; `bun run oxlint --fix <file>` applies it.
   One edit of a clean 124-line file, on the 4 cores of a cloud container
   (`hyperfine`, 12 runs): 451 ms, against 1,267 ms with types.
 - The tools run from the checkout of the project's repository that holds the

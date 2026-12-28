@@ -83,8 +83,8 @@ export const EXPECTED_COMMANDS: CommandPair[] = [
   },
   {
     gate: "typecheck",
-    lefthook: "bun x tsgo --noEmit",
-    ci: "bun x tsgo --noEmit",
+    lefthook: "bun run tsgo --noEmit",
+    ci: "bun run tsgo --noEmit",
     difference: null,
   },
   {
@@ -95,14 +95,14 @@ export const EXPECTED_COMMANDS: CommandPair[] = [
   },
   {
     gate: "lint-ts",
-    lefthook: "bun x oxlint",
-    ci: "bun x oxlint",
+    lefthook: "bun run oxlint",
+    ci: "bun run oxlint",
     difference: null,
   },
   {
     gate: "fmt",
-    lefthook: "bun x oxfmt --check '**/*.ts' '**/*.tsx' '**/*.js' '**/*.mjs' '**/*.cjs'",
-    ci: "bun x oxfmt --check '**/*.ts' '**/*.tsx' '**/*.js' '**/*.mjs' '**/*.cjs'",
+    lefthook: "bun run oxfmt --check '**/*.ts' '**/*.tsx' '**/*.js' '**/*.mjs' '**/*.cjs'",
+    ci: "bun run oxfmt --check '**/*.ts' '**/*.tsx' '**/*.js' '**/*.mjs' '**/*.cjs'",
     difference: null,
   },
   {

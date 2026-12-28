@@ -165,9 +165,18 @@ describe("checkCommandParity", () => {
   });
 
   test("fails an argument changed on one side only", () => {
-    const weakened = ciRuns.map((run) => (run === "bun x oxlint" ? "bun x oxlint --quiet" : run));
+    const weakened = ciRuns.map((run) =>
+      run === "bun run oxlint" ? "bun run oxlint --quiet" : run,
+    );
 
     expect(checkCommandParity(EXPECTED_COMMANDS, lefthookRuns, weakened)).toHaveLength(1);
+  });
+
+  // `bun x` runs another version of a tool the checkout has not installed; `bun run` stops there and says so.
+  test("runs no gate through `bun x`", () => {
+    expect([...lefthookRuns, ...ciRuns].filter((run) => /\bbunx\b|\bbun x\b/u.test(run))).toEqual(
+      [],
+    );
   });
 
   test("fails when --update reaches a hook or CI", () => {

@@ -60,7 +60,7 @@ beforeAll(async () => {
 
   for (const [name, source] of Object.entries(SOURCES)) writeFileSync(join(dir, name), source);
 
-  const run = await $`bun x oxlint -c ${config} -f json ${dir}`.cwd(REPO_ROOT).nothrow().quiet();
+  const run = await $`bun run oxlint -c ${config} -f json ${dir}`.cwd(REPO_ROOT).nothrow().quiet();
   const report: OxlintReport = JSON.parse(run.stdout.toString());
 
   for (const diagnostic of report.diagnostics) {

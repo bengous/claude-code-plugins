@@ -72,7 +72,7 @@ export function rewritersFor(relativePath: string): Rewriter[] {
     // without the flag they exit non-zero there.
     const oxfmt: Rewriter = {
       tool: "oxfmt",
-      argv: ["bun", "x", "oxfmt", "--no-error-on-unmatched-pattern", relativePath],
+      argv: ["bun", "run", "--silent", "oxfmt", "--no-error-on-unmatched-pattern", relativePath],
     };
 
     // `--fix` applies safe fixes only; `--silent` leaves the other findings
@@ -83,7 +83,8 @@ export function rewritersFor(relativePath: string): Rewriter[] {
       tool: "oxlint --fix",
       argv: [
         "bun",
-        "x",
+        "run",
+        "--silent",
         "oxlint",
         "--fix",
         "--silent",

@@ -189,11 +189,11 @@ export const REGISTRY: Registry = {
         "test .claude/hooks/format-on-edit.integration.test.ts",
       ],
     },
-    a361cf40: {
+    "04330278": {
       quote: "`--fix` applies the fixes oxlint rates safe, never",
       prose: "oxlint rates its own fixes, and no repo check reads the rating",
     },
-    "301c8827": {
+    "41556d12": {
       quote: "The post-edit oxlint reads no types: the hook sets",
       held: [
         "gate lint-ts",

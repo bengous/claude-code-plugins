@@ -556,7 +556,7 @@ async function hookPaths(repoRoot: string): Promise<Set<string>> {
 }
 
 function loadLint(repoRoot: string): LintConfig {
-  const printed = Bun.spawnSync(["bun", "x", "oxlint", "--print-config"], { cwd: repoRoot });
+  const printed = Bun.spawnSync(["bun", "run", "oxlint", "--print-config"], { cwd: repoRoot });
 
   if (printed.exitCode !== 0) {
     throw new Error(`oxlint --print-config failed: ${printed.stderr.toString().trim()}`);
