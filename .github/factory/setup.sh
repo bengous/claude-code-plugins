@@ -5,8 +5,8 @@
 # environment's variables unset, and caches its filesystem for the sessions that follow; .claude/hooks/cloud-tools.sh
 # runs it again at the start of a session whose cache ran another revision of it.
 #
-# It installs what a session starts without: the system packages of PACKAGES, mise, and the packages of the root's
-# bun.lock.
+# It installs what a session starts without: the system packages of PACKAGES, mise, and the packages of the root, of
+# atlas and of pinpoint.
 #
 # It installs no copy of the github-flow plugin: a cloud session gets the owner's, github-flow@synced, from his claude.ai
 # account. A copy installed here would take its place, and in a project's thread, which refuses the skills of a plugin
@@ -15,7 +15,7 @@
 # A project's thread runs no Claude Code hook, neither those of .claude/settings.json nor those of its container's user
 # settings, so this also does what such a thread needs of them: it installs the tools of the mise.toml beside this
 # file, which .claude/hooks/cloud-tools.sh brings up to date when any other session starts, and gives the clones the
-# git pre-push hook that holds a thread to the verify skill.
+# git pre-push hook that holds a thread to the verify skill, and the hooks that install the packages after a pull.
 #
 # A non-zero exit keeps every session of the environment from starting, so a failure is logged to
 # ~/.cloud-env-setup.log and the script exits 0.
@@ -68,18 +68,26 @@ disable_tools = ["claude"]
 EOF
 }
 
-# The clones claude.ai makes from the environment's cache take the hook from git's templates; `git init` gives it to the
-# clone this runs from, made before it, and replaces no hook that clone has.
+# The clones claude.ai makes from the environment's cache take these hooks from git's templates; `git init` gives them to
+# the clone this runs from, made before it, and replaces no hook that clone has.
 # The cache also starts sessions on other repositories, and on branches older than pre-push.sh.
-write_pre_push() {
-  local hook="${GIT_TEMPLATES}/hooks/pre-push"
+# The three others run what lefthook.yml runs after a pull, a rebase or the end of a conflict. `lefthook install` would
+# bring them with a pre-push of its own, and so does `lefthook run` without `--no-auto-install`.
+write_git_hooks() {
+  local hooks="${GIT_TEMPLATES}/hooks"
 
-  mkdir -p "${hook%/*}" &&
-    cat >"${hook}" <<'EOF' &&
+  mkdir -p "${hooks}" &&
+    cat >"${hooks}/pre-push" <<'EOF' &&
 #!/bin/sh
 [ ! -f .claude/hooks/pre-push.sh ] || exec bash .claude/hooks/pre-push.sh
 EOF
-    chmod +x "${hook}" &&
+    cat >"${hooks}/post-merge" <<'EOF' &&
+#!/bin/sh
+[ ! -f lefthook.yml ] || exec lefthook run "${0##*/}" --no-auto-install
+EOF
+    cp "${hooks}/post-merge" "${hooks}/post-rewrite" &&
+    cp "${hooks}/post-merge" "${hooks}/post-commit" &&
+    chmod +x "${hooks}"/{pre-push,post-merge,post-rewrite,post-commit} &&
     git init --quiet "${CLONE}"
 }
 
@@ -105,23 +113,24 @@ install_tools() {
   return 1
 }
 
-# What the gates and the suites import, at the versions of bun.lock. Runs after install_tools, which gives it bun.
+# What the gates and the suites import: the installs lefthook.yml runs after a pull, the root's, atlas's and pinpoint's.
+# Runs after install_tools, which gives it lefthook and bun.
 install_dependencies() {
-  (cd -- "${CLONE}" && PATH="${BIN_DIR}:${PATH}" bun install --frozen-lockfile)
+  (cd -- "${CLONE}" && PATH="${BIN_DIR}:${PATH}" lefthook run post-merge --no-auto-install)
 }
 
 main() {
   mkdir -p "${BIN_DIR}" "${MISE_CONFIG}"
   install_packages || log "FAILED  apt-get install ${PACKAGES[*]}"
   install_mise || log "FAILED  mise ${MISE_VERSION}: download or checksum"
-  write_pre_push || log "FAILED  the git pre-push hook, in ${GIT_TEMPLATES} or ${CLONE}"
+  write_git_hooks || log "FAILED  the git hooks, in ${GIT_TEMPLATES} or ${CLONE}"
   write_mise_settings || log "FAILED  writing ${MISE_CONFIG}/config.toml"
   if write_revision; then
     install_tools || log "FAILED  the tools of ${CLONE}/.github/factory/mise.toml"
   else
     log "FAILED  recording the script's revision: it does not run from a file"
   fi
-  install_dependencies || log "FAILED  bun install in ${CLONE}"
+  install_dependencies || log "FAILED  the packages of ${CLONE}"
   log "done"
 }
 

@@ -290,7 +290,7 @@ describe("cloud-tools.sh", () => {
 });
 
 /** The programs `setup.sh` starts beside the five each test stubs. */
-const SETUP_PROGRAMS = ["mktemp", "rm", "tee", "dirname", "chmod", "git"] as const;
+const SETUP_PROGRAMS = ["mktemp", "rm", "tee", "dirname", "chmod", "cp", "git"] as const;
 
 /** `setup.sh` as the clone holds it. */
 const setupText = (): string => readFileSync(join(REPOSITORY, SETUP), "utf8");
@@ -298,8 +298,8 @@ const setupText = (): string => readFileSync(join(REPOSITORY, SETUP), "utf8");
 /**
  * Runs `setup.sh` as claude.ai does, from a copy without the file's final newline, with no network: `apt-get`
  * answers as the test says, `curl` writes a file that is not the release, and `tar` and `install` do what their
- * arguments ask, so a script that skipped the checksum would leave a `mise` behind; `bun` and `claude` record their
- * calls, `bun` with its directory, and `bun` answers as the test says.
+ * arguments ask, so a script that skipped the checksum would leave a `mise` behind; `lefthook` and `claude` record
+ * their calls, `lefthook` with its directory, and `lefthook` answers as the test says.
  */
 async function runSetup(env: Record<string, string> = {}, packages = "") {
   const copy = join(project, TOOLS, "setup-as-claude-ai-runs-it.sh");
@@ -320,12 +320,18 @@ async function runSetup(env: Record<string, string> = {}, packages = "") {
   stub("tar", 'mkdir -p "$4/mise/bin" && : >"$4/mise/bin/mise"');
   stub("install", ': >"$4"');
   stub("claude", 'printf \'%s\\n\' "$*" >>"$HOME/claude.calls"');
-  stub("bun", 'printf \'%s %s\\n\' "$PWD" "$*" >>"$HOME/bun.calls"\nexit "${STUB_BUN_EXIT:-0}"');
+  stub(
+    "lefthook",
+    'printf \'%s %s\\n\' "$PWD" "$*" >>"$HOME/lefthook.calls"\nexit "${STUB_LEFTHOOK_EXIT:-0}"',
+  );
 
   const { exitCode } = await runScript(copy, { GIT_TEMPLATE_DIR: join(home, "templates"), ...env });
 
   return { exitCode, log: readFileSync(join(home, ".cloud-env-setup.log"), "utf8") };
 }
+
+/** A `lefthook.yml` entry that notes the hook git ran. */
+const noteJob = (hook: string) => `${hook}:\n  jobs:\n    - run: echo ${hook} >> .git/ran\n`;
 
 describe("setup.sh", () => {
   test("records the digest cloud-tools.sh takes of the clone's file, which then has nothing to say", async () => {
@@ -364,6 +370,48 @@ describe("setup.sh", () => {
       expect(readFileSync(hook, "utf8")).toContain("exec bash .claude/hooks/pre-push.sh");
       expect(statSync(hook).mode & 0o111).toBe(0o111);
     }
+  });
+
+  test("runs lefthook.yml's jobs after a commit, a rewrite and a merge, and keeps the pre-push hook", async () => {
+    await runSetup();
+
+    const clone = join(root, "later");
+    const env = { ...process.env, GIT_DIR: undefined, GIT_TEMPLATE_DIR: join(home, "templates") };
+
+    const git = async (...args: string[]) => {
+      const identity = ["-c", "user.name=T", "-c", "user.email=t@example.com"];
+      const command = ["git", ...identity, "-c", "commit.gpgsign=false", ...args];
+      const cwd = args[0] === "init" ? root : clone;
+
+      expect(
+        await Bun.spawn(command, { cwd, env, stdout: "ignore", stderr: "ignore" }).exited,
+      ).toBe(0);
+    };
+
+    await git("init", "--quiet", "-b", "dev", clone);
+    const prePush = readFileSync(join(clone, ".git/hooks/pre-push"), "utf8");
+    writeFileSync(
+      join(clone, "lefthook.yml"),
+      ["pre-push", "post-commit", "post-rewrite", "post-merge"]
+        .map((hook) => noteJob(hook))
+        .join(""),
+    );
+
+    await git("add", "lefthook.yml");
+    await git("commit", "--quiet", "-m", "one");
+    await git("commit", "--quiet", "--amend", "-m", "two");
+    await git("commit", "--quiet", "--allow-empty", "-m", "three");
+    await git("switch", "--quiet", "-c", "behind", "HEAD~1");
+    await git("merge", "--quiet", "--ff-only", "dev");
+
+    expect(readFileSync(join(clone, ".git/ran"), "utf8").trim().split("\n")).toEqual([
+      "post-commit",
+      "post-commit",
+      "post-rewrite",
+      "post-commit",
+      "post-merge",
+    ]);
+    expect(readFileSync(join(clone, ".git/hooks/pre-push"), "utf8")).toBe(prePush);
   });
 
   test("replaces no pre-push hook the clone has", async () => {
@@ -409,20 +457,20 @@ describe("setup.sh", () => {
     expect(existsSync(join(home, "claude.calls"))).toBe(false);
   });
 
-  test("installs the packages of the clone's lockfile", async () => {
+  test("installs the packages as lefthook.yml does after a pull, and leaves the git hooks alone", async () => {
     const { log } = await runSetup();
 
-    expect(readFileSync(join(home, "bun.calls"), "utf8")).toBe(
-      `${realpathSync(project)} install --frozen-lockfile\n`,
+    expect(readFileSync(join(home, "lefthook.calls"), "utf8")).toBe(
+      `${realpathSync(project)} run post-merge --no-auto-install\n`,
     );
-    expect(log).not.toContain("FAILED  bun install");
+    expect(log).not.toContain("FAILED  the packages");
   });
 
   test("lets the sessions start when the packages do not install", async () => {
-    const { exitCode, log } = await runSetup({ STUB_BUN_EXIT: "1" });
+    const { exitCode, log } = await runSetup({ STUB_LEFTHOOK_EXIT: "1" });
 
     expect(exitCode).toBe(0);
-    expect(log).toContain("FAILED  bun install in");
+    expect(log).toContain("FAILED  the packages of");
   });
 
   test("installs no mise from a download whose checksum differs, and lets the sessions start", async () => {
