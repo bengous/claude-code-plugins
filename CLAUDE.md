@@ -7,6 +7,7 @@ Code reaches `dev` through a pull request alone, merged by GitHub once its check
 ## Work
 
 - One issue, one branch from `dev`, one pull request against `dev`.
+- A pull request that closes no issue holds its request in the first commit of its branch, which `git commit --allow-empty` makes before any code, in a stack the first commit of each layer: a line `Asked:`, the request in the words it was made in, less what a public repository must not say, and under `Done when:` a list of the situations that will show it is met. The review judges the change against that list. A situation you drop or change later is a line under **Decided**, with its reason.
 - In a fresh clone, `bun install --frozen-lockfile` first, and `bun install --cwd <plugin> --frozen-lockfile --ignore-scripts` before a change under `pinpoint/` or `atlas/`.
 - `bun ./scripts/gates/run-gates.ts` and `bun ./scripts/gates/affected.ts test` pass before every push.
 - Run the `verify` skill on your change before you push it, and again after any later edit. A hook sends a cloud session back when the working tree changed since `verify` last ran.
