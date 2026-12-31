@@ -13,13 +13,15 @@ import {
 import type { Config } from "./config.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 import type { Deadline } from "./core/util/exec.ts";
+import { deadlineIn } from "./core/util/exec.ts";
 import { sha256 } from "./core/util/hash.ts";
 import { stringField } from "./core/util/json.ts";
 import { fixersFor, runFixers } from "./fixers.ts";
 import type { HookOptions, Input, Verdict } from "./hook.ts";
-import { ALLOW, raced } from "./hook.ts";
+import { ALLOW, DEADLINES_MS, raced } from "./hook.ts";
 import { messageOf } from "./lib/platform/pure.ts";
 import { loadState, persist, stateKey } from "./state.ts";
+import { isTrusted, untrustedNote } from "./trust.ts";
 import { recordWrites } from "./writes.ts";
 
 type PendingWrite =
@@ -46,6 +48,13 @@ export async function runPreEdit(input: Input, options: HookOptions): Promise<Ve
 
   if (place === null || relativePath === null) {
     return null;
+  }
+
+  // Before the config is read: its commands are the repository's, and run under the trust the user gave that repository.
+  if (!isTrusted(place.checkout, deadlineIn(DEADLINES_MS["pre-edit"], options.now))) {
+    const text = untrustedNote(input, place.checkout, options.now);
+
+    return text === null ? ALLOW : { kind: "note", text };
   }
 
   let config: Config;

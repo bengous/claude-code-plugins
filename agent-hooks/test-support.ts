@@ -58,8 +58,9 @@ export function git(cwd: string, ...args: string[]): string {
 }
 
 /**
- * A git repository under a temporary directory with one commit of `files`, and a state dir set as
- * AGENT_HOOKS_STATE_DIR. The repo holds no `.claude/agent-hooks.jsonc` until `writeConfig`.
+ * A git repository under a temporary directory with one commit of `files`, set as the CLAUDE_PROJECT_DIR the session
+ * started in, a state dir set as AGENT_HOOKS_STATE_DIR and an empty CLAUDE_CONFIG_DIR, which trusts no repository. The
+ * repo holds no `.claude/agent-hooks.jsonc` until `writeConfig`.
  */
 export function createTempRepo(files: Readonly<Record<string, string>> = {}): TempRepo {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "agent-hooks-")));
@@ -69,6 +70,8 @@ export function createTempRepo(files: Readonly<Record<string, string>> = {}): Te
   git(repo, "init", "-q");
   commitFiles(repo, files);
   process.env["AGENT_HOOKS_STATE_DIR"] = stateDir;
+  process.env["CLAUDE_PROJECT_DIR"] = repo;
+  process.env["CLAUDE_CONFIG_DIR"] = path.join(dir, "claude");
 
   return { dir, repo, stateDir };
 }

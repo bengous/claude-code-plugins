@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
+import type { Place } from "./checkout.ts";
 import {
   dirtyDigest,
   dirtyTree,
@@ -12,11 +13,12 @@ import {
 } from "./checkout.ts";
 import { CONFIG_RELATIVE_PATH, ConfigError, DEFAULT_CAP, loadConfig } from "./config.ts";
 import type { Deadline } from "./core/util/exec.ts";
+import { deadlineIn } from "./core/util/exec.ts";
 import { fixScope } from "./fixers.ts";
 import type { Diagnostics, Failing } from "./guard.ts";
 import { KIT_LANE, clearFailures, guard, resetTurn } from "./guard.ts";
 import type { HookOptions, Input, Verdict } from "./hook.ts";
-import { ALLOW, raced } from "./hook.ts";
+import { ALLOW, DEADLINES_MS, raced } from "./hook.ts";
 import type { LaneResult } from "./lanes.ts";
 import {
   FIX_INSTRUCTION,
@@ -31,6 +33,7 @@ import { GitError } from "./lib/platform/git.ts";
 import { messageOf } from "./lib/platform/pure.ts";
 import type { SessionState } from "./state.ts";
 import { freshState, persist, stateKey, statesOf } from "./state.ts";
+import { isTrusted, untrustedNote } from "./trust.ts";
 import { recordFixed, withoutOthersFiles } from "./writes.ts";
 
 const BUSY_TASK_TYPES = new Set(["subagent", "workflow", "teammate"]);
@@ -70,13 +73,24 @@ export async function runStop(input: Input, options: HookOptions): Promise<Verdi
     return null;
   }
 
-  const states = measuredStates(input, options.now);
+  const trust = deadlineIn(DEADLINES_MS.stop, options.now);
+  const cwdPlace = input.cwd === undefined ? null : placeOf(input.cwd);
+
+  const states = measuredStates(input, cwdPlace, options.now).filter((state) =>
+    isTrusted(state.checkout, trust),
+  );
 
   if (states.length === 0) {
-    return null;
+    if (cwdPlace === null || input.agentId !== undefined || isTrusted(cwdPlace.checkout, trust)) {
+      return null;
+    }
+
+    const text = untrustedNote(input, cwdPlace.checkout, options.now);
+
+    return text === null ? null : { kind: "note", text };
   }
 
-  const cwdCheckout = input.cwd === undefined ? null : (placeOf(input.cwd)?.checkout ?? null);
+  const cwdCheckout = cwdPlace?.checkout ?? null;
   let verdict: Verdict;
 
   try {
@@ -153,11 +167,9 @@ function kitFailureKey(error: Error | null): string {
  * tree, one that edited nothing would block on its parent's work. A checkout gone from disk, or whose config is gone,
  * is left out.
  */
-function measuredStates(input: Input, now: number): SessionState[] {
+function measuredStates(input: Input, around: Place | null, now: number): SessionState[] {
   const key = stateKey(input.sessionId, input.agentId);
-
-  const cwdPlace =
-    input.agentId === undefined && input.cwd !== undefined ? placeOf(input.cwd) : null;
+  const cwdPlace = input.agentId === undefined ? around : null;
 
   const measured = statesOf(key).filter(
     (state) =>
