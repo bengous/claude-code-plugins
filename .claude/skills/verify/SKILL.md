@@ -75,6 +75,16 @@ What the pull request's **Proof** shows: for each situation the change meets, th
 
 `proof.ts` measures from the merge-base with `origin/dev`; `--base <ref>` names another. It copies the given paths into the base's tree and runs `bun test` there and in the working tree: it prints each failure line under its run. A red base whose only failure is an import error, `Cannot find module` or `Export named … not found`, proves no bug: it names a path the copy lacks, or a function the base has under another name. Pass that path too, or name the test whose code the base has with `-t`. A new script or module is red on the base that way alone, and **Proof** says so.
 
+### A reader who did not write it
+
+Its author reads past what it left out. Once the change stands as you would push it:
+
+```bash
+bun ./scripts/verify/proof.ts reader
+```
+
+It prints a prompt, or why no reader is due: the change adds few lines, or the branch had its reading. Start one `general-purpose` agent with the prompt, the title filled in, and nothing of your conversation. Wait for its answer and check each line yourself: correct the ones that hold, and leave a preference or a case no caller produces. The session's report says what it found and which lines you left.
+
 ## 5. What this cannot show
 
 A panel, a band, a toast, a skill's flow in a live session and anything in Claude Desktop need a live session: the `field-test` skill plays them on the owner's machine, with tmux and the desktop app, which a cloud session has not. Name a change to one of those in the session's report, so the owner plays it.

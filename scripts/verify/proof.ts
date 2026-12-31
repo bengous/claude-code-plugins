@@ -10,13 +10,16 @@
  *   bun ./scripts/verify/proof.ts assertions [--base <ref>] [<test file>...]
  *       Each hunk of a test file the base had that removes or changes a line since the merge-base, for the pull
  *       request to name each assertion among them; every test file when none is named. Exit 0.
+ *   bun ./scripts/verify/proof.ts reader [--base <ref>]
+ *       The prompt for an agent that did not write the change to read it, or why none is due: it adds few lines, or
+ *       the branch had its reading. Printing the prompt counts as the reading. Exit 0.
  *
  * The base is `origin/dev` unless `--base` names another ref. A path the base does not have yet, a helper, a
  * fixture the new test reads or a directory of them, is copied with the test, and the root's and each top directory's
  * `node_modules` is linked into the base. Exit 2 on a usage error or a git command that failed.
  */
 
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,8 +30,9 @@ import { writeAtomicSync } from "../../tools/platform/fs.ts";
 import { gitRead } from "../../tools/platform/git.ts";
 import { DEFAULT_BASE, mergeBaseWith } from "../gates/affected.ts";
 import { runRaw } from "../lib/run.ts";
+import { changesOf, isCode } from "../reports/sample-review.ts";
 
-const COMMANDS = ["red-green", "assertions"] as const;
+const COMMANDS = ["red-green", "assertions", "reader"] as const;
 
 type Command = (typeof COMMANDS)[number];
 
@@ -47,6 +51,7 @@ export const TEST_FILE = /\.(?:test|spec)\.tsx?$/u;
 const USAGE = [
   "usage: bun ./scripts/verify/proof.ts red-green [--base <ref>] [-t <pattern>] <path>...",
   "       bun ./scripts/verify/proof.ts assertions [--base <ref>] [<test file>...]",
+  "       bun ./scripts/verify/proof.ts reader [--base <ref>]",
 ].join("\n");
 
 /** The arguments, or `null` when they do not follow the usage. */
@@ -78,7 +83,9 @@ export function parseArgs(argv: readonly string[]): Args | null {
 
   if (command === "red-green" && !paths.some((path) => TEST_FILE.test(path))) return null;
 
-  if (command === "assertions" && pattern !== null) return null;
+  if (command !== "red-green" && pattern !== null) return null;
+
+  if (command === "reader" && paths.length > 0) return null;
 
   return { command, base, pattern, paths };
 }
@@ -336,6 +343,77 @@ async function assertions(root: string, sha: string, args: Args): Promise<number
   return 0;
 }
 
+/**
+ * The added lines under which no reader is due. From 29 November to 31 December 2026, the review had an Important
+ * finding on 6 of the 52 pull requests of 20 lines or fewer, and on 49 of the 106 longer ones.
+ */
+const FEW_LINES = 20;
+
+/** The lines the working tree adds since `sha`, untracked files included, to code outside its tests. */
+async function addedLines(root: string, sha: string): Promise<number> {
+  const scratch = await mkdtemp(join(tmpdir(), "proof-index-"));
+  // An index of its own, for git to count an untracked file as it will once committed.
+  const env = { GIT_INDEX_FILE: join(scratch, "index") };
+  const git = (...args: string[]): Promise<string> => gitRead(args, { cwd: root, env, raw: true });
+
+  try {
+    await git("read-tree", sha);
+    await git("add", "-A");
+
+    const numstat = await git("diff", "--cached", "-z", "--numstat", sha);
+
+    return changesOf(numstat.split("\0"))
+      .filter(({ path }) => isCode(path) && !TEST_FILE.test(path))
+      .reduce((total, { added }) => total + added, 0);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+function readerPrompt(base: string): string {
+  return [
+    `You did not write the change \`git diff --merge-base ${base}\` and \`git status\` show, "<the pull request's title>".`,
+    "Copy the repository first, uncommitted files included (`cp -a`), into a directory `mktemp -d` prints, and work in that copy alone, with no git command that writes: the copy of a worktree shares its index and its branch.",
+    "Play sections 3, 4 and 6 of .claude/skills/verify/SKILL.md on it. Start no agent, fix nothing, read nothing on GitHub.",
+    "Answer with what to correct, ten lines at most, the most serious first, each with its `path:line`, what is wrong and the run or the reading that shows it: in the code, in a test, in any text of the repository the change makes false, in what the pull request's body owes the owner.",
+  ].join(" ");
+}
+
+async function reader(root: string, sha: string, args: Args): Promise<number> {
+  const added = await addedLines(root, sha);
+
+  if (added <= FEW_LINES) {
+    console.log(`no reader due: ${added} lines added outside tests, ${FEW_LINES} or fewer`);
+
+    return 0;
+  }
+
+  // Kept in a file, since a session forgets a reading at its next compaction. Where the branch left the base tells
+  // apart two changes made in turn on one branch name, the second restarted from the base once the first landed there,
+  // as a cloud thread does. A merge of the base into the branch leaves it where it was.
+  const own = await gitRead(["rev-list", `${sha}..HEAD`], { cwd: root });
+  const oldest = own.split("\n").at(-1) ?? "";
+  const start = oldest === "" ? sha : await gitRead(["rev-parse", `${oldest}^`], { cwd: root });
+  const branch = await gitRead(["rev-parse", "--abbrev-ref", "HEAD"], { cwd: root });
+  const gitDir = await gitRead(["rev-parse", "--absolute-git-dir"], { cwd: root });
+  const record = join(gitDir, "factory-verify", "readers");
+  const known = existsSync(record) ? readFileSync(record, "utf8") : "";
+  const reading = `${branch} ${start}`;
+
+  if (known.split("\n").includes(reading)) {
+    console.log("no reader due: this branch had one already");
+
+    return 0;
+  }
+
+  writeAtomicSync(record, `${known}${reading}\n`, { mkdir: true });
+  console.log(readerPrompt(args.base));
+
+  return 0;
+}
+
+const RUNS = { "red-green": redGreen, assertions, reader } as const;
+
 if (import.meta.main) {
   const args = parseArgs(process.argv.slice(2));
 
@@ -352,7 +430,5 @@ if (import.meta.main) {
     process.exit(2);
   }
 
-  const run = args.command === "red-green" ? redGreen : assertions;
-
-  process.exit(await run(root, mergeBase.sha, args));
+  process.exit(await RUNS[args.command](root, mergeBase.sha, args));
 }

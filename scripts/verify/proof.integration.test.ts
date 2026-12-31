@@ -21,10 +21,12 @@ const TEST = [
 
 let repo = "";
 
-function git(...args: string[]): void {
+function git(...args: string[]): string {
   const result = Bun.spawnSync(["git", ...args], { cwd: repo, stdout: "pipe", stderr: "pipe" });
 
   if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
+
+  return result.stdout.toString();
 }
 
 function write(path: string, text: string): void {
@@ -297,5 +299,82 @@ describe("assertions", () => {
 
     expect(out).toContain("proof: no merge-base with nowhere");
     expect(code).toBe(2);
+  });
+});
+
+function lines(count: number): string {
+  return "export {};\n".repeat(count);
+}
+
+function reader(): string {
+  return proof("reader", "--base", "dev").out;
+}
+
+describe("reader", () => {
+  test("past 20 added lines, committed or not, the prompt names the change by its base", () => {
+    write("a.ts", lines(20));
+    git("add", "-A");
+    git("commit", "-q", "-m", "20 lines");
+
+    expect(reader()).toBe("no reader due: 20 lines added outside tests, 20 or fewer\n");
+
+    // No line break at the end: git counts the line all the same.
+    write("b.ts", "export {};");
+
+    expect(reader()).toContain("`git diff --merge-base dev` and `git status` show");
+    expect(git("status", "--porcelain")).toBe("?? b.ts\n");
+  });
+
+  test("tests and documentation count for nothing, a text a session follows does", () => {
+    write("a.test.ts", lines(30));
+    write("docs/a.md", lines(30));
+
+    expect(reader()).toBe("no reader due: 0 lines added outside tests, 20 or fewer\n");
+
+    write("skills/a/SKILL.md", lines(7));
+    write("CLAUDE.md", lines(7));
+    write(".github/factory/worker.md", lines(7));
+
+    expect(reader()).toContain("You did not write the change");
+  });
+
+  test("once per branch, a merge of the base included, and again for the next change on its name", () => {
+    const already = "no reader due: this branch had one already\n";
+
+    write("a.ts", lines(21));
+
+    expect(reader()).toContain("You did not write the change");
+
+    write("b.ts", lines(21));
+
+    expect(reader()).toBe(already);
+
+    git("checkout", "-q", "-b", "other");
+
+    expect(reader()).toContain("You did not write the change");
+
+    git("checkout", "-q", "fix");
+
+    expect(reader()).toBe(already);
+
+    git("add", "-A");
+    git("commit", "-q", "-m", "the change");
+    git("checkout", "-q", "dev");
+    write("elsewhere.ts", lines(1));
+    git("add", "-A");
+    git("commit", "-q", "-m", "another change lands");
+    git("checkout", "-q", "fix");
+    git("merge", "-q", "--no-edit", "dev");
+
+    expect(reader()).toBe(already);
+
+    // It lands squashed, and the next change takes the name from there.
+    git("checkout", "-q", "dev");
+    git("merge", "-q", "--squash", "fix");
+    git("commit", "-q", "-m", "the change lands");
+    git("checkout", "-q", "-B", "fix");
+    write("c.ts", lines(21));
+
+    expect(reader()).toContain("You did not write the change");
   });
 });
