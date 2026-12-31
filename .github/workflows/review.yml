@@ -21,6 +21,7 @@ jobs:
   turn:
     if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == 'dev'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     # GitHub refuses this token a flip between draft and ready without contents: write. The job runs only the
     # script below: no checkout, no code of the pull request, no model.
     permissions:
@@ -139,6 +140,7 @@ jobs:
     # owner's token, which pull_request_target would hand to it.
     if: needs.turn.outputs.go == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     # The token that sends the round's trace, which only a run on dev reaches. The job names no other secret of the
     # environment, so the App's key stays out of it.
     environment:
@@ -167,6 +169,16 @@ jobs:
       AGENT: bengous-local-agents[bot]
       AUTHOR_ID: ${{ github.event.pull_request.user.id }}
       CLOUD_AGENT_ID: "372393282"
+      # Where the trace of the job's two sessions goes, and what it holds: see the review step below.
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_ENDPOINT: https://eu-central-1.aws.edge.axiom.co
+      OTEL_LOGS_EXPORT_INTERVAL: "2000"
+      OTEL_LOG_USER_PROMPTS: "1"
+      OTEL_LOG_ASSISTANT_RESPONSES: "1"
+      OTEL_LOG_TOOL_DETAILS: "1"
+      OTEL_LOG_RAW_API_BODIES: "1"
     steps:
       # The root is dev, whose files run: the review command, the settings, the scripts below.
       - uses: actions/checkout@v7.0.1
@@ -232,6 +244,24 @@ jobs:
             echo "effort=$effort"
             echo "target=$deep$REPO/pull/$PR"
           } >> "$GITHUB_OUTPUT"
+      # What Claude Code's own review below reads: the change since the last round, whose recap names its commit, or the
+      # whole of it when there was none, or when dev came into the branch since, whose changes are not the author's.
+      - name: Fetch the change the native review reads
+        id: range
+        if: steps.start.outputs.started == 'true'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          from=$(gh api "repos/$REPO/compare/$BASE...$HEAD" --jq .merge_base_commit.sha)
+          last=$(gh api --paginate "repos/$REPO/pulls/$PR/reviews?per_page=100" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- factory:round "))) | .commit_id' | tail -n1)
+          if [ -n "$last" ]; then
+            since=$(gh api "repos/$REPO/compare/$last...$HEAD" --jq .status)
+            forked=$(gh api "repos/$REPO/compare/$BASE...$last" --jq .merge_base_commit.sha)
+            if [ "$since" = ahead ] && [ "$forked" = "$from" ]; then from=$last; fi
+          fi
+          git fetch --quiet --depth=1 origin "$from" "$HEAD"
+          echo "range=$from..$HEAD" >> "$GITHUB_OUTPUT"
       # The pull request's head, as data: the model reads it, nothing runs it. No credential stays in its git config.
       # Claude Code loads a skill, a command or an agent of a .claude/ folder below the root once the model reads a
       # file beside it: the head's are left out of the checkout, and the reviewer reads them in the diff.
@@ -250,6 +280,46 @@ jobs:
             !**/.claude/skills/
             !**/.claude/commands/
             !**/.claude/agents/
+      # Claude Code's own review looks first: it finds more bugs than the round alone, and calls many a detail important
+      # (docs/repo-ops/review-exam.md). So what it finds is a list of leads, which the round below checks and judges:
+      # this step decides nothing, and the round runs without it when it, or a step that serves it, fails.
+      - name: Have Claude Code's own review look first
+        id: look
+        uses: anthropics/claude-code-action@v1.0.298
+        if: steps.start.outputs.started == 'true' && steps.range.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          CLAUDE_CODE_ENABLE_TELEMETRY: ${{ secrets.AXIOM_INGEST_TOKEN != '' && '1' || '0' }}
+          OTEL_EXPORTER_OTLP_HEADERS: Authorization=Bearer ${{ secrets.AXIOM_INGEST_TOKEN }},x-axiom-dataset=claude-logs
+          OTEL_RESOURCE_ATTRIBUTES: factory.job=look,github.repository=${{ github.repository }},github.pr=${{ github.event.pull_request.number }},github.sha=${{ github.event.pull_request.head.sha }},github.run_id=${{ github.run_id }},github.run_attempt=${{ github.run_attempt }}
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: renovate,bengous-local-agents
+          prompt: "/code-review ${{ steps.change.outputs.effort }} --include-nits ${{ steps.range.outputs.range }}"
+          claude_args: |
+            --model claude-opus-5-6
+            --effort ${{ steps.change.outputs.effort }}
+            --settings '{"disableAllHooks":true,"disableSkillShellExecution":true,"claudeMdExcludes":["**/pr-head/**"]}'
+            --disallowedTools "WebSearch" "WebFetch" "Bash(curl:*)" "Bash(node:*)" "Bash(npm:*)" "Bash(npx:*)" "Bash(pnpm:*)" "Bash(pnpx:*)" "Bash(bun:*)" "Bash(sed:*)"
+      # The action's next run writes over this one's file, so its answer is kept here, in the words it was given.
+      - name: Hand its findings to the round
+        id: leads
+        if: steps.start.outputs.started == 'true'
+        continue-on-error: true
+        env:
+          LOOK: ${{ steps.look.outputs.execution_file }}
+        run: |
+          set -euo pipefail
+          if [ -f "$LOOK" ]; then
+            jq -r '[.[] | select(.type == "result" and .subtype == "success" and .is_error == false)] | last | .result // empty' "$LOOK" > candidates.md
+          fi
+          if grep -qs '[^[:space:]]' candidates.md; then
+            echo "argument=--candidates candidates.md " >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Claude Code's own review brought nothing back: the round runs without it."
+          fi
       # The round's trace: the prompt, every text the reviewer writes, every tool it calls with its arguments, every
       # call refused and every API request and response, which carry what the tools returned. Claude Code sends it as
       # it goes, through OpenTelemetry, to the owner's private Axiom dataset, each event marked with the pull request,
@@ -261,16 +331,7 @@ jobs:
         if: steps.start.outputs.started == 'true'
         env:
           CLAUDE_CODE_ENABLE_TELEMETRY: ${{ secrets.AXIOM_INGEST_TOKEN != '' && '1' || '0' }}
-          OTEL_LOGS_EXPORTER: otlp
-          OTEL_METRICS_EXPORTER: none
-          OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
-          OTEL_EXPORTER_OTLP_ENDPOINT: https://eu-central-1.aws.edge.axiom.co
           OTEL_EXPORTER_OTLP_HEADERS: Authorization=Bearer ${{ secrets.AXIOM_INGEST_TOKEN }},x-axiom-dataset=claude-logs
-          OTEL_LOGS_EXPORT_INTERVAL: 2000
-          OTEL_LOG_USER_PROMPTS: 1
-          OTEL_LOG_ASSISTANT_RESPONSES: 1
-          OTEL_LOG_TOOL_DETAILS: 1
-          OTEL_LOG_RAW_API_BODIES: 1
           OTEL_RESOURCE_ATTRIBUTES: factory.job=review,github.repository=${{ github.repository }},github.pr=${{ github.event.pull_request.number }},github.sha=${{ github.event.pull_request.head.sha }},github.run_id=${{ github.run_id }},github.run_attempt=${{ github.run_attempt }}
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -279,17 +340,17 @@ jobs:
           github_token: ${{ github.token }}
           # The action refuses a pull request a bot opened unless the bot is named here, without its `[bot]`.
           allowed_bots: renovate,bengous-local-agents
-          prompt: "/pr-review --comment ${{ steps.change.outputs.target }}"
+          prompt: "/pr-review --comment ${{ steps.leads.outputs.argument }}${{ steps.change.outputs.target }}"
           # The repository's settings are a workstation's: SessionStart hooks that start headless runs, and an
           # allow-list that lets a session fetch and run code. Neither belongs in a job that reads a pull
           # request's text with a token in its environment: the hooks are off, and those tools are denied. The
           # pull request's own CLAUDE.md, rules and skills in pr-head/ are text to judge: none loads as an
           # instruction, and no skill runs a shell command.
           claude_args: |
-            --model claude-opus-5-5
+            --model claude-opus-5-6
             --effort ${{ steps.change.outputs.effort }}
             --settings '{"disableAllHooks":true,"disableSkillShellExecution":true,"claudeMdExcludes":["**/pr-head/**"]}'
-            --append-system-prompt "The root of the working directory is the base branch. The head of the pull request is checked out in pr-head/: read each changed file there, and give every path you return, in comments and in read, from the root of the repository, without the pr-head/ prefix."
+            --append-system-prompt "The root of the working directory is the base branch. The head of the pull request is checked out in pr-head/: read each changed file there, and give every path you return, in comments and in read, from the root of the repository, without the pr-head/ prefix. One command per call, from the root: no cd, no loop, no ; and no &&. gh as the command writes it, ls, cat, head, grep and find run, piped at most; to read a file, use Read, not git or sed."
             --disallowedTools "WebSearch" "WebFetch" "Bash(curl:*)" "Bash(node:*)" "Bash(npm:*)" "Bash(npx:*)" "Bash(pnpm:*)" "Bash(pnpx:*)" "Bash(bun:*)" "Bash(sed:*)"
             --json-schema '{"type":"object","properties":{"findings":{"type":"integer","minimum":0},"nits":{"type":"integer","minimum":0},"comments":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"line":{"type":"integer","minimum":1},"body":{"type":"string"}},"required":["path","line","body"]}},"read":{"type":"array","items":{"type":"string"}},"issue":{"type":["integer","null"]},"round":{"type":"string","enum":["first","later"]}},"required":["findings","nits","comments","read","issue","round"]}'
   review:
@@ -299,6 +360,7 @@ jobs:
     # head's verdict from the moment the draft is marked ready until its review ends.
     if: ${{ !cancelled() && github.event_name == 'pull_request_target' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     # The recap of the round, the flip back to draft and the label of a stop need write access, which no model
     # gets: this job runs none. GitHub refuses the flip without contents: write.
     permissions:

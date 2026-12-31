@@ -186,15 +186,19 @@ test("the gate and the review name the agents' identities, the bot and the cloud
 test("the review action takes the agents' pull request, which it refuses from a bot it is not told of", async () => {
   const read = await jobOf("review.yml", "read");
 
-  const reviewer = read.steps?.find((step) =>
+  const models = (read.steps ?? []).filter((step) =>
     step.uses?.startsWith("anthropics/claude-code-action"),
   );
 
-  // The action names a bot without its `[bot]`.
-  const allowed = (reviewer?.with?.["allowed_bots"] ?? "").split(",").map((bot) => bot.trim());
+  expect(models.length).toBeGreaterThan(0);
 
-  expect(allowed).toContain(AGENT.replace(/\[bot\]$/u, ""));
-  expect(allowed).toContain("renovate");
+  for (const model of models) {
+    // The action names a bot without its `[bot]`.
+    const allowed = (model.with?.["allowed_bots"] ?? "").split(",").map((bot) => bot.trim());
+
+    expect(allowed).toContain(AGENT.replace(/\[bot\]$/u, ""));
+    expect(allowed).toContain("renovate");
+  }
 });
 
 test("the agents' pull request starts the classifier and the review, as the owner's own does", async () => {

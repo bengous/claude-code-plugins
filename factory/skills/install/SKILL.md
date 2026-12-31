@@ -99,7 +99,7 @@ To update a routine, render the prompt (item 2), then call the `RemoteTrigger` t
 
    - `name` `<repo name>: issue to PR`, `enabled` true, and neither `cron_expression` nor `run_once_at`, though that skill asks for one: `dispatch.yml` fires it, and the API takes a routine with no schedule;
    - the prompt, `prompt.md` whole, as the message of its one event;
-   - the environment's id as `environment_id`, the repository's URL as its one source, `model` `claude-opus-5-5`, `allowed_tools` `["Bash", "Read", "Write", "Edit", "Glob", "Grep"]`;
+   - the environment's id as `environment_id`, the repository's URL as its one source, `model` `claude-opus-5-6`, `allowed_tools` `["Bash", "Read", "Write", "Edit", "Glob", "Grep"]`;
    - `effort_level` `medium`, and `persist_session` false beside `name`;
    - `clear_mcp_connections` true, beside `name`: a routine created with no connector named gets every connector of the owner's account, mail and drive included, and the Worker needs none.
 

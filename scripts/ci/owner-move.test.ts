@@ -93,10 +93,15 @@ test("the moves: the owner's login, Renovate's own commits, his ready label with
 test("the reviewer runs on the owner's or his agents' pull request, his ready label or a held update, and on nothing else", async () => {
   const read = await review();
   const steps = read.steps ?? [];
-  const reviewer = steps.find((step) => step.uses?.startsWith("anthropics/claude-code-action"));
+  const models = steps.filter((step) => step.uses?.startsWith("anthropics/claude-code-action"));
 
-  expect(reviewer?.if).toBe("steps.start.outputs.started == 'true'");
-  expect(steps.findIndex((step) => step.id === "start")).toBeLessThan(steps.indexOf(reviewer!));
+  expect(models.map((step) => step.id)).toEqual(["look", "review"]);
+
+  for (const model of models) {
+    expect(model.if).toStartWith("steps.start.outputs.started == 'true'");
+    expect(steps.findIndex((step) => step.id === "start")).toBeLessThan(steps.indexOf(model));
+  }
+
   expect(startOf(read)).toContain(
     'started=false\nif [ "$who" = owner ] || [ "$who" = agent ] || [ "$ready" = true ]; then started=true; fi',
   );
@@ -262,14 +267,13 @@ test("the gate reads the reviewer's step of the review's job by the names review
     step.name?.startsWith("Have the review read a Renovate update"),
   );
 
-  const reviewer = read.steps?.find((step) =>
-    step.uses?.startsWith("anthropics/claude-code-action"),
+  const unnamed = read.steps?.filter(
+    (step) => step.uses?.startsWith("anthropics/claude-code-action") && step.name === undefined,
   );
 
   expect(read.name).toBe("review (read)");
-  // GitHub names a step with no name of its own "Run <uses>", which is how the gate finds it.
-  expect(reviewer).toBeDefined();
-  expect(reviewer?.name).toBeUndefined();
+  // GitHub names a step with no name of its own "Run <uses>", which is how the gate finds it: the round's step alone.
+  expect(unnamed?.map((step) => step.id)).toEqual(["review"]);
   expect(lines(mark?.run)).toContain(
     `select(.name == "${read.name}") | .steps[] | select(.name | startswith("Run anthropics/claude-code-action"))`,
   );

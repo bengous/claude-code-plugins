@@ -17,6 +17,7 @@ jobs:
   live:
     if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       pull-requests: read
     outputs:
@@ -39,6 +40,7 @@ jobs:
     # one from a fork: this job holds the owner's token, which pull_request_target would hand to it.
     if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository && needs.live.outputs.draft == 'false' && github.event.pull_request.base.ref == '{{BRANCH}}'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # Read access, and the write the model's inline comments need: this job hands the pull request's text to a
     # model, which runs no code of it.
     permissions:
@@ -108,10 +110,10 @@ jobs:
           # pull request's own CLAUDE.md, rules and skills in pr-head/ are text to judge: none loads as an
           # instruction, and no skill runs a shell command.
           claude_args: |
-            --model claude-opus-5-5
+            --model claude-opus-5-6
             --effort ${{ steps.change.outputs.effort }}
             --settings '{"disableAllHooks":true,"disableSkillShellExecution":true,"claudeMdExcludes":["**/pr-head/**"]}'
-            --append-system-prompt "The root of the working directory is the base branch. The head of the pull request is checked out in pr-head/: read each changed file there, and give every path you return, in comments and in read, from the root of the repository, without the pr-head/ prefix."
+            --append-system-prompt "The root of the working directory is the base branch. The head of the pull request is checked out in pr-head/: read each changed file there, and give every path you return, in comments and in read, from the root of the repository, without the pr-head/ prefix. One command per call, from the root: no cd, no loop, no ; and no &&. gh as the command writes it, ls, cat, head, grep and find run, piped at most; to read a file, use Read, not git or sed."
             --disallowedTools "WebSearch" "WebFetch" "Bash(curl:*)" "Bash(node:*)" "Bash(npm:*)" "Bash(npx:*)" "Bash(pnpm:*)" "Bash(pnpx:*)" "Bash(bun:*)" "Bash(sed:*)"
             --allowedTools "mcp__github_inline_comment__create_inline_comment"
             --json-schema '{"type":"object","properties":{"findings":{"type":"integer","minimum":0},"read":{"type":"array","items":{"type":"string"}},"issue":{"type":["integer","null"]},"round":{"type":"string","enum":["first","later"]}},"required":["findings","read","issue","round"]}'
@@ -122,6 +124,7 @@ jobs:
     # head's verdict from the moment the draft is marked ready until its review ends.
     if: ${{ !cancelled() && github.event_name == 'pull_request_target' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     # The label and the comment of the round cap need write access, which no model gets: this job runs none.
     permissions:
       contents: read
