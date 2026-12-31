@@ -62,8 +62,8 @@ let dir = "";
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "review-live-"));
   // A gh that answers `gh api` through the call's own `--jq` filter: the pull request from PR_JSON, as GitHub gives
-  // it now, its labels, events, comments and review threads from the files the test wrote, and every other call with
-  // nothing. It records the body of each comment posted.
+  // it now, its files, labels, events, comments and review threads from the files the test wrote, and every other call with
+  // nothing. A file that says `refused` fails its call. It records the body of each comment posted.
   writeFileSync(
     join(dir, "gh"),
     [
@@ -76,6 +76,7 @@ beforeEach(() => {
       "esac; shift; done",
       'case "$path" in',
       '  "repos/$REPO/pulls/$PR") file=$PR_JSON ;;',
+      '  "repos/$REPO/pulls/$PR/files"*) file=$DIR/files.json ;;',
       '  "repos/$REPO/issues/$PR/labels") file=$DIR/labels.json ;;',
       '  "repos/$REPO/issues/$PR/events"*) file=$DIR/events.json ;;',
       '  "repos/$REPO/issues/$PR/comments"*) file=$DIR/comments.json ;;',
@@ -83,6 +84,7 @@ beforeEach(() => {
       "  *) exit 0 ;;",
       "esac",
       '[ -f "$file" ] || exit 0',
+      'if [ "$(cat "$file")" = refused ]; then echo "Bad Gateway"; exit 1; fi',
       'exec jq -r "$filter" "$file"',
       "",
     ].join("\n"),
@@ -134,6 +136,8 @@ function outputsOf(
 
   expect(run.stderr.toString()).toBe("");
   expect(run.exitCode).toBe(0);
+
+  writeFileSync(join(dir, "log"), run.stdout);
 
   return Object.fromEntries(
     readFileSync(output, "utf8")
@@ -387,5 +391,100 @@ describe("a pull request marked ready says what ran in real conditions", () => {
         "true",
       ]);
     }
+  });
+});
+
+describe("on trial, a change GitHub runs links its run on the `Played:` line", () => {
+  const SESSION: Opened = { author: "owner", branch: "fix/recap" };
+
+  const LINKED =
+    "Played: the recap, https://github.com/bengous-labs/factory-native-trial/actions/runs/52990698624.";
+
+  const UNLINKED = `Played: nothing, GitHub alone runs it.\n\n${LINKED.replace("Played", "See")}`;
+
+  const WARNING = "::warning title=Rule on trial::";
+
+  /** What the turn job writes to its run on a pull request marked ready that changes `files`. */
+  const logOf = async (body: string, files: readonly string[], opened = SESSION) => {
+    writeFileSync(join(dir, "files.json"), JSON.stringify(files.map((filename) => ({ filename }))));
+
+    const outputs = outputsOf(await turn(), { draft: false, labels: [], body }, opened);
+
+    expect(outputs["go"]).toBe("true");
+    expect(posted()).toBe("");
+
+    return readFileSync(join(dir, "log"), "utf8");
+  };
+
+  test.each([
+    ".github/workflows/review.yml",
+    "scripts/ci/owner-mention.ts",
+    ".github/factory/tier.ts",
+    "scripts/release.ts",
+    "scripts/releasing/daily-release.ts",
+  ])("warns that the line links no run of %s, and lets the round run", async (file) => {
+    expect(await logOf(UNLINKED, ["README.md", file])).toStartWith(WARNING);
+    expect(await logOf(UNLINKED, ["README.md", file])).toContain(`a change GitHub runs: ${file}. `);
+  });
+
+  test("names every file on the warning's one line", async () => {
+    const log = await logOf(UNLINKED, [
+      ".github/workflows/merge-net.yml",
+      "scripts/ci/merge-net.ts",
+    ]);
+
+    expect(log).toContain(": .github/workflows/merge-net.yml, scripts/ci/merge-net.ts. ");
+    expect(log.trimEnd()).not.toContain("\n");
+  });
+
+  test("says that the line links the run", async () => {
+    expect(await logOf(LINKED, [".github/workflows/review.yml"])).toStartWith("::notice title=");
+  });
+
+  test("warns of a run of another repository, such as the pull request's own review", async () => {
+    const own = LINKED.replace("bengous-labs/factory-native-trial", "bengous/claude-code-plugins");
+
+    expect(await logOf(own, [".github/workflows/review.yml"])).toStartWith(WARNING);
+  });
+
+  test.each([
+    "scripts/ci/owner-mention.test.ts",
+    "scripts/ci/fake-github.ts",
+    "scripts/release.integration.test.ts",
+    "scripts/gates/affected.ts",
+    "docs/workflows/a.md",
+  ])("says nothing of %s, which no workflow runs against GitHub", async (file) => {
+    expect(await logOf(UNLINKED, [file])).toBe("");
+  });
+
+  test.each([".github/workflows/ci.yml", "scripts/ci/flaky-report.ts"])(
+    "says nothing of %s, which the pull request's own checks run",
+    async (file) => {
+      expect(await logOf(UNLINKED, [file])).toBe("");
+    },
+  );
+
+  test("says nothing of a workflow the change deletes", async () => {
+    const gone = { filename: ".github/workflows/merge-net.yml", status: "removed" };
+
+    writeFileSync(join(dir, "files.json"), JSON.stringify([gone]));
+
+    expect(
+      outputsOf(await turn(), { draft: false, labels: [], body: UNLINKED }, SESSION)["go"],
+    ).toBe("true");
+    expect(readFileSync(join(dir, "log"), "utf8")).toBe("");
+  });
+
+  test("lets the round run when GitHub does not give the files", async () => {
+    writeFileSync(join(dir, "files.json"), "refused");
+
+    expect(
+      outputsOf(await turn(), { draft: false, labels: [], body: UNLINKED }, SESSION)["go"],
+    ).toBe("true");
+    expect(readFileSync(join(dir, "log"), "utf8")).toBe("");
+  });
+
+  test("says nothing of an update of Renovate", async () => {
+    expect(await logOf("Bumps checkout.", [".github/workflows/review.yml"], RENOVATE)).toBe("");
   });
 });
