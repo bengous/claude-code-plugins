@@ -311,7 +311,7 @@ function reader(): string {
 }
 
 describe("reader", () => {
-  test("past 20 added lines, committed or not, the prompt names the change by its base", () => {
+  test("past 20 added lines, committed or not, the prompt names the change by its base and its directory", () => {
     write("a.ts", lines(20));
     git("add", "-A");
     git("commit", "-q", "-m", "20 lines");
@@ -321,7 +321,11 @@ describe("reader", () => {
     // No line break at the end: git counts the line all the same.
     write("b.ts", "export {};");
 
-    expect(reader()).toContain("`git diff --merge-base dev` and `git status` show");
+    const root = git("rev-parse", "--show-toplevel").trim();
+
+    expect(reader()).toContain(
+      `\`git diff --merge-base dev\` and \`git status\` show in \`${root}\``,
+    );
     expect(git("status", "--porcelain")).toBe("?? b.ts\n");
   });
 
