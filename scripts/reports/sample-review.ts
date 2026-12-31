@@ -54,7 +54,8 @@ const GENERATED = new Set([TYPES_PATH, TOOLS_TYPES_PATH]);
 const MARKDOWN = /\.mdx?$/u;
 
 // Markdown a session or a hook reads as instructions, not as prose about the code.
-const BEHAVIOUR = /(?:^|\/)(?:skills|agents|commands|\.claude)\/|\.prompt\.md$/u;
+const BEHAVIOUR =
+  /(?:^|\/)(?:(?:skills|agents|commands|\.claude|\.github)\/|(?:CLAUDE|AGENTS)\.md$)|\.prompt\.md$/u;
 
 const NUMSTAT = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/u;
 
@@ -164,7 +165,8 @@ function isDocumentation(path: string): boolean {
   return MARKDOWN.test(path) && !BEHAVIOUR.test(path);
 }
 
-function isCode(path: string): boolean {
+/** Whether a change to `path` is one to code, a text a session reads as instructions included. */
+export function isCode(path: string): boolean {
   return !isDocumentation(path) && !LOCKFILE.test(path) && !GENERATED.has(path);
 }
 
@@ -222,22 +224,15 @@ function countOf(text: string): number {
   return text === "-" ? 0 : Number(text);
 }
 
-// `git log -z --numstat`: a record is `\x1e<sha>` then one token per file, `<added>\t<deleted>\t<path>`,
-// or `<added>\t<deleted>\t` followed by the old and the new path of a rename.
-function filesByCommit(log: string): ReadonlyMap<string, readonly FileChange[]> {
-  const files = new Map<string, FileChange[]>();
-  const tokens = log.split("\0");
-  let current: FileChange[] = [];
+/**
+ * The files of a `-z --numstat`, split at its NULs: one token per file, `<added>\t<deleted>\t<path>`, or
+ * `<added>\t<deleted>\t` followed by the old and the new path of a rename.
+ */
+export function changesOf(tokens: readonly string[]): readonly FileChange[] {
+  const current: FileChange[] = [];
 
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index] ?? "";
-
-    if (token.startsWith(RECORD)) {
-      current = [];
-      files.set(token.slice(RECORD.length), current);
-      continue;
-    }
-
     const [, added = "", deleted = "", path = ""] = NUMSTAT.exec(token.replace(/^\n/u, "")) ?? [];
 
     if (added === "") continue;
@@ -254,7 +249,24 @@ function filesByCommit(log: string): ReadonlyMap<string, readonly FileChange[]> 
     }
   }
 
-  return files;
+  return current;
+}
+
+// `git log -z --numstat`: a record is `\x1e<sha>`, then the tokens of its files.
+function filesByCommit(log: string): ReadonlyMap<string, readonly FileChange[]> {
+  const tokens = new Map<string, string[]>();
+  let current: string[] = [];
+
+  for (const token of log.split("\0")) {
+    if (token.startsWith(RECORD)) {
+      current = [];
+      tokens.set(token.slice(RECORD.length), current);
+    } else {
+      current.push(token);
+    }
+  }
+
+  return new Map([...tokens].map(([sha, files]) => [sha, changesOf(files)]));
 }
 
 /** The non-merge commits of `ref` whose committer date falls in `period`, with the files they changed. */

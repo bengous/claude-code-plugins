@@ -33,6 +33,8 @@ describe("parseArgs", () => {
     expect(parseArgs(["red-green", "--base", "-t", "x", "a.test.ts"])).toBeNull();
     expect(parseArgs(["red-green", "--watch", "a.test.ts"])).toBeNull();
     expect(parseArgs(["assertions", "-t", "x"])).toBeNull();
+    expect(parseArgs(["reader", "a.ts"])).toBeNull();
+    expect(parseArgs(["reader", "-t", "x"])).toBeNull();
   });
 });
 

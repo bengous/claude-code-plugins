@@ -77,13 +77,13 @@ What the pull request's **Proof** shows: for each situation the change meets, th
 
 ### A reader who did not write it
 
-Its author reads past what it left out. When the change alters code or the text of a skill, a command, an agent or a rule, by more than about twenty lines outside its tests, start one `general-purpose` agent on it, once, with this prompt and nothing of your conversation:
+Its author reads past what it left out. Once the change stands as you would push it:
 
-```text
-You did not write the change `git diff --merge-base origin/dev` and `git status` show, "<its title>". Copy the repository first, uncommitted files included (`cp -a`), into a directory `mktemp -d` prints, and work in that copy alone. Play sections 3, 4 and 6 of .claude/skills/verify/SKILL.md on it. Start no agent, fix nothing, read nothing on GitHub. Answer with what to correct, ten lines at most, the most serious first, each with its `path:line`, what is wrong and the run or the reading that shows it: in the code, in a test, in any text of the repository the change makes false, in what the pull request's body owes the owner.
+```bash
+bun ./scripts/verify/proof.ts reader
 ```
 
-Wait for its answer and check each line yourself: correct the ones that hold, and leave a preference or a case no caller produces. The session's report says what it found and which lines you left. Start no second one: the next reading is the review's.
+It prints a prompt, or why no reader is due: the change adds few lines, or the branch had its reading. Start one `general-purpose` agent with the prompt, the title filled in, and nothing of your conversation. Wait for its answer and check each line yourself: correct the ones that hold, and leave a preference or a case no caller produces. The session's report says what it found and which lines you left.
 
 ## 5. What this cannot show
 
