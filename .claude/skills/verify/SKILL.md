@@ -53,13 +53,34 @@ Scratch files go in a directory `mktemp -d` prints, never in the repository.
 
 | What changed | Run it | A good result |
 |---|---|---|
-| A hook script, a plugin's or one under `.claude/hooks/` | Write the JSON Claude Code would send it to a scratch file (its tests hold examples), then `bun <hook> < <scratch file>`, or `bash <hook> <arguments> < <scratch file>` | The exit code and the output the change means: 0 and no output when it lets the call through, 2 and its message on stderr when it blocks |
-| A script or a CLI, under `scripts/` or in a plugin | Run it on a case the change is about, in a scratch git repository when it reads or writes one, with its `--dry-run` when it has one | The output the change means. Never run it against GitHub or against `origin`: a script that pushes, tags, labels or comments is verified by its tests and its dry run alone |
+| A hook script, a plugin's or one under `.claude/hooks/` | Write the JSON Claude Code would send it to a scratch file (its tests hold examples), then `bun <hook> < <scratch file>`, or `bash <hook> <arguments> < <scratch file>` | The exit code and the output the change means: 0 and no output when it lets the call through, 2 and its message on stderr when it blocks. A change to when Claude Code runs it, or to what it is handed, is played in [a real session with no login](../../../docs/plugin-testing/sessions.md#a-real-session-with-no-login) |
+| A script or a CLI, under `scripts/` or in a plugin | Run it on a case the change is about, in a scratch git repository when it reads or writes one, with its `--dry-run` when it has one | The output the change means. Never run it against GitHub or against `origin`: a script that pushes, tags, labels or comments is verified by its tests and its dry run, and one a workflow runs in the trial repository too, below |
 | A hooks module: `todos`, `secret-pane`, `pinpoint`, `atlas`, `griller` | `claude plugin validate <plugin>`, then `claude plugin test <plugin>`. In a project's thread the second answers "hooks modules are turned off here": `run-gates.ts`, in section 2, ran both for each module the change reaches | Both exit 0 |
 | A server or its page: `pinpoint`, `atlas` | Start it as the plugin's `AGENTS.md` or `README.md` says, request the changed route with `curl` | The response the change means |
 | The text of a skill, a command, an agent or a rule | `bun ./scripts/gates/validate-frontmatter.ts --all`, then run once, as written, each command the text tells the model to run that writes nothing outside the clone | The gate exits 0 and each command runs as the text says |
-| A workflow under `.github/workflows/` | Nothing runs it here | `none`: the pull request's own checks run it |
+| A workflow under `.github/workflows/`, or a script one runs | Play it on GitHub, in the trial repository, below | What GitHub shows there is what the change means |
 | Documentation alone | Nothing to run | `none` |
+
+### On GitHub, in the trial repository
+
+The tests of a workflow answer it with a fake `gh`. Unless it is played before, in `bengous-labs/factory-native-trial`, GitHub first runs it on `dev`, after the merge.
+
+1. A cloud session attaches the repository with `add_repo`, `access` set to `push`. Clone it beside this one and branch from its `main`.
+2. Copy there, under the same paths, the changed workflow and the scripts it runs. Remove the trial's other workflows but `ci.yml`: its `review.yml` calls a model. Edit only what the trial lacks:
+
+   | Here | In the trial |
+   |---|---|
+   | `pull_request_target` | `pull_request`: GitHub runs the first from the default branch alone, and refuses it to this public repository |
+   | `dev` | `main`, whose ruleset wants every review thread resolved, and `test`, `review` and `owner-gate` green; in a checkout's `ref`, the branch of the pull request |
+   | `schedule`, `workflow_run`, `issue_comment` and any other event GitHub starts from the default branch alone; a pull request in conflict, on which `pull_request` never runs | `push`, with the fields of the event the job reads written in as values |
+   | The App's token, `environment: factory` | the job's own `github.token`, with the permissions the step needs, also in a script that mints the App's itself |
+   | A model's answer; a login the code compares, such as Renovate's | a fixed answer, in the shape the next step reads; your own login |
+
+3. Open a pull request there to `main`, with `trial, do not merge` in its title, for each situation the change meets. Count among them the pull requests this repository really gets: a session's, a release's (`release/…`), Renovate's (`renovate/…`), a draft, one with a review thread open, with `test` red, in conflict, pushed to again. For each, read first who merges it here and who hears of it: the change must leave that so.
+4. Read what a person would see: the comments, the recap, the labels, the threads, `draft`, `mergeable_state` and `auto_merge`, and what the job printed (`gh api repos/<owner>/<repo>/actions/jobs/<id>/logs`). A green run shows only that no step failed. A bug fix is played twice: the version of `dev` shows the bug, the change does not.
+5. Close the pull requests: the runs stay, and the `Played:` line links the one that shows the change. Nothing merges meanwhile, since the trial's own `owner-gate` never reports.
+
+The trial is as public as this repository: what a pull request may not say here, a trial does not show there. What a stand-in hid, such as the App's rights or the real event, is a `Not played:` line, read on `dev` after the merge.
 
 ## 4. Prove it
 
@@ -91,7 +112,7 @@ A session that starts with a message from `cloud-tools.sh` runs in an environmen
 
 ## 6. Report
 
-In the session's report: each command run and its result, with numbers (tests passed, exit codes), and what section 5 left unplayed. For a change with nothing to verify, the gates that ran, with their count. The pull request body repeats no suite or gate, which its checks show; its **Proof** shows the runs of section 4, says on its `Played:` line what ran as its user runs it, or that nothing did, and names what section 5 left unplayed (`github-flow/skills/pr/`).
+In the session's report: each command run and its result, with numbers (tests passed, exit codes), and what section 5 left unplayed. For a change with nothing to verify, the gates that ran, with their count. The pull request body repeats no suite or gate, which its checks show; its **Proof** shows the runs of section 4, says on its `Played:` line what ran as its user runs it, or that nothing did, with the link of its run in the trial repository for a workflow or a script one runs, and names what section 5 left unplayed (`github-flow/skills/pr/`).
 
 ## 7. Record it
 

@@ -38,7 +38,7 @@ None of this is to repair: claude.ai or its GitHub proxy runs a session so. *Thr
 | `factory/scripts/check.ts` prints `not visible` | The proxy refuses the secrets, the environments and the Actions settings | Nothing: the item may be in place, though the script exits 1. Only a `missing` line asks for a repair. The owner's terminal reads the rest |
 | The history stops after 50 commits, with no tag | The clone is shallow | `git fetch --unshallow origin`, before the release tests or any read of the history |
 | A few tests fail on a file mode, on IPv6 or on a process left behind | The container runs as root, has no IPv6, and its PID 1 reaps no orphan | Section 5 of the `verify` skill names them; the pull request's `test` job runs them |
-| `claude` started from a command is not logged in | A session hands its login to no child | The owner's machine plays the `field-test` skill |
+| `claude` started from a command is not logged in | A session hands its login to no child | A hook, a permission rule or a plugin's loading: [a real session with no login](../plugin-testing/sessions.md#a-real-session-with-no-login), the model's answers scripted. The rest: the owner's machine plays the `field-test` skill |
 | An artifact of a CI run does not download | Its host is not among the environment's | Read the job's log: `gh api repos/<owner>/<repo>/actions/jobs/<id>/logs` |
 
 Never run `lefthook install` in a cloud clone, nor `lefthook run` without `--no-auto-install`, which installs too. It replaces the `pre-push` hook that holds a push to `verify`, and adds a `commit-msg` hook that refuses the signature Claude's commits carry there.

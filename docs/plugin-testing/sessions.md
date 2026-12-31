@@ -109,6 +109,22 @@ command claude -p --permission-mode default --setting-sources project \
   every `~` path, rule paths included. Prepend `<tmp>/.local/bin` to `PATH`
   when the flow runs what it installs.
 
+## A real session with no login
+
+A cloud session hands its login to no child, yet the engine runs without one: a local script stands for the model. It plays what Claude Code decides: which hook runs, on what input, what a refusal tells the model, which plugin loads, what a mod changes in the request. It plays nothing the model decides, such as a skill's flow. Seen on 2.1.358.
+
+- The script answers `POST /v1/messages` as an event stream: to the first call, the one tool call the scenario needs, `stop_reason: tool_use`; to the next ones, a line of text, `stop_reason: end_turn`. It logs each request's body.
+- The session runs under `env -i`: a project's thread sets `CLAUDE_CODE_MCP_SERVE_CHILD`, which turns hooks modules off. `IS_SANDBOX=1` lets root bypass permissions; leave it out, with the mode, to play a permission rule.
+
+```bash
+env -i IS_SANDBOX=1 PATH="$PATH" HOME=<tmp>/home CLAUDE_CONFIG_DIR=<tmp>/config ANTHROPIC_API_KEY=none \
+  ANTHROPIC_BASE_URL=http://127.0.0.1:<port> CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+  claude -p go --permission-mode bypassPermissions --settings <tmp>/settings.json --plugin-dir <plugin>
+```
+
+- What the model received is the last `tool_result` of the log: the hook's refusal on the change, the command's output on the base. The tool call really runs when nothing stops it: put a harmless stand-in for `gh` or `git push` first in `PATH`.
+- The report says the model's answers were scripted.
+
 ## Verify through transcripts
 
 Transcripts live at `~/.claude/projects/<cwd-slug>/<session-id>.jsonl`.

@@ -98,10 +98,20 @@ jobs:
             # that nothing did: the line `check-pr.ts` of the `pr` skill asks for, read here for a body the skill did
             # not write. A program writes the release's body, which quotes the lines of the changes it ships.
             if [[ "$BRANCH" != release/* ]]; then
-              played=$(gh api "repos/$REPO/pulls/$PR" \
-                --jq '.body // "" | split("\n") | any(test("^\\s*([-*+]\\s+)?Played:\\s+\\S"))')
+              lines=$(gh api "repos/$REPO/pulls/$PR" \
+                --jq '[.body // "" | split("\n")[] | select(test("^\\s*([-*+]\\s+)?Played:\\s+\\S"))] | "\(length > 0) \(any(test("/actions/runs/[0-9]+")))"')
+              read -r played linked <<<"$lines"
               if [ "$played" = false ]; then
                 why="${why:+$why$'\n\n'}The body does not say what ran in real conditions. Add one line under **Proof**, \`Played: <what ran as its user runs it, where>\` or \`Played: nothing, <why>\`, then mark it ready again: a test is no such run. No round ran."
+              fi
+              # On trial: this verdict is an annotation of the run, and refuses nothing. The tests of a workflow, and of
+              # a script one runs, answer it with a fake gh: its line links its run in the trial repository.
+              onGitHub=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+                --jq '.[].filename | select(startswith(".github/workflows/") or . == ".github/factory/tier.ts" or (startswith("scripts/ci/") and (endswith(".test.ts") | not)))')
+              if [ -n "$onGitHub" ] && [ "$linked" = true ]; then
+                echo "::notice title=Rule on trial::The \`Played:\` line links the run of a change GitHub runs."
+              elif [ -n "$onGitHub" ]; then
+                echo "::warning title=Rule on trial::The \`Played:\` line links no run in the trial repository of a change GitHub runs: ${onGitHub//$'\n'/, }. Nothing is refused for it."
               fi
             fi
           fi
