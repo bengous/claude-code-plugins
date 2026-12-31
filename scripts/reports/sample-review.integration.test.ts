@@ -156,6 +156,10 @@ describe("isEligible", () => {
     "git/commands/commit.md",
     ".claude/rules/hook-ladder.md",
     "scripts/headless/claude-code-types.prompt.md",
+    "CLAUDE.md",
+    "AGENTS.md",
+    "atlas/AGENTS.md",
+    ".github/factory/worker.md",
   ])("%s is behaviour, not documentation", (path) => {
     expect(isEligible(commitOf("a", "fix(x): y", [path, 3]))).toBe(true);
   });

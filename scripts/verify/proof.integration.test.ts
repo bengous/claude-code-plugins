@@ -338,8 +338,8 @@ describe("reader", () => {
     expect(reader()).toContain("You did not write the change");
   });
 
-  test("once per branch, and again for the next change made on its name", () => {
-    const already = "no reader due: this branch had one since it last took in dev\n";
+  test("once per branch, a merge of the base included, and again for the next change on its name", () => {
+    const already = "no reader due: this branch had one already\n";
 
     write("a.ts", lines(21));
 
@@ -358,7 +358,17 @@ describe("reader", () => {
     expect(reader()).toBe(already);
 
     git("add", "-A");
-    git("commit", "-q", "-m", "landed");
+    git("commit", "-q", "-m", "the change");
+    git("checkout", "-q", "dev");
+    write("elsewhere.ts", lines(1));
+    git("add", "-A");
+    git("commit", "-q", "-m", "another change lands");
+    git("checkout", "-q", "fix");
+    git("merge", "-q", "--no-edit", "dev");
+
+    expect(reader()).toBe(already);
+
+    // It lands, and the next change starts from there.
     git("branch", "-f", "dev");
     write("c.ts", lines(21));
 

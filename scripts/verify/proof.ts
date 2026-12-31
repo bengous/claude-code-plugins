@@ -12,7 +12,7 @@
  *       request to name each assertion among them; every test file when none is named. Exit 0.
  *   bun ./scripts/verify/proof.ts reader [--base <ref>]
  *       The prompt for an agent that did not write the change to read it, or why none is due: it adds few lines, or
- *       the branch had its reading since the base last came in. Printing the prompt counts as the reading. Exit 0.
+ *       the branch had its reading. Printing the prompt counts as the reading. Exit 0.
  *
  * The base is `origin/dev` unless `--base` names another ref. A path the base does not have yet, a helper, a
  * fixture the new test reads or a directory of them, is copied with the test, and the root's and each top directory's
@@ -360,15 +360,7 @@ async function addedLines(root: string, sha: string): Promise<number> {
     await git("read-tree", sha);
     await git("add", "-A");
 
-    const numstat = await git(
-      "diff",
-      "--cached",
-      "-z",
-      "--numstat",
-      "--no-ext-diff",
-      "--find-renames",
-      sha,
-    );
+    const numstat = await git("diff", "--cached", "-z", "--numstat", sha);
 
     return changesOf(numstat.split("\0"))
       .filter(({ path }) => isCode(path) && !TEST_FILE.test(path))
@@ -396,16 +388,20 @@ async function reader(root: string, sha: string, args: Args): Promise<number> {
     return 0;
   }
 
-  // Kept in a file, since a session forgets a reading at its next compaction. The merge-base tells apart two changes
-  // made in turn on one branch name, as a cloud thread makes them.
+  // Kept in a file, since a session forgets a reading at its next compaction. Where the branch left the base tells
+  // apart two changes made in turn on one branch name, as a cloud thread makes them, and a merge of the base into the
+  // branch leaves it where it was.
+  const own = await gitRead(["rev-list", `${sha}..HEAD`], { cwd: root });
+  const oldest = own.split("\n").at(-1) ?? "";
+  const start = oldest === "" ? sha : await gitRead(["rev-parse", `${oldest}^`], { cwd: root });
   const branch = await gitRead(["rev-parse", "--abbrev-ref", "HEAD"], { cwd: root });
   const gitDir = await gitRead(["rev-parse", "--absolute-git-dir"], { cwd: root });
   const record = join(gitDir, "factory-verify", "readers");
   const known = existsSync(record) ? readFileSync(record, "utf8") : "";
-  const reading = `${branch} ${sha}`;
+  const reading = `${branch} ${start}`;
 
   if (known.split("\n").includes(reading)) {
-    console.log(`no reader due: this branch had one since it last took in ${args.base}`);
+    console.log("no reader due: this branch had one already");
 
     return 0;
   }
