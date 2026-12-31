@@ -1,6 +1,6 @@
 ---
 paths:
-  - "*/skills/**/SKILL.md"
+  - "*/skills/**/*.md"
 ---
 
 # Commands a skill tells the model to run

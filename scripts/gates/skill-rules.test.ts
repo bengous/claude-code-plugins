@@ -105,6 +105,10 @@ test.each(["x |\n  y", "x \\\n  --flag y", "x \\\n  && y", "x \\\n  || y"])(
   },
 );
 
+test("the rows of a table are no continued command", () => {
+  expect(findCommandTraps("| a | b |\n|---|---|\n| 1 | 2 |")).toEqual([]);
+});
+
 test("only shell fences hold commands", () => {
   expect(trapsIn("FOO=1 git push", "sh")).toEqual([ASSIGNMENT]);
   expect(trapsIn("FOO=1 git push", "make")).toEqual([]);
