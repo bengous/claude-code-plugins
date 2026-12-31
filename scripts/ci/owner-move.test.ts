@@ -286,7 +286,7 @@ test.each([
     const job = workflow.jobs["owner-gate"];
     const install = job?.steps?.find((step) => step.name === "Install Claude Code");
 
-    // The form Renovate's `customManagers:githubActionsVersions` finds, which `renovate.json` extends.
+    // The form Renovate's preset `customManagers:githubActionsVersions` finds.
     expect(text).toMatch(
       /# renovate: datasource=npm depName=@anthropic-ai\/claude-code\s+CLAUDE_CODE_VERSION: \d+\.\d+\.\d+\n/u,
     );
@@ -294,3 +294,11 @@ test.each([
     expect(job?.["timeout-minutes"]).toBeLessThanOrEqual(60);
   },
 );
+
+test("Renovate reads the version of Claude Code the gate installs: its config extends the preset that does", async () => {
+  const renovate: { readonly extends?: readonly string[] } = await Bun.file(
+    join(import.meta.dir, "../../renovate.json"),
+  ).json();
+
+  expect(renovate.extends).toContain("customManagers:githubActionsVersions");
+});
