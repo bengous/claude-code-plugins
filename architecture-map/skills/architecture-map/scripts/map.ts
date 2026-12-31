@@ -934,7 +934,7 @@ export function buildMap(graph: Graph, config: MapConfig, read: ReadSource = () 
 const PREVIEW_HEAD =
   '<!doctype html><html><head><meta charset="utf-8">' +
   '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-  "<style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body>";
+  "<style>body{margin:0}img{max-width:100%}</style></head><body>";
 
 const escapeTitle = (text: string): string => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
 

@@ -171,7 +171,8 @@ proof whose text is no longer in its file, so a map built again after the code m
 
 One line per view: links ok, warn, bad, files moved, and the files carrying the most links to fix. A line starting
 with `note:` names something the config says that the graph does not back: a move or collapse that matched no file,
-a split naming an unknown file, files outside every band or lane, a lane glob that places no file, steps that show an import line. A line per journey
-says how many of its steps stand on a measured link, and how many on a text of the code. A path clash (two files moved
-onto one path), a contract naming a band that does not exist, a collapse onto an existing file, lanes naming an unknown
-phase, or a step nothing backs stops the build.
+a split naming an unknown file, files outside every band or lane, a lane glob that places no file, steps that show an
+import line. With `{sha}` in `source`, one more names the files the page cites that have uncommitted changes. A line per
+journey says how many of its steps stand on a measured link, and how many on a text of the code. A path clash (two
+files moved onto one path), a contract naming a band that does not exist, a collapse onto an existing file, lanes naming
+an unknown phase, or a step nothing backs stops the build.

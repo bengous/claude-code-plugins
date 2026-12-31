@@ -5,16 +5,17 @@
  */
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { parseArgs } from "node:util";
 
 import { writeAtomic } from "../../../lib/platform/fs.ts";
-import { gitRead } from "../../../lib/platform/git.ts";
+import { GitError, gitRead } from "../../../lib/platform/git.ts";
 import {
   buildMap,
   type Graph,
   MapError,
   type MapConfig,
+  type PageData,
   previewPage,
   type ReadSource,
   renderPage,
@@ -76,13 +77,36 @@ async function atCommit(config: MapConfig, root: string | undefined): Promise<Ma
   try {
     const sha = await gitRead(["rev-parse", "HEAD"], { cwd: root });
 
-    if ((await gitRead(["status", "--porcelain"], { cwd: root })) !== "")
-      console.log("  note: the tree has uncommitted changes, so a line may differ at its commit");
-
     return { ...config, source: source.replace("{sha}", sha) };
   } catch (cause) {
     throw new MapError(`"source" asks for {sha}, and git reads no commit in ${root}`, { cause });
   }
+}
+
+/** Among the files the page cites a line of, those that differ from the commit, untracked ones included. */
+async function uncommitted(data: PageData, root: string): Promise<string[]> {
+  const cited = new Set<string>();
+
+  for (const at of [
+    ...data.proofs.map(([, line]) => line),
+    ...data.journeys.flatMap((journey) => journey.steps.map((step) => step.at)),
+  ]) {
+    // Empty for a link whose line no extractor knew; as written by hand, `./` included, for a proof.
+    if (at !== "") cited.add(posix.normalize(at.slice(0, at.lastIndexOf(":"))));
+  }
+
+  // `status` names a file from the top of the repository, which `root` may lie under.
+  const prefix = await gitRead(["rev-parse", "--show-prefix"], { cwd: root });
+
+  const status = await gitRead(
+    ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", "."],
+    { cwd: root, raw: true },
+  );
+
+  return status
+    .split("\0")
+    .map((entry) => entry.slice("XY ".length + prefix.length))
+    .filter((path) => cited.has(path));
 }
 
 async function main(): Promise<void> {
@@ -122,6 +146,9 @@ async function main(): Promise<void> {
   const { data, report } = buildMap(graph, config, sourceReader(values.root));
   const html = renderPage(template, data, config);
 
+  const changed =
+    values.root === undefined || config === written ? [] : await uncommitted(data, values.root);
+
   await writeAtomic(values.out, html, { mkdir: true });
 
   if (values.preview !== undefined)
@@ -131,6 +158,11 @@ async function main(): Promise<void> {
     `built ${values.out}: ${html.length} bytes, ${report.files} files, ${report.links} links`,
   );
 
+  if (changed.length > 0)
+    console.log(
+      `  note: ${changed.length} file(s) the page cites have uncommitted changes, so a line may differ at its commit: ${changed.join(", ")}`,
+    );
+
   for (const line of reportLines(report)) console.log(line);
 }
 
@@ -138,7 +170,7 @@ if (import.meta.main) {
   try {
     await main();
   } catch (error) {
-    if (!(error instanceof MapError)) throw error;
+    if (!(error instanceof MapError || error instanceof GitError)) throw error;
     console.error(`build: ${error.message}`);
     process.exit(1);
   }

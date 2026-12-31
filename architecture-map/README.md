@@ -48,6 +48,8 @@ The scripts run on Bun and need no dependency. Each documents its options under 
 - Per view, how many links are ok, need a contract, or break a layer, and which files carry the most.
 - Between the tree as it is and a proposal, how many links placement alone fixes and how many it newly flags.
 - For a file, what depends on it, directly or not, the files left off the map included, and the line behind each link.
+- For a folder, its links with the others, one list per kind: import, start, name, or wake, a workflow that runs at the
+  end of another.
 - In lanes, who acts and when; on a journey, one step at a time with its sentence and its line of code. The build stops
   on a step the code no longer backs.
 - An address for each file, journey and step.

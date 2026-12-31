@@ -20,6 +20,7 @@
   --fill:#183B5F; --fill-2:#2B5A8A; --red:#FF8672; --ochre:#F0C050; --focus:#7CC4FF; color-scheme:dark }
 
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{background:var(--paper);color:var(--ink);font:15px/1.45 var(--f-body)}
 button,input,select,textarea{font:inherit;color:inherit}
 a{color:var(--ink)}
@@ -295,7 +296,8 @@ const T=Object.assign({
   impactOff:'{n} file(s) left off the map depend on it too:',more:'{n} more',line:'line {n}',close:'Close the sheet',
   journeys:'Journeys',journeyNone:'The whole map',prev:'Previous step',next:'Next step',stepsWith:'Steps it takes part in',
   legendWhen:'under a condition',legendPiece:'not a file',legendMine:'yours to do',
-  dirImports:'This folder imports',dirImportedBy:'This folder is imported by',
+  dirImports:'This folder imports',dirImportedBy:'This folder is imported by',dirRuns:'This folder starts',dirRunBy:'This folder is started by',
+  dirWakes:'The end of its workflows starts',dirWokenBy:'Its workflows start at the end of',dirNames:'This folder holds paths of',dirNamedBy:'Paths of this folder are held by',
   legendIn:'incoming link',legendSplit:'file to split',legendNew:'file to create',
   fbTitle:'Your opinion on this folder',fbOk:'Agree',fbQ:'To discuss',fbNo:'Disagree',
   fbNote:'A remark for the others (optional)',fbNoteLabel:'Your remark',fbLoading:'Loading opinions…',
@@ -306,8 +308,8 @@ const T=Object.assign({
   you:'You',someone:'Someone',sumNo:'{n} against',sumQ:'{n} to discuss',sumOk:'{n} agree',sumNote:'{n} remark(s)'
 },D.strings||{});
 const fmt=(s,o)=>String(s).replace(/\{(\w+)\}/g,(m,k)=>o&&o[k]!=null?o[k]:m);
-/* How a file uses another, each kind with its two titles: from the user, and from the used. */
-const KINDS=[['run',T.runs,T.runBy],['import',T.imports,T.importedBy],['wake',T.wakes,T.wokenBy],['name',T.names,T.namedBy]];
+/* How a file uses another, each kind with its titles: from the user and from the used, on the sheet of a file, then of a folder. */
+const KINDS=[['run',T.runs,T.runBy,T.dirRuns,T.dirRunBy],['import',T.imports,T.importedBy,T.dirImports,T.dirImportedBy],['wake',T.wakes,T.wokenBy,T.dirWakes,T.dirWokenBy],['name',T.names,T.namedBy,T.dirNames,T.dirNamedBy]];
 const X=D.proofs,J=D.journeys;
 
 let vi=M.start,sel=null,hover=null,query='';
@@ -631,15 +633,13 @@ function renderFiche(){
       const es=E.map((e,k)=>[e,X[k]]).filter(([e,x])=>e[end]===i&&x[0]===kind);if(!end)es.sort((a,b)=>ver(b[0])-ver(a[0]));
       if(es.length)fiche.append(h('section',null,h('p',{class:'k',text:fmt(title[end],{n:es.length})}),h('ul',{class:'list'},...es.map(([e,x])=>{const li=fileBtn(e[1-end],ver(e)),line=proof(x[1],true);if(line)li.append(line);return li}))))}));
     return}
-  const p=sel.p,ids=visible().filter(i=>inDir(i,p)),agg=new Map();
-  E.forEach(e=>{const x=inDir(e[0],p),y=inDir(e[1],p);if(x===y)return;const d=dirOf(pathOf(x?e[1]:e[0])),k=(x?'>':'<')+d,r=agg.get(k)||{d,out:x,n:0,st:0};r.n++;r.st=Math.max(r.st,ver(e));agg.set(k,r)});
-  const rows=[...agg.values()].sort((a,b)=>b.st-a.st||b.n-a.n);
+  const p=sel.p,ids=visible().filter(i=>inDir(i,p));
   const mk=r=>h('li',null,h('button',{type:'button',disabled:r.d?null:'',onclick:()=>select({t:'d',p:r.d},'fiche')},h('span',{class:'path',text:(r.d||T.rootName)+'/'}),h('span',{class:'st s'+r.st+' num',text:r.n+(r.st?' · '+T['s'+r.st]:'')})));
   fiche.append(h('section',null,close,h('p',{class:'k',text:T.folder}),h('p',{class:'big',text:root+p+'/'}),view.roles[p]?h('p',{text:view.roles[p]}):null,
     h('p',{class:'num muted',text:fmt(T.folderLine,{count:ids.filter(i=>N[i].new==null).length,n:num(ids.reduce((a,i)=>a+N[i].s,0)),unit:M.unit})})));
-  const o=rows.filter(r=>r.out),ii=rows.filter(r=>!r.out);
-  if(o.length)fiche.append(h('section',null,h('p',{class:'k',text:T.dirImports}),h('ul',{class:'list'},...o.map(mk))));
-  if(ii.length)fiche.append(h('section',null,h('p',{class:'k',text:T.dirImportedBy}),h('ul',{class:'list'},...ii.map(mk))));
+  [0,1].forEach(end=>KINDS.forEach(([kind,,,...title])=>{const agg=new Map();
+    E.forEach((e,k)=>{if(X[k][0]!==kind||!inDir(e[end],p)||inDir(e[1-end],p))return;const d=dirOf(pathOf(e[1-end])),r=agg.get(d)||{d,n:0,st:0};r.n++;r.st=Math.max(r.st,ver(e));agg.set(d,r)});
+    if(agg.size)fiche.append(h('section',null,h('p',{class:'k',text:title[end]}),h('ul',{class:'list'},...[...agg.values()].sort((a,b)=>b.st-a.st||b.n-a.n).map(mk))))}));
   const f=fbBlock(p);if(f)fiche.append(f);
 }
 
