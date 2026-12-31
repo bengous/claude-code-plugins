@@ -176,8 +176,8 @@ squash, that is the combined commit.
 ## Phase 5: Execute
 
 ```
-run `printf '%s' '{"base": "{plan.base}", "steps": {steps_json}}' \
-  | "${CLAUDE_PLUGIN_ROOT}/scripts/rebase.ts" apply [--dry-run]`
+run `printf '%s' '{"base": "{plan.base}", "steps": {steps_json}}' |
+  "${CLAUDE_PLUGIN_ROOT}/scripts/rebase.ts" apply [--dry-run]`
 ```
 
 With `--dry-run` in `$ARGUMENTS`, pass it through, print `plan_text` and stop.

@@ -357,8 +357,8 @@ move to apply (which reads the saved file — no in-session state required):
 ```
 # Write {manifest, kept} to the fixed repo-scoped path via the audit backend's
 # save mode. It validates the shape and writes atomically (tmp + rename).
-save = run `printf '%s' '{"manifest": {manifest_json}, "kept": {kept_json}}' \
-  | "<plugin>/scripts/git-clean-audit.ts" --save-manifest`
+save = run `printf '%s' '{"manifest": {manifest_json}, "kept": {kept_json}}' |
+  "<plugin>/scripts/git-clean-audit.ts" --save-manifest`
 parse save as JSON
 
 if save.ok == false:
