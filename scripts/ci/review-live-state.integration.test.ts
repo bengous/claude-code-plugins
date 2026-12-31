@@ -63,7 +63,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "review-live-"));
   // A gh that answers `gh api` through the call's own `--jq` filter: the pull request from PR_JSON, as GitHub gives
   // it now, its files, labels, events, comments and review threads from the files the test wrote, and every other call with
-  // nothing. It records the body of each comment posted.
+  // nothing. A file that says `refused` fails its call. It records the body of each comment posted.
   writeFileSync(
     join(dir, "gh"),
     [
@@ -84,6 +84,7 @@ beforeEach(() => {
       "  *) exit 0 ;;",
       "esac",
       '[ -f "$file" ] || exit 0',
+      'if [ "$(cat "$file")" = refused ]; then echo "Bad Gateway"; exit 1; fi',
       'exec jq -r "$filter" "$file"',
       "",
     ].join("\n"),
@@ -427,9 +428,12 @@ describe("on trial, a change GitHub runs links its run on the `Played:` line", (
   });
 
   test("names every file on the warning's one line", async () => {
-    const log = await logOf(UNLINKED, [".github/workflows/ci.yml", "scripts/ci/merge-net.ts"]);
+    const log = await logOf(UNLINKED, [
+      ".github/workflows/merge-net.yml",
+      "scripts/ci/merge-net.ts",
+    ]);
 
-    expect(log).toContain(": .github/workflows/ci.yml, scripts/ci/merge-net.ts. ");
+    expect(log).toContain(": .github/workflows/merge-net.yml, scripts/ci/merge-net.ts. ");
     expect(log.trimEnd()).not.toContain("\n");
   });
 
@@ -453,7 +457,34 @@ describe("on trial, a change GitHub runs links its run on the `Played:` line", (
     expect(await logOf(UNLINKED, [file])).toBe("");
   });
 
+  test.each([".github/workflows/ci.yml", "scripts/ci/flaky-report.ts"])(
+    "says nothing of %s, which the pull request's own checks run",
+    async (file) => {
+      expect(await logOf(UNLINKED, [file])).toBe("");
+    },
+  );
+
+  test("says nothing of a workflow the change deletes", async () => {
+    const gone = { filename: ".github/workflows/merge-net.yml", status: "removed" };
+
+    writeFileSync(join(dir, "files.json"), JSON.stringify([gone]));
+
+    expect(
+      outputsOf(await turn(), { draft: false, labels: [], body: UNLINKED }, SESSION)["go"],
+    ).toBe("true");
+    expect(readFileSync(join(dir, "log"), "utf8")).toBe("");
+  });
+
+  test("lets the round run when GitHub does not give the files", async () => {
+    writeFileSync(join(dir, "files.json"), "refused");
+
+    expect(
+      outputsOf(await turn(), { draft: false, labels: [], body: UNLINKED }, SESSION)["go"],
+    ).toBe("true");
+    expect(readFileSync(join(dir, "log"), "utf8")).toBe("");
+  });
+
   test("says nothing of an update of Renovate", async () => {
-    expect(await logOf("Bumps checkout.", [".github/workflows/ci.yml"], RENOVATE)).toBe("");
+    expect(await logOf("Bumps checkout.", [".github/workflows/review.yml"], RENOVATE)).toBe("");
   });
 });

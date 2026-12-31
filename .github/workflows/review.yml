@@ -106,9 +106,11 @@ jobs:
               fi
               # On trial: this verdict is an annotation of the run, and refuses nothing. The tests of a workflow, and of
               # a script one runs against GitHub, answer it with a fake gh: its line links its run in the trial
-              # repository. Every script of the two directories below is one, or is imported by one, but the fake.
+              # repository. Every script of the two directories below is one, or is imported by one, but the fake and
+              # what ci.yml runs: the pull request's own checks play that. A file it deletes runs nowhere, and a read
+              # GitHub refuses says nothing: the round runs without the verdict.
               onGitHub=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
-                --jq '.[].filename | select(test("^(\\.github/workflows/|scripts/(ci|releasing)/|(scripts/release|\\.github/factory/tier)\\.ts$)") and (test("(\\.test|/fake-github)\\.ts$") | not))')
+                --jq '.[] | select(.status != "removed") | .filename | select(test("^(\\.github/workflows/|scripts/(ci|releasing)/|(scripts/release|\\.github/factory/tier)\\.ts$)") and (test("(\\.test\\.ts|/(ci\\.yml|fake-github\\.ts|flaky-report\\.ts))$") | not))') || onGitHub=""
               if [ -n "$onGitHub" ] && [ "$linked" = true ]; then
                 echo "::notice title=Rule on trial::The \`Played:\` line links the run of a change GitHub runs."
               elif [ -n "$onGitHub" ]; then
