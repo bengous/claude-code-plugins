@@ -55,7 +55,7 @@ describe("citations", () => {
   test.each([["}"], ["]"], ["foo"], ['"x"'], ["i++"]])(
     "a missing path is listed from a block comment glued to %s",
     async (code) => {
-      const root = repo({ "a.ts": `\n\n\n${code}/* see src/gone.ts\n   don't */\nb = 1;\n` });
+      const root = repo({ "a.ts": `\n\n\n${code}/* see src/gone.ts\n   don't **/\nb = 1;\n` });
 
       expect((await probe(root)).out).toContain('a.ts:4 — cites "src/gone.ts" — not found');
       expect((await probe(root, "--count")).out).toBe("a.ts\t2\n\n2 comment lines total.\n");
@@ -112,6 +112,7 @@ describe("--count", () => {
     ["a string in a Vue file", "a.vue", "const m = glob('./modules/*.ts')"],
     ["two globs in a Vue file", "a.vue", "const m = glob(['./a/*.ts', '**/b.ts'])"],
     ["a glob of any depth", "a.ts", "const t = `\ntest/**/*.ts\n`;"],
+    ["a glob ahead of a **/ one", "a.ts", "const t = `\nsrc/*.ts\n`;\nconst g = '**/*.ts';"],
   ])("a /* inside %s opens no comment", async (_case, name, source) => {
     const root = repo({ [name]: `${source}\nconst b = 1;\nconst c = 2;\n` });
 

@@ -16,7 +16,7 @@
 // Blind spots, by design: a bare filename with no directory, a path with no extension or
 // with "[", "$" or "~" in it, a file under an excluded directory, a comment written as a
 // string (a Python docstring), and a block comment glued to a name or a brace whose text
-// holds another "/*".
+// holds another "/*" or a path that starts with "**/".
 
 import {
   existsSync,
@@ -268,11 +268,11 @@ function maskStrings(line: string): string {
 // file into a comment: blockStart checks that one.
 const BLOCK_START = /(?<![^\s([{,;:=>)])\/\*|(?<glued>\/\*)(?!\*\/)/gu;
 
-// What opens a comment, a glob's "**" before a path, or what closes one.
-const NEXT_MARKER = /\/\*|\*\*\/(?=\w)|\*\//u;
+// What opens a comment, the "**/" that starts a glob (**/*.ts), or what closes a comment.
+const NEXT_MARKER = /\/\*|\*\*\/(?=\S)|\*\//u;
 
 // The index of the first block comment the line opens, or -1. A glued one counts when it
-// closes before another opens, which a glob does not.
+// closes before another opens, which a glob does only ahead of a path that starts with "*/".
 function blockStart(masked: string, source: string, lineStart: number): number {
   for (const { index, groups } of masked.matchAll(BLOCK_START)) {
     if (groups?.glued === undefined) return index;

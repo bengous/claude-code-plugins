@@ -82,8 +82,8 @@ directory of the citing file, any directory down to depth 3, or a `--root` you p
 Blind spots it leaves to the reading agent: a bare filename with no directory, a path with
 no extension or with `[`, `$` or `~` in it, files under an excluded directory, Python
 docstrings, SQL `--` comments, and a block comment glued to a name or a brace whose text
-holds another `/*`. Shell, SQL, CSS, HTML and YAML files are read only when `--ext` names
-them.
+holds another `/*` or a path that starts with `**/`. Shell, SQL, CSS, HTML and YAML files
+are read only when `--ext` names them.
 
 ## Installation
 
