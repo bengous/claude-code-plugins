@@ -407,7 +407,7 @@ describe("setup", () => {
     );
     expect(isExecutable(".husky/pre-commit")).toBe(true);
     expect(read(".husky/pre-commit")).toContain(String.raw`grep -q "^\\.claude/settings\\.json$"`);
-    expect(read(".husky/pre-commit")).toContain("  ./scripts/claude/settings-sync.sh\n");
+    expect(read(".husky/pre-commit")).toContain("  ./scripts/claude/settings-sync.sh || exit 1\n");
     // husky 9 warns on every commit of a hook that loads it, and 10 refuses one.
     expect(read(".husky/pre-commit")).not.toContain("husky.sh");
   });
@@ -422,6 +422,27 @@ describe("setup", () => {
       stdout: "the user's own step\n",
     });
   });
+
+  // husky 8 runs its hook, and lefthook a job's script, through a `sh` that goes on after a failed command.
+  test.each(["husky", "lefthook"])(
+    "%s: a source that fails to sync refuses the commit",
+    (system) => {
+      git("init", "-q");
+      cli(["setup", ...FLAGS, "--hook-system", system]);
+      put(work, ".claude/__settings.jsonc", "{ broken");
+      git("add", "-A");
+
+      const hook =
+        system === "husky"
+          ? read(".husky/pre-commit")
+          : (read("lefthook.yml").split("run: |\n")[1] ?? "");
+
+      const run = spawn(["sh", "-c", hook], work);
+
+      expect(run.stderr).toContain("Failed to parse JSONC");
+      expect(run.code).toBe(1);
+    },
+  );
 
   test("chezmoi: the run_onchange_ script syncs ~/.claude through the copy in the source directory", () => {
     const run = cli([

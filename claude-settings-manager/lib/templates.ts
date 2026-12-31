@@ -109,7 +109,7 @@ export function lefthookConfig(
       priority: 1
       glob: "${source}"
       run: |
-        ./${sync}
+        ./${sync} || exit 1
         git add ${target}
 `;
 }
@@ -138,7 +138,7 @@ fi
 
 # Sync if jsonc is staged
 if [ "$SETTINGS_JSONC_STAGED" = "1" ]; then
-  ./${sync}
+  ./${sync} || exit 1
   git add ${target}
 fi
 `;
