@@ -7,33 +7,40 @@ import { parse } from "yaml";
 
 interface Step {
   readonly id?: string;
-  readonly if?: string;
   readonly "continue-on-error"?: boolean;
   readonly run?: string;
+  readonly uses?: string;
   readonly with?: Readonly<Record<string, string>>;
 }
 
-interface Workflow {
-  readonly jobs: Readonly<Record<string, { readonly steps?: readonly Step[] }>>;
+interface Job {
+  readonly if?: string;
+  readonly needs?: string | readonly string[];
+  readonly outputs?: Readonly<Record<string, string>>;
+  readonly steps?: readonly Step[];
 }
 
-/** The steps of the review workflow's job that runs the models. */
-async function steps(): Promise<readonly Step[]> {
+interface Workflow {
+  readonly jobs: Readonly<Record<string, Job>>;
+}
+
+async function jobOf(name: string): Promise<Job> {
   const text = await Bun.file(join(import.meta.dir, "../../.github/workflows/review.yml")).text();
   const workflow: Workflow = parse(text);
 
-  return workflow.jobs["read"]?.steps ?? [];
+  return workflow.jobs[name] ?? {};
 }
 
-const stepOf = async (id: string): Promise<Step> =>
-  (await steps()).find((step) => step.id === id) ?? {};
+async function stepOf(job: string, id: string): Promise<Step> {
+  return (await jobOf(job)).steps?.find((step) => step.id === id) ?? {};
+}
 
 let dir = "";
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "review-leads-"));
   // A gh that answers `gh api <path>` through the call's own `--jq` filter from the file the test wrote for the path,
-  // its slashes turned into dashes, and a git that records what it was asked.
+  // its slashes turned into dashes.
   writeFileSync(
     join(dir, "gh"),
     [
@@ -44,9 +51,7 @@ beforeEach(() => {
       "",
     ].join("\n"),
   );
-  writeFileSync(join(dir, "git"), '#!/usr/bin/env bash\necho "$@" > "$DIR/git-ran"\n');
   chmodSync(join(dir, "gh"), 0o755);
-  chmodSync(join(dir, "git"), 0o755);
 });
 
 afterEach(() => {
@@ -60,11 +65,11 @@ interface Run {
 }
 
 /** The step's script, run in the scratch directory as GitHub runs it. */
-async function run(id: string, env: Readonly<Record<string, string>>): Promise<Run> {
+async function run(job: string, id: string, env: Readonly<Record<string, string>>): Promise<Run> {
   const output = join(dir, "output");
   writeFileSync(output, "");
 
-  const done = Bun.spawnSync(["bash", "-c", (await stepOf(id)).run ?? "exit 9"], {
+  const done = Bun.spawnSync(["bash", "-c", (await stepOf(job, id)).run ?? "exit 9"], {
     cwd: dir,
     env: {
       PATH: `${dir}:${process.env["PATH"] ?? ""}`,
@@ -125,12 +130,9 @@ describe("the change the native review reads", () => {
     write("compare/dev...head", forkedAt("fork"));
     write(REVIEWS, [recap("one", "bengous"), recap("one", "github-actions[bot]", "Labels read.")]);
 
-    const { code, output } = await run("range", PULL);
+    const { code, output } = await run("turn", "range", PULL);
 
-    expect({ code, output }).toEqual({ code: 0, output: "range=fork..head\n" });
-    expect(readFileSync(join(dir, "git-ran"), "utf8")).toBe(
-      "fetch --quiet --depth=1 origin fork head\n",
-    );
+    expect({ code, output }).toEqual({ code: 0, output: "from=fork\n" });
   });
 
   test("starts at the commit of the last round, a clean one too, whoever wrote a review since", async () => {
@@ -139,7 +141,7 @@ describe("the change the native review reads", () => {
     write("compare/two...head", { status: "ahead" });
     write(REVIEWS, [recap("one"), recap("two"), recap("head", "bengous", "Fixed.")]);
 
-    expect((await run("range", PULL)).output).toBe("range=two..head\n");
+    expect((await run("turn", "range", PULL)).output).toBe("from=two\n");
   });
 
   test("is the whole pull request once dev came into the branch since that round", async () => {
@@ -148,28 +150,51 @@ describe("the change the native review reads", () => {
     write("compare/one...head", { status: "ahead" });
     write(REVIEWS, [recap("one")]);
 
-    expect((await run("range", PULL)).output).toBe("range=newer-dev..head\n");
+    expect((await run("turn", "range", PULL)).output).toBe("from=newer-dev\n");
   });
 
-  test.each(["identical", "diverged"])(
-    "is the whole pull request when the commit of that round is %s",
-    async (status) => {
-      write("compare/dev...head", forkedAt("fork"));
-      write("compare/dev...one", forkedAt("fork"));
-      write("compare/one...head", { status });
-      write(REVIEWS, [recap("one")]);
+  test("is the whole pull request when the commit of that round left the branch", async () => {
+    write("compare/dev...head", forkedAt("fork"));
+    write("compare/dev...one", forkedAt("fork"));
+    write("compare/one...head", { status: "diverged" });
+    write(REVIEWS, [recap("one")]);
 
-      expect((await run("range", PULL)).output).toBe("range=fork..head\n");
-    },
-  );
+    expect((await run("turn", "range", PULL)).output).toBe("from=fork\n");
+  });
+
+  test("is none on the commit the last round read: nothing looks at it again", async () => {
+    write("compare/dev...head", forkedAt("fork"));
+    write(REVIEWS, [recap("one"), recap("head")]);
+
+    const { code, output } = await run("turn", "range", PULL);
+
+    expect({ code, output }).toEqual({ code: 0, output: "" });
+    expect((await jobOf("look")).if).toContain(" && needs.turn.outputs.from != '' && ");
+  });
 });
+
+/** What the round gets of a session that left `content`, its answer passed from one job to the other. */
+async function handed(content: readonly SessionEvent[] | undefined): Promise<Run> {
+  if (content !== undefined) write("look", content);
+
+  const { code, output } = await run("look", "leads", {
+    LOOK: content === undefined ? "" : join(dir, "look.json"),
+  });
+
+  expect(code).toBe(0);
+
+  return await run("read", "leads", {
+    LEADS: /^leads=(?<leads>.*)$/mu.exec(output)?.groups?.["leads"] ?? "",
+  });
+}
 
 describe("what the native review found", () => {
   test("reaches the round word for word, as a file its command names", async () => {
-    const found = '[{"file": "a.ts", "summary": "it says `no` and \\"yes\\""}]';
-    write("look", answer({ subtype: "success", is_error: false, result: found }));
+    const found = '[{"file": "a.ts", "summary": "it says `no` and \\"yes\\""}]\nleads=$(id) \'é\'';
 
-    const { code, output } = await run("leads", { LOOK: join(dir, "look.json") });
+    const { code, output } = await handed(
+      answer({ subtype: "success", is_error: false, result: found }),
+    );
 
     expect({ code, output }).toEqual({ code: 0, output: "argument=--candidates candidates.md \n" });
     expect(readFileSync(join(dir, "candidates.md"), "utf8")).toBe(`${found}\n`);
@@ -182,41 +207,47 @@ describe("what the native review found", () => {
     ["it answered with nothing", answer({ subtype: "success", is_error: false, result: "" })],
     ["it left no file", undefined],
   ])("is left out of the round when %s, with a warning", async (_, content) => {
-    if (content !== undefined) write("look", content);
-
-    const { code, out, output } = await run("leads", {
-      LOOK: content === undefined ? "" : join(dir, "look.json"),
-    });
+    const { code, out, output } = await handed(content);
 
     expect({ code, output }).toEqual({ code: 0, output: "" });
     expect(out).toStartWith("::warning::");
   });
 
-  test("never holds the round: a failure of its steps leaves the round's step to run", async () => {
-    const job = await steps();
+  test("never holds the round, which starts whatever became of the job that looks", async () => {
+    const round = await jobOf("read");
 
-    const [range, look, leads, review] = ["range", "look", "leads", "review"].map((id) =>
-      job.find((step) => step.id === id),
+    expect(round.needs).toEqual(["turn", "look"]);
+    expect(round.if).toStartWith("${{ !cancelled() && needs.turn.result == 'success' && ");
+    expect((await stepOf("read", "leads"))["continue-on-error"]).toBe(true);
+    expect((await stepOf("turn", "range"))["continue-on-error"]).toBe(true);
+  });
+
+  // Its session reads the author's text with tools that can write: nothing it leaves on its machine reaches the judge.
+  test("is all that reaches the round: one text, from a job of its own", async () => {
+    const sessions = await Promise.all(
+      ["look", "read"].map(async (job) =>
+        (await jobOf(job)).steps
+          ?.filter((step) => step.uses?.startsWith("anthropics/claude-code-action"))
+          .map((step) => step.id),
+      ),
     );
 
-    expect([range, look, leads].map((step) => step?.["continue-on-error"])).toEqual([
-      true,
-      true,
-      true,
-    ]);
-    expect(look?.if).toEndWith("&& steps.range.outcome == 'success'");
-    expect(review?.if).toBe("steps.start.outputs.started == 'true'");
+    expect(sessions).toEqual([["look"], ["review"]]);
+    expect(await jobOf("look")).toMatchObject({
+      permissions: { contents: "read", "pull-requests": "read" },
+      outputs: { leads: "${{ steps.leads.outputs.leads }}" },
+    });
   });
 
   test("is an argument the review command names", async () => {
-    const { with: inputs } = await stepOf("review");
+    const { with: inputs } = await stepOf("read", "review");
 
     const command = await Bun.file(
       join(import.meta.dir, "../../.claude/commands/pr-review.md"),
     ).text();
 
     expect(inputs?.["prompt"]).toBe(
-      "/pr-review --comment ${{ steps.leads.outputs.argument }}${{ steps.change.outputs.target }}",
+      "/pr-review --comment ${{ steps.leads.outputs.argument }}${{ needs.turn.outputs.target }}",
     );
     expect(command).toContain("With `--candidates <file>`");
   });

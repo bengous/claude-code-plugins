@@ -14,6 +14,7 @@ interface Step {
 
 interface Job {
   readonly name?: string;
+  readonly if?: string;
   readonly env?: Readonly<Record<string, string>>;
   readonly outputs?: Readonly<Record<string, string>>;
   readonly "timeout-minutes"?: number;
@@ -32,7 +33,8 @@ async function jobOf(file: string, job: string): Promise<Job> {
   return workflow.jobs[job] ?? {};
 }
 
-const review = (): Promise<Job> => jobOf("review.yml", "read");
+/** The review's job that decides whose move started a pull request, before a model reads it. */
+const review = (): Promise<Job> => jobOf("review.yml", "turn");
 
 const reviewVerdict = (): Promise<Job> => jobOf("review.yml", "review");
 
@@ -91,17 +93,18 @@ test("the moves: the owner's login, Renovate's own commits, his ready label with
 });
 
 test("the reviewer runs on the owner's or his agents' pull request, his ready label or a held update, and on nothing else", async () => {
-  const read = await review();
-  const steps = read.steps ?? [];
-  const models = steps.filter((step) => step.uses?.startsWith("anthropics/claude-code-action"));
+  const [read, look, round] = await Promise.all([
+    review(),
+    jobOf("review.yml", "look"),
+    jobOf("review.yml", "read"),
+  ]);
 
-  expect(models.map((step) => step.id)).toEqual(["look", "review"]);
+  const reviewer = round.steps?.find((step) =>
+    step.uses?.startsWith("anthropics/claude-code-action"),
+  );
 
-  for (const model of models) {
-    expect(model.if).toStartWith("steps.start.outputs.started == 'true'");
-    expect(steps.findIndex((step) => step.id === "start")).toBeLessThan(steps.indexOf(model));
-  }
-
+  expect(reviewer?.if).toBe("needs.turn.outputs.started == 'true'");
+  expect(look.if).toStartWith("needs.turn.outputs.started == 'true' && ");
   expect(startOf(read)).toContain(
     'started=false\nif [ "$who" = owner ] || [ "$who" = agent ] || [ "$ready" = true ]; then started=true; fi',
   );
@@ -117,7 +120,7 @@ test("a review no move started succeeds with a notice before it reads any verdic
 
   const exit = verdict.indexOf('if [ "$STARTED" = false ]; then');
 
-  expect(job.env?.["STARTED"]).toBe("${{ needs.read.outputs.started }}");
+  expect(job.env?.["STARTED"]).toBe("${{ needs.turn.outputs.started }}");
   expect(exit).toBeGreaterThan(-1);
   expect(exit).toBeLessThan(verdict.indexOf("findings=$(jq -er .findings"));
   expect(verdict).toContain("::notice::Not reviewed: a dependency update of Renovate");
@@ -261,19 +264,20 @@ test("a run that vouched for an update Renovate labeled a major or a replacement
 });
 
 test("the gate reads the reviewer's step of the review's job by the names review.yml gives them", async () => {
-  const [read, judge] = await Promise.all([review(), gate()]);
+  const [read, judge] = await Promise.all([jobOf("review.yml", "read"), gate()]);
 
   const mark = judge.steps?.find((step) =>
     step.name?.startsWith("Have the review read a Renovate update"),
   );
 
-  const unnamed = read.steps?.filter(
-    (step) => step.uses?.startsWith("anthropics/claude-code-action") && step.name === undefined,
+  const reviewer = read.steps?.find((step) =>
+    step.uses?.startsWith("anthropics/claude-code-action"),
   );
 
   expect(read.name).toBe("review (read)");
-  // GitHub names a step with no name of its own "Run <uses>", which is how the gate finds it: the round's step alone.
-  expect(unnamed?.map((step) => step.id)).toEqual(["review"]);
+  // GitHub names a step with no name of its own "Run <uses>", which is how the gate finds it.
+  expect(reviewer).toBeDefined();
+  expect(reviewer?.name).toBeUndefined();
   expect(lines(mark?.run)).toContain(
     `select(.name == "${read.name}") | .steps[] | select(.name | startswith("Run anthropics/claude-code-action"))`,
   );

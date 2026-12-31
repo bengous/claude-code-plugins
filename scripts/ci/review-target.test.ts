@@ -16,6 +16,7 @@ interface Step {
 interface Job {
   readonly if?: string;
   readonly "timeout-minutes"?: number;
+  readonly permissions?: Readonly<Record<string, string>>;
   readonly defaults?: { readonly run?: { readonly "working-directory"?: string } };
   readonly steps?: readonly Step[];
   readonly with?: Readonly<Record<string, string>>;
@@ -51,11 +52,15 @@ async function workflowOf(file: string): Promise<Workflow> {
 const stepsOf = (workflow: Workflow, job: string): readonly Step[] =>
   workflow.jobs[job]?.steps ?? [];
 
-/** The steps of the job `read` that run a model: the round's, and here the native review that looks before it. */
+const runsModel = (step: Step): boolean =>
+  step.uses?.startsWith("anthropics/claude-code-action") === true;
+
+/** The jobs that run a model: the round's, and here the one of the native review that looks before it. */
+const modelJobsOf = (workflow: Workflow): readonly (readonly [string, Job])[] =>
+  Object.entries(workflow.jobs).filter(([, job]) => job.steps?.some(runsModel));
+
 const modelsOf = (workflow: Workflow): readonly Step[] =>
-  stepsOf(workflow, "read").filter((step) =>
-    step.uses?.startsWith("anthropics/claude-code-action"),
-  );
+  modelJobsOf(workflow).flatMap(([, job]) => job.steps?.filter(runsModel) ?? []);
 
 const argsOf = (step: Step | undefined): string => String(step?.with?.["claude_args"] ?? "");
 
@@ -68,11 +73,15 @@ describe.each(WORKFLOWS)("%s", (file) => {
     expect(await textOf(file)).not.toContain("github.event_name == 'pull_request'");
   });
 
-  test("the job that holds the model's token runs for a pull request of this repository alone", async () => {
-    const workflow = await workflowOf(file);
+  test("a job that holds the model's token runs for a pull request of this repository alone, and writes no code", async () => {
+    const jobs = modelJobsOf(await workflowOf(file));
 
-    expect(workflow.jobs["read"]?.if).toContain(FORK_GUARD);
-    expect(modelsOf(workflow).map((step) => step.id)).toContain("review");
+    expect(jobs.map(([name]) => name)).toContain("read");
+
+    for (const [, job] of jobs) {
+      expect(job.if).toContain(FORK_GUARD);
+      expect(job.permissions?.["contents"]).toBe("read");
+    }
   });
 
   test("a fork's pull request is held red by the verdict job, which no round reads", async () => {
@@ -85,36 +94,35 @@ describe.each(WORKFLOWS)("%s", (file) => {
   });
 
   test("the root is the default branch; the head goes in pr-head/, with no credential left", async () => {
-    const checkouts = stepsOf(await workflowOf(file), "read").filter((step) =>
-      step.uses?.startsWith("actions/checkout"),
-    );
+    for (const [, job] of modelJobsOf(await workflowOf(file))) {
+      const checkouts = job.steps?.filter((step) => step.uses?.startsWith("actions/checkout"));
+      const [root, head] = checkouts ?? [];
 
-    const [root, head] = checkouts;
-
-    expect(checkouts).toHaveLength(2);
-    expect(root?.with?.["ref"]).toBeUndefined();
-    expect(root?.with?.["repository"]).toBeUndefined();
-    expect(root?.with?.["path"]).toBeUndefined();
-    expect(head?.with).toMatchObject({
-      repository: "${{ github.event.pull_request.head.repo.full_name }}",
-      ref: "${{ github.event.pull_request.head.sha }}",
-      path: "pr-head",
-      "persist-credentials": false,
-    });
+      expect(checkouts).toHaveLength(2);
+      expect(root?.with?.["ref"]).toBeUndefined();
+      expect(root?.with?.["repository"]).toBeUndefined();
+      expect(root?.with?.["path"]).toBeUndefined();
+      expect(head?.with).toMatchObject({
+        repository: "${{ github.event.pull_request.head.repo.full_name }}",
+        ref: "${{ github.event.pull_request.head.sha }}",
+        path: "pr-head",
+        "persist-credentials": false,
+      });
+    }
   });
 
   test("no skill, command or agent of the head reaches pr-head/, at any depth", async () => {
-    const head = stepsOf(await workflowOf(file), "read").find(
-      (step) => step.with?.["path"] === "pr-head",
-    );
+    for (const [, job] of modelJobsOf(await workflowOf(file))) {
+      const head = job.steps?.find((step) => step.with?.["path"] === "pr-head");
 
-    expect(head?.with?.["sparse-checkout-cone-mode"]).toBe(false);
-    expect(String(head?.with?.["sparse-checkout"]).trim().split("\n")).toEqual([
-      "/*",
-      "!**/.claude/skills/",
-      "!**/.claude/commands/",
-      "!**/.claude/agents/",
-    ]);
+      expect(head?.with?.["sparse-checkout-cone-mode"]).toBe(false);
+      expect(String(head?.with?.["sparse-checkout"]).trim().split("\n")).toEqual([
+        "/*",
+        "!**/.claude/skills/",
+        "!**/.claude/commands/",
+        "!**/.claude/agents/",
+      ]);
+    }
   });
 
   test("nothing from pr-head/ runs: no script, no working directory, no action of it", async () => {
