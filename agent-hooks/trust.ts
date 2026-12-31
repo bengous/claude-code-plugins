@@ -3,13 +3,11 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
-import { checkoutOf, gitOutput } from "./checkout.ts";
+import { checkoutOf, listedCheckouts } from "./checkout.ts";
 import type { Deadline } from "./core/util/exec.ts";
 import { isRecord } from "./core/util/json.ts";
 import type { Input } from "./hook.ts";
 import { freshState, persist, stateKey, statesOf } from "./state.ts";
-
-const WORKTREE_LINE = "worktree ";
 
 /** Claude Code's user file: under `CLAUDE_CONFIG_DIR` when it is set, else in the home directory itself. */
 function claudeUserFile(): string {
@@ -42,15 +40,10 @@ function acceptedInClaudeCode(root: string): boolean {
 /** The checkouts git lists for the repository at `root`, its main one first; none when git fails there. */
 function worktreesOf(root: string, deadline: Deadline): string[] {
   try {
-    return gitOutput(root, ["worktree", "list", "--porcelain", "-z"], deadline)
-      .split("\0")
-      .filter((line) => line.startsWith(WORKTREE_LINE))
-      .flatMap((line) => {
-        const listed = line.slice(WORKTREE_LINE.length);
-
-        // git still lists a worktree whose directory was deleted.
-        return existsSync(listed) ? [realpathSync.native(listed)] : [];
-      });
+    // git still lists a worktree whose directory was deleted.
+    return listedCheckouts(root, deadline).flatMap((listed) =>
+      existsSync(listed) ? [realpathSync.native(listed)] : [],
+    );
   } catch {
     return [];
   }

@@ -86,6 +86,22 @@ async function blockedBy(session: string): Promise<string[]> {
     : [];
 }
 
+/** What `verify` prints as its scope and exits with, run by `session` or, with null, from a terminal. */
+async function verifiedBy(session: string | null): Promise<{ scope: string; code: number }> {
+  const lines: string[] = [];
+
+  const code = await runVerify({
+    place: { checkout: temp.repo, configFile: path.join(temp.repo, ".claude/agent-hooks.jsonc") },
+    cwd: temp.repo,
+    session,
+    all: false,
+    files: [],
+    print: (line) => lines.push(line),
+  });
+
+  return { scope: lines[0] ?? "", code };
+}
+
 describe("two sessions in one checkout", () => {
   test("a file one writes with a file tool blocks that session alone, fixed before the write or not", async () => {
     fakeTool(temp.repo, "tag", 'printf "// tag\\n" >> "$1"');
@@ -151,8 +167,27 @@ describe("two sessions in one checkout", () => {
     expect(await blockedBy("B")).toEqual(["src/x.ts", "src/y.ts"]);
   });
 
+  test("a file one wrote with a listed Bash command still blocks it once the other edits that file", async () => {
+    writeRepoFile(temp.repo, "src/x.ts", "bad\n");
+    await bashEnds("A", "src/x.ts");
+    await toolWrite("B", "src/x.ts", "bad\nand more\n");
+
+    expect(await blockedBy("A")).toEqual(["src/x.ts"]);
+    expect(await blockedBy("B")).toEqual(["src/x.ts"]);
+  });
+
   test("a file one writes while the other's Bash command runs blocks its writer alone, though the command lists it", async () => {
     await toolWrite("A", "src/x.ts", "bad\n");
+    await bashEnds("B", "src/x.ts");
+
+    expect(await blockedBy("A")).toEqual(["src/x.ts"]);
+    expect(await blockedBy("B")).toEqual([]);
+  });
+
+  test("so does a file its writer then reformats with a Bash command, though the other's command lists that too", async () => {
+    await toolWrite("A", "src/x.ts", "bad\n");
+    writeRepoFile(temp.repo, "src/x.ts", "bad;\n");
+    await bashEnds("A", "src/x.ts");
     await bashEnds("B", "src/x.ts");
 
     expect(await blockedBy("A")).toEqual(["src/x.ts"]);
@@ -177,6 +212,12 @@ describe("two sessions in one checkout", () => {
 
     expect(await blockedBy("B")).toEqual(["src/unknown.ts", "src/x.ts"]);
     expect(await blockedBy("A")).toEqual(["src/unknown.ts"]);
+
+    // A command of A that ran through that Stop lists what the fixers left.
+    await bashEnds("A", "src/x.ts");
+
+    expect(await blockedBy("A")).toEqual([]);
+    expect(await verifiedBy("A")).toMatchObject({ scope: expect.not.stringContaining("src/x.ts") });
   });
 
   test.each(["A", "B"])(
@@ -193,21 +234,25 @@ describe("two sessions in one checkout", () => {
     await toolWrite("B", "src/x.ts", "bad\n");
     await toolWrite("A", "src/clean.ts", "still ok\n");
     await blockedBy("A");
-    const lines: string[] = [];
 
-    const code = await runVerify({
-      place: {
-        checkout: temp.repo,
-        configFile: path.join(temp.repo, ".claude/agent-hooks.jsonc"),
-      },
-      cwd: temp.repo,
-      all: false,
-      files: [],
-      print: (line) => lines.push(line),
+    expect(await verifiedBy("A")).toEqual({ scope: "scope: src/clean.ts", code: 0 });
+  });
+
+  test("`verify` checks the files of the session that runs it, whichever was saved last", async () => {
+    await toolWrite("B", "src/x.ts", "bad\n");
+    await blockedBy("A");
+
+    expect(await verifiedBy("B")).toEqual({ scope: "scope: src/x.ts", code: 1 });
+  });
+
+  test("`verify` run outside any session keeps the other's file, changed since the last one started", async () => {
+    await toolWrite("B", "src/x.ts", "bad\n");
+    await blockedBy("A");
+
+    expect(await verifiedBy(null)).toMatchObject({
+      scope: expect.stringContaining("src/x.ts"),
+      code: 1,
     });
-
-    expect(lines[0]).toBe("scope: src/clean.ts");
-    expect(code).toBe(0);
   });
 
   test("a session's start removes the logs no session wrote to for the states' time to live", async () => {
