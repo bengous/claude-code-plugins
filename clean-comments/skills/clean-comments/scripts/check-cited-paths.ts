@@ -14,8 +14,9 @@
 // example or a file created at run time is not found either, and the comment is true.
 //
 // Blind spots, by design: a bare filename with no directory, a path with no extension or
-// with "[", "$" or "~" in it, a file under an excluded directory, and a comment written
-// as a string (a Python docstring).
+// with "[", "$" or "~" in it, a file under an excluded directory, a comment written as a
+// string (a Python docstring), and a block comment glued to a name or a brace whose text
+// holds another "/*" or a path that starts with "**/".
 
 import {
   existsSync,
@@ -234,7 +235,7 @@ const HTML_LANGS = new Set([".astro", ".vue", ".svelte", ".html", ".md", ".mdx",
 // glob string turned every remaining line of the file into "comments" and inflated
 // the --count denominators. Per-line only: a template literal spanning lines is not
 // tracked, and an apostrophe in code prose can mask the rest of its own line. The damage
-// stays on that line, since BLOCK_START takes no glob for a comment.
+// stays on that line, since blockStart takes no glob for a comment.
 function maskStrings(line: string): string {
   let out = "";
   let quote: string | null = null;
@@ -262,9 +263,26 @@ function maskStrings(line: string): string {
 }
 
 // Where a block comment opens: after a space, or after the punctuation code leaves before
-// one. A glob or a regex the masking missed (src/*.ts in a template, /^\/*$/) has another
-// character there, and would turn the rest of the file into a comment.
-const BLOCK_START = /(?<![^\s([{,;:=>)])\/\*/u;
+// one. Glued to anything else (a brace, a name, a quote), a glob or a regex the masking
+// missed looks the same (src/*.ts in a template, /^\/*$/), and would turn the rest of the
+// file into a comment: blockStart checks that one.
+const BLOCK_START = /(?<![^\s([{,;:=>)])\/\*|(?<glued>\/\*)(?!\*\/)/gu;
+
+// What opens a comment, the "**/" that starts a glob (**/*.ts), or what closes a comment.
+const NEXT_MARKER = /\/\*|\*\*\/(?=\S)|\*\//u;
+
+// The index of the first block comment the line opens, or -1. A glued one counts when it
+// closes before another opens, which a glob does only ahead of a path that starts with "*/".
+function blockStart(masked: string, source: string, lineStart: number): number {
+  for (const { index, groups } of masked.matchAll(BLOCK_START)) {
+    if (groups?.glued === undefined) return index;
+    const after = source.slice(lineStart + index + "/*".length);
+
+    if (NEXT_MARKER.exec(after)?.[0] === "*/") return index;
+  }
+
+  return -1;
+}
 
 // Extracts the comment segments of a line. Markers are searched on the string-masked
 // line (skipped for HTML/Markdown, where quotes are prose, not syntax); the segment
@@ -276,8 +294,11 @@ function commentSegments(source: string, file: string): { line: number; text: st
   const out: { line: number; text: string }[] = [];
   let inBlock = false;
   let number = 0;
+  let nextLine = 0;
 
   for (const line of source.split("\n")) {
+    const lineStart = nextLine;
+    nextLine += line.length + 1;
     number++;
 
     if (inBlock) {
@@ -289,11 +310,11 @@ function commentSegments(source: string, file: string): { line: number; text: st
     }
 
     const masked = html ? line : maskStrings(line);
-    const blockStart = masked.search(BLOCK_START);
+    const block = blockStart(masked, source, lineStart);
 
     const starts = [
       hash ? -1 : masked.indexOf("//"),
-      hash ? -1 : blockStart,
+      hash ? -1 : block,
       html ? masked.indexOf("<!--") : -1,
       hash ? masked.indexOf("#") : -1,
     ].filter((i) => i !== -1);
@@ -301,7 +322,7 @@ function commentSegments(source: string, file: string): { line: number; text: st
     if (starts.length === 0) continue;
     const start = Math.min(...starts);
 
-    if (start === blockStart && !line.includes("*/", start)) inBlock = true;
+    if (start === block && !line.includes("*/", start)) inBlock = true;
     out.push({ line: number, text: line.slice(start) });
   }
 
