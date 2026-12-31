@@ -269,6 +269,9 @@ async function setupGitHooks(plan: Plan, io: Output): Promise<void> {
   );
 }
 
+/** What the script writes, as `.chezmoiignore` names it: by its path in the home, not in the source. */
+const CHEZMOI_IGNORED = ".claude/settings.json";
+
 /** chezmoi's `run_onchange_` script, the copy of settings-manager it runs, and `.chezmoiignore`. */
 async function setupChezmoi(plan: Plan, io: Output): Promise<void> {
   const include = plan.source.replace(/^\.\//u, "");
@@ -293,9 +296,8 @@ async function setupChezmoi(plan: Plan, io: Output): Promise<void> {
     return;
   }
 
-  const ignored = `${dirname(plan.target)}/settings.json`;
-
-  appendOnce(".chezmoiignore", (line) => line.includes(ignored), ignored, io);
+  // Without it, a settings.json in the source and the one the script writes undo each other on every apply.
+  appendOnce(".chezmoiignore", (line) => line.trim() === CHEZMOI_IGNORED, CHEZMOI_IGNORED, io);
 }
 
 /** Installs settings-manager, as one file, to `~/.local/bin/settings-manager`. */
