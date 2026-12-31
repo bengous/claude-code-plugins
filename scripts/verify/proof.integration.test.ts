@@ -368,8 +368,11 @@ describe("reader", () => {
 
     expect(reader()).toBe(already);
 
-    // It lands, and the next change starts from there.
-    git("branch", "-f", "dev");
+    // It lands squashed, and the next change takes the name from there.
+    git("checkout", "-q", "dev");
+    git("merge", "-q", "--squash", "fix");
+    git("commit", "-q", "-m", "the change lands");
+    git("checkout", "-q", "-B", "fix");
     write("c.ts", lines(21));
 
     expect(reader()).toContain("You did not write the change");

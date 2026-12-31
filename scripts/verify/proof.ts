@@ -389,8 +389,8 @@ async function reader(root: string, sha: string, args: Args): Promise<number> {
   }
 
   // Kept in a file, since a session forgets a reading at its next compaction. Where the branch left the base tells
-  // apart two changes made in turn on one branch name, as a cloud thread makes them, and a merge of the base into the
-  // branch leaves it where it was.
+  // apart two changes made in turn on one branch name, the second restarted from the base once the first landed there,
+  // as a cloud thread does. A merge of the base into the branch leaves it where it was.
   const own = await gitRead(["rev-list", `${sha}..HEAD`], { cwd: root });
   const oldest = own.split("\n").at(-1) ?? "";
   const start = oldest === "" ? sha : await gitRead(["rev-parse", `${oldest}^`], { cwd: root });
