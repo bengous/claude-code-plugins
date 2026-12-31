@@ -92,19 +92,18 @@ test.each([
 test.each(["", "bash"])(
   "a pipe that opens a continued line prompts, in a `%s` fence",
   (language) => {
-    const text = [`\`\`\`${language}`, "printf x \\", '  | "a.ts" --save', "```"].join("\n");
-
-    expect(findCommandTraps(text)).toEqual([
-      { line: 2, message: expect.stringContaining("End the line with the pipe") },
+    expect(trapsIn('printf x \\\n  | "a.ts" --save', language)).toEqual([
+      "a pipe after a line break",
     ]);
   },
 );
 
-test("a continued line that opens on anything else is taken", () => {
-  for (const command of ["x |\n  y", "x \\\n  --flag y", "x \\\n  && y", "x \\\n  || y"]) {
-    expect(findCommandTraps(`\`\`\`bash\n${command}\n\`\`\``)).toEqual([]);
-  }
-});
+test.each(["x |\n  y", "x \\\n  --flag y", "x \\\n  && y", "x \\\n  || y"])(
+  "the continued command `%s` is taken",
+  (command) => {
+    expect(trapsIn(command)).toEqual([]);
+  },
+);
 
 test("only shell fences hold commands", () => {
   expect(trapsIn("FOO=1 git push", "sh")).toEqual([ASSIGNMENT]);
