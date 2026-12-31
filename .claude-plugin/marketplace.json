@@ -96,7 +96,7 @@
     },
     {
       "name": "claude-meta-tools",
-      "description": "Agree on an outcome and its proof in plan mode, then have it done, with mission, go past what you would have asked for with ambition, write a product's /verify and prove it on its past bugs with verify-creator, or keep AI slop out of product UI with deslop-ui",
+      "description": "Agree on an outcome and its proof in plan mode, then have it done, with mission, go past what you would have asked for with ambition, write a product's /verify and prove it on its past bugs with verify-creator, turn the written rules you pick into checks with shift-left, or keep AI slop out of product UI with deslop-ui",
       "version": "11.0.0",
       "author": {
         "name": "Augustin BENGOLEA",

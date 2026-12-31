@@ -26,7 +26,7 @@ A curated marketplace of Claude Code plugins for development workflow automation
 | [repo-bootstrap](repo-bootstrap/) | 2.0.0 | One-shot setup of a GitHub repository for coding agents: one check on every pull request, a trunk no one pushes to, pull requests that merge themselves once green, and a proof that a red one stays out |
 | [code-quality](code-quality/) | 3.0.0 | Turn a mistake that must not come back into a control that fails on it: architecture, types, a lint, a test, then a hook |
 | [clean-comments](clean-comments/) | 1.1.7 | Audit and clean code comments: protects why/constraint comments, hunts comments that lie |
-| [claude-meta-tools](claude-meta-tools/) | 11.0.0 | Agree on an outcome and its proof in plan mode, then have it done, with mission, go past what you would have asked for with ambition, write a product's /verify and prove it on its past bugs with verify-creator, or keep AI slop out of product UI with deslop-ui |
+| [claude-meta-tools](claude-meta-tools/) | 11.0.0 | Agree on an outcome and its proof in plan mode, then have it done, with mission, go past what you would have asked for with ambition, write a product's /verify and prove it on its past bugs with verify-creator, turn the written rules you pick into checks with shift-left, or keep AI slop out of product UI with deslop-ui |
 | [claude-settings-manager](claude-settings-manager/) | 3.0.0 | Manage Claude Code settings with JSONC support |
 | [agents-bridge](agents-bridge/) | 2.0.0 | Bridge to the OpenAI Codex CLI for cross-model collaboration |
 | [understanding](understanding/) | 2.0.0 | Understand a topic, a bug, a Claude Code workflow, or the last reply: minimal explanations, root-cause diagnosis, execution traces, layered recaps |
