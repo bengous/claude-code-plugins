@@ -64,6 +64,10 @@
   ("Contains command_substitution"). The model copies example commands as
   written, so `git branch backup-$(date +%s)` in a skill is a prompt on
   every run.
+- A pipe that opens a line after a `\` prompts under matching rules, "Parse
+  error" in the dialog: the backslash is read as part of the command before it.
+  With the pipe at the end of the line, or `&&`, `||` or `;` after the `\`, the
+  same command passes. Measured on Claude Code 2.1.358.
 - `${CLAUDE_PLUGIN_ROOT}` is substituted in `SKILL.md` at load, never in a
   file the model opens with `Read`. Sibling phase files must locate the
   plugin root relative to the skill base directory the harness prints.

@@ -280,6 +280,15 @@ describe("arm", () => {
     expect(calls.at(-1)?.method).toBe("DELETE");
   });
 
+  test("a pull request turned back into a draft since it was read is left as it is, not a failure", async () => {
+    const { fetch, calls } = github(answers(pull(), ["Pull request Pull request is a draft"]));
+
+    expect(await arm(fetch, ENV, REPO, 7, "bengous")).toBe(
+      "#7: left as it is, a draft since it was read",
+    );
+    expect(calls.at(-1)?.method).toBe("DELETE");
+  });
+
   test("a pull request already green, which GitHub refuses to arm, is merged at once by the App", async () => {
     const { fetch, calls } = github(answers(pull(), ["Pull request is in clean status"]));
 

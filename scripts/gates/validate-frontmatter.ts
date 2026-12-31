@@ -17,7 +17,13 @@ import {
   type ComponentType,
   type FrontmatterResult,
 } from "./frontmatter-validation.ts";
-import { allowedToolsFlaws, findCommandTraps, saysWhenToUse } from "./skill-rules.ts";
+import {
+  allowedToolsFlaws,
+  type CommandTrap,
+  findCommandTraps,
+  findLeadingPipes,
+  saysWhenToUse,
+} from "./skill-rules.ts";
 import { workingTreeFiles } from "./working-tree-files.ts";
 
 // Colors (disabled if not a terminal)
@@ -80,6 +86,10 @@ console.log(`${BOLD}Validating YAML frontmatter...${RESET}\n`);
 
 let errors = 0;
 
+function trapLines(traps: readonly CommandTrap[]): string[] {
+  return traps.map((trap) => `Line ${trap.line}: ${trap.message}`);
+}
+
 /** What `.claude/rules/skill-commands.md` refuses in a skill, and in a command's `allowed-tools`. */
 function skillFlaws(
   type: ComponentType,
@@ -102,10 +112,7 @@ function skillFlaws(
     flaws.push('Description has no "Use when ..." clause, which Claude picks the skill by');
   }
 
-  return [
-    ...flaws,
-    ...findCommandTraps(content).map((trap) => `Line ${trap.line}: ${trap.message}`),
-  ];
+  return [...flaws, ...trapLines(findCommandTraps(content))];
 }
 
 for (const file of mdFiles) {
@@ -135,7 +142,21 @@ for (const file of mdFiles) {
   // passes them), so this pre-commit check is the only gate.
   const type = classifyComponent(file);
 
-  if (!type) continue;
+  if (!type) {
+    // A file a skill has Claude read, as git-sweep's `audit.md`: its commands are copied as written too.
+    const traps = /(^|\/)skills\//u.test(file) ? trapLines(findLeadingPipes(content)) : [];
+
+    if (traps.length > 0) {
+      errors++;
+      console.log(`${RED}✗${RESET} ${file}`);
+
+      for (const trap of traps) console.log(`  ${trap}`);
+
+      console.log();
+    }
+
+    continue;
+  }
 
   if (!result.frontmatter) {
     if (type === "agent") {
