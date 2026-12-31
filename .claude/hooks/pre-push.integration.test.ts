@@ -59,7 +59,7 @@ async function git(...args: string[]): Promise<string> {
   return stdout;
 }
 
-/** Pushes `refs` from `cwd`, in a cloud session unless told otherwise: the branch checked out by default. */
+/** Pushes `refs` from `cwd`, in a cloud session: the branch checked out by default. */
 const push = (cwd = clone, ...refs: string[]) =>
   run(["git", "push", "origin", ...(refs.length === 0 ? ["HEAD"] : refs)], cwd, CLOUD);
 

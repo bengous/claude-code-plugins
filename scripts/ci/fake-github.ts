@@ -1,6 +1,6 @@
 /**
- * A fake GitHub for the tests of the scripts that act as the factory's App (`arm-auto-merge.ts` and
- * `owner-decision.ts`): an App key, an `Env` that points at it, and a `fetch` that records each call.
+ * A fake GitHub for the tests of the scripts that act as the factory's App: an App key, an `Env` that
+ * points at it, and a `fetch` that records each call.
  */
 
 import { generateKeyPairSync } from "node:crypto";

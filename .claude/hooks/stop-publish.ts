@@ -10,10 +10,11 @@
  *
  * 1. `require-verify.sh stop`, fed the same payload: its block is this hook's.
  * 2. The state decides, never a memory of an earlier ask: a branch other than
- *    `dev` or `main`, a clean tree, commits `origin/dev` lacks, no open pull
- *    request ever opened from the branch, open, merged or closed, and no subagent, workflow or teammate still
- *    running. Each new branch with commits and no pull request is published,
- *    so a session that makes several pull requests works.
+ *    `dev` or `main`, a clean tree, commits `origin/dev` lacks, no pull
+ *    request ever opened from the branch, be it open, merged or closed, and no
+ *    subagent, workflow or teammate still running. Each new branch with
+ *    commits and no pull request is published, so a session that makes several
+ *    pull requests works.
  * 3. A fork of the session (`claude -p --resume <id> --fork-session`), with no
  *    tool and a structured answer alone, says whether the work is finished and
  *    gives the title and the body; `check-pr.ts` of the `pr` skill checks the

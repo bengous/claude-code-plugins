@@ -1,7 +1,7 @@
 /**
  * A plugin's `CHANGELOG.md`: one `## <x.y.z> - <YYYY-MM-DD>` section per
- * version, newest first, written by whoever bumps the version. The file is the
- * source of a release's notes; nothing regenerates it.
+ * version, newest first, which `scripts/release.ts` writes at release time. The
+ * file is the source of a release's notes; nothing regenerates it.
  *
  * Two boundaries, each validated where it is read: the file's text
  * (`parseChangelog`) and git's output (`versionCommits`). Past them, a value

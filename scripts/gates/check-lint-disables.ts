@@ -6,8 +6,7 @@
  * The accepted form is oxlint's own: the rule list, then ` -- `, then a reason.
  *   // oxlint-disable-next-line some-rule -- the reason this one is unavoidable
  *
- * With no argument it walks the whole repo; with paths it checks only those
- * (used by the lefthook pre-commit job).
+ * With no argument it walks the whole repo; with paths it checks only those.
  */
 
 import { workingTreeFiles } from "./working-tree-files.ts";

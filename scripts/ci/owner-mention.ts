@@ -184,8 +184,8 @@ export type Decision =
 export type Gh = (args: readonly string[]) => Promise<string>;
 
 /**
- * What the pull request waits on: the owner's `human-approved` label, his merge, or the answers of its author to the
- * review threads still open, which GitHub requires resolved before any merge.
+ * What the pull request waits on: the owner's `human-approved` label, his merge, his review as code owner, or the
+ * answers of its author to the review threads still open, which GitHub requires resolved before any merge.
  */
 export type Wait = "label" | "merge" | "threads" | "review";
 
