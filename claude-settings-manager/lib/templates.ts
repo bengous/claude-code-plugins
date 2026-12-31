@@ -109,7 +109,7 @@ export function lefthookConfig(
       priority: 1
       glob: "${source}"
       run: |
-        ./${sync}
+        ./${sync} || exit 1
         git add ${target}
 `;
 }
@@ -127,16 +127,9 @@ export function huskyPreCommit(
   block: string,
 ): string {
   return `#!/usr/bin/env sh
-. "$(dirname -- "$0")/_/husky.sh"
-
-# Only run if settings files are staged
+# Claude Code settings: each step runs when its file is staged
 SETTINGS_JSON_STAGED=$(git diff --cached --name-only | grep -q "^${huskyPattern(target)}$" && echo "1" || echo "0")
 SETTINGS_JSONC_STAGED=$(git diff --cached --name-only | grep -q "^${huskyPattern(source)}$" && echo "1" || echo "0")
-
-# Exit silently if no settings files staged
-if [ "$SETTINGS_JSON_STAGED" = "0" ] && [ "$SETTINGS_JSONC_STAGED" = "0" ]; then
-  exit 0
-fi
 
 # Block direct settings.json edits
 if [ "$SETTINGS_JSON_STAGED" = "1" ]; then
@@ -145,7 +138,7 @@ fi
 
 # Sync if jsonc is staged
 if [ "$SETTINGS_JSONC_STAGED" = "1" ]; then
-  ./${sync}
+  ./${sync} || exit 1
   git add ${target}
 fi
 `;

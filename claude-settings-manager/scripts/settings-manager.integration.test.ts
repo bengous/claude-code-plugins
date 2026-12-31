@@ -17,6 +17,8 @@ import { dirname, join } from "node:path";
 
 const CLI = join(import.meta.dir, "settings-manager.ts");
 
+const REPO = join(import.meta.dir, "../..");
+
 /** The programs the CLI and the scripts it generates call; nothing else is on the PATH. */
 const TOOLS = ["bun", "bash", "sh", "env", "git", "grep", "diff", "tar", "cat", "dirname"];
 
@@ -236,6 +238,21 @@ describe("validate", () => {
     });
   });
 
+  test("takes every hook event Claude Code's own types name", () => {
+    const types = readFileSync(join(REPO, "tools/claude-code-types/claude-code.d.ts"), "utf8");
+    const events = [...types.matchAll(/hook_event_name: '(\w+)'/gu)].map(([, event]) => event);
+
+    expect(events).toContain("PreToolUse");
+
+    put(
+      work,
+      "src.jsonc",
+      JSON.stringify({ hooks: Object.fromEntries(events.map((e) => [e, []])) }),
+    );
+
+    expect(cli(["validate", "--source", "src.jsonc"])).toMatchObject({ code: 0, stderr: "" });
+  });
+
   test("names each permission list that is no array and each unknown hook event", () => {
     put(work, "src.jsonc", INVALID_SETTINGS);
 
@@ -390,8 +407,42 @@ describe("setup", () => {
     );
     expect(isExecutable(".husky/pre-commit")).toBe(true);
     expect(read(".husky/pre-commit")).toContain(String.raw`grep -q "^\\.claude/settings\\.json$"`);
-    expect(read(".husky/pre-commit")).toContain("  ./scripts/claude/settings-sync.sh\n");
+    expect(read(".husky/pre-commit")).toContain("  ./scripts/claude/settings-sync.sh || exit 1\n");
+    // husky 9 warns on every commit of a hook that loads it, and 10 refuses one.
+    expect(read(".husky/pre-commit")).not.toContain("husky.sh");
   });
+
+  test("husky: the commands a user keeps after the settings' steps still run", () => {
+    git("init", "-q");
+    cli(["setup", ...FLAGS, "--hook-system", "husky"]);
+    put(work, ".husky/pre-commit", `${read(".husky/pre-commit")}echo "the user's own step"\n`);
+
+    expect(spawn(["sh", ".husky/pre-commit"], work)).toMatchObject({
+      code: 0,
+      stdout: "the user's own step\n",
+    });
+  });
+
+  // husky 8 runs its hook, and lefthook a job's script, through a `sh` that goes on after a failed command.
+  test.each(["husky", "lefthook"])(
+    "%s: a source that fails to sync refuses the commit",
+    (system) => {
+      git("init", "-q");
+      cli(["setup", ...FLAGS, "--hook-system", system]);
+      put(work, ".claude/__settings.jsonc", "{ broken");
+      git("add", "-A");
+
+      const hook =
+        system === "husky"
+          ? read(".husky/pre-commit")
+          : (read("lefthook.yml").split("run: |\n")[1] ?? "");
+
+      const run = spawn(["sh", "-c", hook], work);
+
+      expect(run.stderr).toContain("Failed to parse JSONC");
+      expect(run.code).toBe(1);
+    },
+  );
 
   test("chezmoi: the run_onchange_ script syncs ~/.claude through the copy in the source directory", () => {
     const run = cli([
@@ -408,7 +459,8 @@ describe("setup", () => {
     expect(run.stdout).toContain(
       "Created: run_onchange_after_claude-settings.sh.tmpl\nCreated: dot_local/bin/settings-manager.js\nUpdated: .chezmoiignore\n",
     );
-    expect(read(".chezmoiignore")).toBe("dot_claude/settings.json\n");
+    // chezmoi matches the path in the home: `dot_claude/…`, the source's, would ignore nothing.
+    expect(read(".chezmoiignore")).toBe(".claude/settings.json\n");
 
     const template = read("run_onchange_after_claude-settings.sh.tmpl");
 

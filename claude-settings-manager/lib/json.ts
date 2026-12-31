@@ -80,7 +80,7 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Mirrors properties.hooks of json.schemastore.org/claude-code-settings.json. */
+/** The hook events of Claude Code, as its own types name them; json.schemastore.org lags behind. */
 const HOOK_EVENTS = new Set([
   "PreToolUse",
   "PostToolUse",
@@ -113,6 +113,10 @@ const HOOK_EVENTS = new Set([
   "DirectoryAdded",
   "WorktreeCreate",
   "WorktreeRemove",
+  "PreSkillShellCommand",
+  "PreModelSwitch",
+  "PostModelSwitch",
+  "Interrupt",
 ]);
 
 /** What `validate` refuses in parsed settings: a permission list that is no array, an unknown hook event. */
