@@ -18,13 +18,15 @@ import { deadlineIn, run } from "./core/util/exec.ts";
 import { DELETED } from "./core/util/hash.ts";
 import { fixScope } from "./fixers.ts";
 import { describe, isFailure, runLanes } from "./lanes.ts";
-import { latestMainState } from "./state.ts";
+import { latestMainState, loadState } from "./state.ts";
 import { withoutOthersFiles } from "./writes.ts";
 
 export type VerifyOptions = {
   readonly place: Place;
   /** The directory the `files` are relative to: the caller's working directory. */
   readonly cwd: string;
+  /** The session that runs it, null outside any. */
+  readonly session: string | null;
   readonly all: boolean;
   readonly files: readonly string[];
   readonly runner?: Runner;
@@ -35,11 +37,13 @@ const NO_DEADLINE_MS = 60 * 60 * 1000;
 
 /**
  * The Stop's fixers and lanes on demand, without the green cache or the hook deadline; the state is read, never
- * written. The scope is the files the last main session changed in the checkout, the whole dirty tree with `all`, or
- * the files named. Returns the exit code: 1 when a blocking lane fails.
+ * written. The scope is the files the session's own Stop would check, the whole dirty tree with `all`, or the files
+ * named. Outside any session, it is what changed since the last main session's photo, whoever changed it: nothing says
+ * whose work the caller means. Returns the exit code: 1 when a blocking lane fails.
  */
 export async function runVerify(options: VerifyOptions): Promise<number> {
   const print = options.print ?? console.log;
+  const { session } = options;
   const { checkout } = options.place;
   const config = loadConfig(options.place.configFile);
   const deadline = deadlineIn(NO_DEADLINE_MS);
@@ -65,16 +69,16 @@ export async function runVerify(options: VerifyOptions): Promise<number> {
     return 1;
   }
 
-  const state = options.all ? null : latestMainState(checkout);
-  const photo = state?.photo ?? null;
+  const state = session === null ? latestMainState(checkout) : loadState(session, checkout);
+  const photo = options.all ? null : (state?.photo ?? null);
   const changed = photo === null ? wholeDirtyTree(tree) : sessionFiles(tree, photo);
 
   const scope =
     named.length > 0
       ? named.flatMap((absolute) => underCheckout(checkout, absolute) ?? []).toSorted()
-      : state === null
+      : options.all || session === null
         ? changed
-        : withoutOthersFiles(changed, tree, state.key, checkout);
+        : withoutOthersFiles(changed, tree, session, checkout);
 
   print(`scope: ${scope.length === 0 ? "(empty)" : scope.join(" ")}`);
   const fixOptions = { root: checkout, runner: options.runner ?? run, deadline };

@@ -128,10 +128,10 @@ and nothing is checked.
 - Stop and SubagentStop: in each checkout the agent photographed, and for the main session the one
   around its cwd, the changed files are the uncommitted ones that differ from the photo, or the whole dirty
   tree without one. A file that still holds exactly what another session left there is left out, unless this
-  session wrote it too: Edit and Write prove a write, a Bash command's list only suggests one, and a proof
-  outweighs a suggestion. In doubt the file stays in. The `stop` fixers run on them, then the lanes. It
-  blocks while the agent makes progress on its failing set (a changed set, or fewer diagnostic lines), at
-  most `cap` times in a row within a turn; then it lets the turn end with a note. A set left red is remembered across turns: the next
+  session wrote it too. Edit and Write prove a write. So does a Bash command's list, unless a session that
+  had already edited the file is recorded leaving the same content: that one alone answers. In doubt the
+  file stays in. The `stop` fixers run on them, then the lanes. It blocks while the agent makes progress on its failing set (a changed set, or fewer
+  diagnostic lines), at most `cap` times in a row within a turn; then it lets the turn end with a note. A set left red is remembered across turns: the next
   turn's Stop only notes it until the set changes or loses lines. When a Stop "never blocks", read the
   `last stop` line of `doctor`: `fail` is such a set, `skipped` a lane handed no file (committed, excluded
   or another session's), and `ok` or `green` over a known error a command that exits 0 on it. A lane green
@@ -159,10 +159,11 @@ Each is an argument of `${CLAUDE_PLUGIN_ROOT}/agent-hooks.ts`, run from the repo
   `--plugin-dir` shows as not enabled, with nothing to correct. Exit 1 on a config that does not read
   and on any `MISSING` or `FAIL`.
 - `verify [--all] [files...]`: the Stop fixers and lanes now, without the green cache or the deadline,
-  on the uncommitted files changed by the last main session saved in the checkout, which may not be yours;
-  `--all` takes the whole dirty tree, named files run as named. To check your own work, name its files: a
-  `scope: (empty)` or a lane `skipped` checked nothing, and still exits 0. Its fixers rewrite the real
-  files, as at a Stop. Exit 1 when a blocking lane fails.
+  on the uncommitted files the Stop of the session that runs it would check. From a terminal, outside any
+  session, on those changed since the last main session saved in the checkout started, whoever changed them.
+  `--all` takes the whole dirty tree, named files run as named. A `scope: (empty)` or a lane `skipped`
+  checked nothing, and still exits 0. Its fixers rewrite the real files, as at a Stop. Exit 1 when a
+  blocking lane fails.
 - `noise [--days N]`: from the Claude Code transcripts of the last N days (default 7) whose cwd lies in an
   opted-in checkout, the count and characters of what the kit's hooks put in front of the agent
   (block reasons, and the `additionalContext` of older versions) and the user (`systemMessage`), the Stops
@@ -178,10 +179,11 @@ Each is an argument of `${CLAUDE_PLUGIN_ROOT}/agent-hooks.ts`, run from the repo
 - Claude Code lists the files a Bash command changed in auto and bypass permissions modes, when it has
   Claude edit through Bash, or in every mode with `"bashEditDiffEnabled": true` in the user's settings;
   never for a command that failed or ran in the background, for a git command that moves the working tree
-  (`git checkout`, `git stash`), nor for PowerShell. A file written without a list blocks every session of
-  the checkout. Two exceptions: written while another session's listed command runs, it can pass for that
-  session's and block that one alone; and when the other session then edits it, only that session answers
-  for it.
+  (`git checkout`, `git stash`), nor for PowerShell. A file a session writes without a list blocks every
+  session of the checkout, but in two cases. Another session edits it next: that one alone answers for it.
+  Or another session's listed command was running: the file passes for that session's, which alone is
+  blocked, and still answers for it, with the writer, once the writer edits it. A file listed for one
+  command of each of two sessions passes for the one's that had edited it before.
 - A session that ended leaves its errors behind: no `files` lane blocks another session on a file it wrote,
   a `project` lane still does.
 - Agents of one session, its subagents included, see each other's changes since their own photo.

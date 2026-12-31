@@ -135,8 +135,17 @@ async function verify(cwd: string, all: boolean, files: readonly string[]): Prom
     return 1;
   }
 
+  // Claude Code sets it for each command of its Bash tool, to the `session_id` its hooks receive.
+  const session = process.env["CLAUDE_CODE_SESSION_ID"];
+
   try {
-    return await runVerify({ place, cwd, all, files });
+    return await runVerify({
+      place,
+      cwd,
+      session: session === undefined || session === "" ? null : session,
+      all,
+      files,
+    });
   } catch (error) {
     console.error(
       error instanceof ConfigError ? error.message : `agent-hooks: ${messageOf(error)}`,

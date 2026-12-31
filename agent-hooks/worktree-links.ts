@@ -1,7 +1,7 @@
 import { lstatSync, readFileSync, realpathSync, statSync, symlinkSync } from "node:fs";
 import path from "node:path";
 
-import { gitOutput, isDirectory, underCheckout } from "./checkout.ts";
+import { isDirectory, listedCheckouts, underCheckout } from "./checkout.ts";
 import type { Deadline } from "./core/util/exec.ts";
 import { isRecord, isStringArray, parseJsonc } from "./core/util/json.ts";
 import { GitError, gitSync } from "./lib/platform/git.ts";
@@ -11,8 +11,6 @@ import { isErrno, messageOf } from "./lib/platform/pure.ts";
 const SETTINGS_FILES = [".claude/settings.json", ".claude/settings.local.json"] as const;
 
 const SETTING = "worktree.symlinkDirectories";
-
-const WORKTREE_LINE = "worktree ";
 
 /**
  * Links into the linked worktree at `checkout` each directory its main checkout declares in Claude Code's
@@ -82,13 +80,8 @@ export function mainCheckoutOf(checkout: string, deadline: Deadline): string | n
     return null;
   }
 
-  const [line = ""] = gitOutput(
-    checkout,
-    ["worktree", "list", "--porcelain", "-z"],
-    deadline,
-  ).split("\0");
-
-  const main = realpathSync.native(line.slice(WORKTREE_LINE.length));
+  const [first = ""] = listedCheckouts(checkout, deadline);
+  const main = realpathSync.native(first);
 
   return main === checkout ? null : main;
 }

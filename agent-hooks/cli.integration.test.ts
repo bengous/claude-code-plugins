@@ -142,6 +142,17 @@ describe("agent-hooks verify", () => {
     });
   });
 
+  test("checks the files of the session Claude Code names, not of the last one saved", async () => {
+    await cli(["session-start"], payload("session-start-startup", { session_id: "mine" }));
+    writeRepoFile(temp.repo, "src/new.ts", "bad\n");
+    await cli(["session-start"], payload("session-start-startup", { session_id: "last" }));
+
+    const ran = await cli(["verify"], "", temp.repo, { CLAUDE_CODE_SESSION_ID: "mine" });
+
+    expect(ran.stdout).toStartWith("scope: src/new.ts\nlint: fail");
+    expect(ran.code).toBe(1);
+  });
+
   test("--all takes the whole dirty tree, and a failing lane exits 1", async () => {
     writeRepoFile(temp.repo, "src/before.ts", "bad\n");
     await cli(["session-start"], payload("session-start-startup"));

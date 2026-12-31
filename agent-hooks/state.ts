@@ -230,8 +230,8 @@ export function statesOf(key: string): SessionState[] {
 }
 
 /**
- * The most recent main-session state of this checkout: what `doctor` shows as the last Stop and `verify` takes its
- * scope from. A subagent's state, `<session>.<agent>`, holds that subagent's photo only.
+ * The most recent main-session state of this checkout: what `doctor` shows as the last Stop and `verify`, run outside
+ * any session, takes its scope from. A subagent's state, `<session>.<agent>`, holds that subagent's photo only.
  */
 export function latestMainState(checkout: string): SessionState | null {
   const suffix = `__${checkoutKey(checkout)}.json`;

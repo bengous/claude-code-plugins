@@ -117,6 +117,16 @@ export function gitOutput(cwd: string, args: readonly string[], deadline: Deadli
   throw new GitError(args, result);
 }
 
+const WORKTREE_LINE = "worktree ";
+
+/** The checkouts git lists for the repository holding `cwd`, its main one first. git has no `-z` here before 2.36. */
+export function listedCheckouts(cwd: string, deadline: Deadline): string[] {
+  return gitOutput(cwd, ["worktree", "list", "--porcelain"], deadline)
+    .split("\n")
+    .filter((line) => line.startsWith(WORKTREE_LINE))
+    .map((line) => line.slice(WORKTREE_LINE.length));
+}
+
 /** The commit HEAD names, or null in a repository with no commit yet. */
 export function headSha(checkout: string, deadline: Deadline): string | null {
   const args = ["rev-parse", "--verify", "--quiet", "HEAD"];
