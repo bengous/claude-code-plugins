@@ -179,11 +179,11 @@ Each is an argument of `${CLAUDE_PLUGIN_ROOT}/agent-hooks.ts`, run from the repo
 - Claude Code lists the files a Bash command changed in auto and bypass permissions modes, when it has
   Claude edit through Bash, or in every mode with `"bashEditDiffEnabled": true` in the user's settings;
   never for a command that failed or ran in the background, for a git command that moves the working tree
-  (`git checkout`, `git stash`), nor for PowerShell. A file written without a list blocks every session of
-  the checkout. Two exceptions: written while another session's listed command runs, it can pass for that
-  session's and block that one alone; and when the other session then edits it, only that session answers
-  for it. A file two listed commands of two sessions both give passes for the one's that had edited it
-  before.
+  (`git checkout`, `git stash`), nor for PowerShell. A file a session writes without a list blocks every
+  session of the checkout, but in two cases. Another session edits it next: that one alone answers for it.
+  Or another session's listed command was running: the file passes for that session's, which alone is
+  blocked, and still answers for it, with the writer, once the writer edits it. A file listed for one
+  command of each of two sessions passes for the one's that had edited it before.
 - A session that ended leaves its errors behind: no `files` lane blocks another session on a file it wrote,
   a `project` lane still does.
 - Agents of one session, its subagents included, see each other's changes since their own photo.
