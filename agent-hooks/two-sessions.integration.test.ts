@@ -101,6 +101,30 @@ describe("two sessions in one checkout", () => {
     expect(await blockedBy("B")).toEqual(["src/x.ts", "src/y.ts"]);
   });
 
+  test("a file written by a session started elsewhere, whose Stop runs no check here, does not block the other", async () => {
+    writeRepoFile(temp.repo, "src/old.ts", "ok\nbad\n");
+    process.env["CLAUDE_PROJECT_DIR"] = temp.dir;
+    await toolWrite("B", "src/x.ts", "bad\n");
+    await hookOutput(
+      "pre-edit",
+      fixtureIn("pre-edit-edit", temp.repo, {
+        session_id: "B",
+        tool_input: {
+          file_path: path.join(temp.repo, "src/clean.ts"),
+          old_string: "ok",
+          new_string: "bad",
+        },
+      }),
+    );
+    writeRepoFile(temp.repo, "src/clean.ts", "bad\n");
+
+    expect(await blockedBy("B")).toEqual([]);
+
+    process.env["CLAUDE_PROJECT_DIR"] = temp.repo;
+
+    expect(await blockedBy("A")).toEqual(["src/old.ts"]);
+  });
+
   test("a file one writes with Bash blocks that session alone when Claude Code lists it", async () => {
     writeRepoFile(temp.repo, "src/x.ts", "bad\n");
     await bashEnds("B", "src/x.ts");

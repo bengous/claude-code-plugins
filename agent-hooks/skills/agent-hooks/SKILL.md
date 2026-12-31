@@ -10,7 +10,10 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/agent-hooks.ts *)
 The plugin's `hooks/hooks.json` wires SessionStart, PreToolUse `Edit|Write`, PostToolUse `Bash`, Stop and SubagentStop to
 `${CLAUDE_PLUGIN_ROOT}/agent-hooks.ts`. A git checkout opts in with one file at its top,
 `.claude/agent-hooks.jsonc`; anywhere else every hook exits at once, silently. One config per checkout:
-a config in a subdirectory or outside git is never read. Never declare the kit's hooks in a settings
+a config in a subdirectory or outside git is never read. The commands it names run in the repository the
+session started in, its worktrees included, and in another one, a submodule or a repository under the
+folder the session started in too, only when Claude Code records that the user trusts it; else the kit
+runs none of them and says so once, with how to trust it. Never declare the kit's hooks in a settings
 file as well: they would run twice. Everything runs on Bun: without `bun` on the `PATH`, each hook fails
 and nothing is checked.
 
