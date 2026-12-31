@@ -50,8 +50,13 @@ export async function runPreEdit(input: Input, options: HookOptions): Promise<Ve
     return null;
   }
 
+  const target: Target = { place, absolute, relativePath, filePath };
+
   // Before the config is read: its commands are the repository's, and run under the trust the user gave that repository.
   if (!isTrusted(place.checkout, deadlineIn(DEADLINES_MS["pre-edit"], options.now))) {
+    // Recorded all the same: a session that runs the checks there leaves this one's files out of its Stop.
+    recordPending(input, target);
+
     const text = untrustedNote(input, place.checkout, options.now);
 
     return text === null ? ALLOW : { kind: "note", text };
@@ -73,13 +78,7 @@ export async function runPreEdit(input: Input, options: HookOptions): Promise<Ve
     return await raced("pre-edit", options, async (deadline) => {
       photograph(input, place, deadline, options.now);
 
-      return await fixedWrite(
-        input,
-        config,
-        { place, absolute, relativePath, filePath },
-        deadline,
-        options,
-      );
+      return await fixedWrite(input, config, target, deadline, options);
     });
   } catch (error) {
     console.error(`agent-hooks: pre-edit: ${messageOf(error)}`);
@@ -114,6 +113,26 @@ type Target = {
   readonly filePath: string;
 };
 
+/** Records the write the tool is about to make, with the content it leaves when that is known. */
+function recordWrite(input: Input, target: Target, content: string | undefined): void {
+  recordWrites(input.sessionId, target.place.checkout, "tool", [
+    { file: target.relativePath, hash: content === undefined ? null : sha256(content) },
+  ]);
+}
+
+/** `recordWrite` where no fixer runs: a file that does not read leaves a content that is not known. */
+function recordPending(input: Input, target: Target): void {
+  let pending: PendingWrite | null = null;
+
+  try {
+    pending = pendingWrite(input.toolName, input.toolInput, target.absolute);
+  } catch (error) {
+    console.error(`agent-hooks: pre-edit: ${messageOf(error)}`);
+  }
+
+  recordWrite(input, target, pending?.content);
+}
+
 async function fixedWrite(
   input: Input,
   config: Config,
@@ -124,13 +143,7 @@ async function fixedWrite(
   const fixers = fixersFor(config, "edit", target.relativePath);
   const pending = pendingWrite(input.toolName, input.toolInput, target.absolute);
 
-  const record = (content: string | undefined): void => {
-    recordWrites(input.sessionId, target.place.checkout, "tool", [
-      { file: target.relativePath, hash: content === undefined ? null : sha256(content) },
-    ]);
-  };
-
-  record(pending?.content);
+  recordWrite(input, target, pending?.content);
 
   if (fixers.length === 0 || pending === null) {
     return ALLOW;
@@ -157,7 +170,7 @@ async function fixedWrite(
     const verdict = rewriteOf(pending, fixed, target, input.toolInput);
 
     if (verdict.kind === "rewrite") {
-      record(fixed);
+      recordWrite(input, target, fixed);
     }
 
     return verdict;
