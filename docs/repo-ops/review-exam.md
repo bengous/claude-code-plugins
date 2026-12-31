@@ -23,7 +23,7 @@ An average review, on the 56 bugs, 38 tuned on and 18 kept aside:
 | Claude Code's `/code-review` alone | 41 | 47 | 10 of 14 | 8 |
 | `/code-review` first, the prompt in force judging what it found: **in force** | 36 | 47 | 8 of 24 | 1 |
 
-- *For nothing*: neither a defect nor a line the repository asks for was behind it. The other stops of a healthy pull request asked for a missing `Owner's call:` line, most of them, or found a defect nobody had reported.
+- *For nothing*: neither a defect nor a line the repository asks for was behind it. The other stops of a healthy pull request found a defect nobody had reported, or asked for a line its body lacked, most of the 16.
 - Two passes of one review differ by up to 6 bugs: a change that moves a score by less shows nothing.
 - The effort `medium` names fewer bugs, 20 of the 38 a review for 24: the effort stays `high`, `xhigh` on a sensitive path.
 - A prompt with its rules taken out stops 12 bugs of the 38, for 19: the exam sees what a rule brings.
