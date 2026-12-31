@@ -119,18 +119,18 @@ const SHIPPED_TEXT_EXTENSIONS = [
 const isShippedText = (path: string) => SHIPPED_TEXT_EXTENSIONS.some((ext) => path.endsWith(ext));
 
 /**
- * Where the missing section's commits start: the last commit that touched the manifest's version. Not
- * `versionCommits`, which throws on a version that is not x.y.z, as the refused one or one before it can be.
+ * Where the missing section's commits start: the commit that set the version before the refused one, whether that one
+ * is committed or not. Not `versionCommits`, which throws on a version that is not x.y.z, as the refused one or one
+ * before it can be.
  */
 async function sinceHint(source: string): Promise<string> {
   const dir = sourceDirOf(source, "marketplace.json");
+  const ofVersion = ['-G"version"', "HEAD", "--", `${dir}/.claude-plugin/plugin.json`];
+  const set = await gitRead(["log", "-2", "--format=%H", ...ofVersion], { cwd: repoRoot });
+  const uncommitted = await gitRead(["diff", "--name-only", ...ofVersion], { cwd: repoRoot });
+  const since = set.split("\n").at(uncommitted === "" ? 1 : 0) ?? "";
 
-  const last = await gitRead(
-    ["log", "-1", "--format=%H", '-G"version"', "HEAD", "--", `${dir}/.claude-plugin/plugin.json`],
-    { cwd: repoRoot },
-  );
-
-  return last === "" ? "" : `; the commits to cover: git log ${last.slice(0, 8)}..HEAD -- ${dir}`;
+  return since === "" ? "" : `; the commits to cover: git log ${since.slice(0, 8)}..HEAD -- ${dir}`;
 }
 
 console.log(`${BOLD}Validating marketplace plugins...${RESET}\n`);

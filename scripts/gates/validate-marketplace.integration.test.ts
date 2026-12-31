@@ -36,14 +36,11 @@ async function commitAll(cwd: string): Promise<string> {
   return (await $`git rev-parse HEAD`.cwd(cwd).text()).slice(0, 8);
 }
 
-/** Commits `version` as plugin-a's. */
-async function commitVersion(cwd: string, version: string): Promise<string> {
+async function writeManifest(cwd: string, version: string, description: string): Promise<void> {
   await writeFile(
     join(cwd, "plugin-a/.claude-plugin/plugin.json"),
-    JSON.stringify({ name: "plugin-a", version, description: "A test plugin" }),
+    JSON.stringify({ name: "plugin-a", version, description }, null, 2),
   );
-
-  return await commitAll(cwd);
 }
 
 /**
@@ -98,24 +95,32 @@ describe("validate-marketplace CLI", () => {
     const tempDir = await setupTestRepo("valid");
     tempDirs.push(tempDir);
     await writeFile(join(tempDir, "plugin-a/CHANGELOG.md"), "## 1.0.0 - 2026-09-26\n\nFirst.\n");
-    await commitAll(tempDir);
+    const first = await commitAll(tempDir);
 
     expect((await runValidation(tempDir)).exitCode).toBe(0);
 
-    const candidate = await commitVersion(tempDir, "2.0.0-rc");
-    const refused = await runValidation(tempDir);
+    await writeManifest(tempDir, "2.0.0-rc", "A test plugin");
+    const refusal = `✗ version 2.0.0-rc is not x.y.z, as plugin-a/CHANGELOG.md's headings are; the commits to cover: git log ${first}..HEAD -- plugin-a\n`;
+    const uncommitted = await runValidation(tempDir);
 
-    expect(refused.exitCode).toBe(1);
-    expect(refused.stdout).toContain(
-      `✗ version 2.0.0-rc is not x.y.z, as plugin-a/CHANGELOG.md's headings are; the commits to cover: git log ${candidate}..HEAD -- plugin-a\n`,
-    );
+    expect(uncommitted.exitCode).toBe(1);
+    expect(uncommitted.stdout).toContain(refusal);
 
-    const final = await commitVersion(tempDir, "2.0.0");
+    const candidate = await commitAll(tempDir);
+    const committed = await runValidation(tempDir);
+
+    expect(committed.exitCode).toBe(1);
+    expect(committed.stdout).toContain(refusal);
+
+    await writeManifest(tempDir, "2.0.0", "A test plugin");
+    await commitAll(tempDir);
+    await writeManifest(tempDir, "2.0.0", "An edit that keeps the version");
+    await commitAll(tempDir);
     const missing = await runValidation(tempDir);
 
     expect(missing.exitCode).toBe(1);
     expect(missing.stdout).toContain('✗ plugin-a/CHANGELOG.md has no "## 2.0.0 - <YYYY-MM-DD>"');
-    expect(missing.stdout).toContain(`git log ${final}..HEAD -- plugin-a\n`);
+    expect(missing.stdout).toContain(`git log ${candidate}..HEAD -- plugin-a\n`);
   });
 
   test("exits 1 for missing required fields", async () => {
