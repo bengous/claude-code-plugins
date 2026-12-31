@@ -1,7 +1,8 @@
 # Claude Meta-Tools Plugin
 
 Meta tooling for Claude Code: agree with Claude on what the work must achieve, write the `/verify`
-that checks what it produced, and keep AI slop out of the product UI it builds.
+that checks what it produced, turn the rules it keeps missing into checks, and keep AI slop out of
+the product UI it builds.
 
 5.0.0 focused this plugin on prompts: instruction-file maintenance, research and
 fact-checking left it for two plugins [since retired](../archive/), `/explain` and
@@ -114,6 +115,42 @@ app, and the bundled `/verify` can record the recipe that worked for it: this sk
 the first and adds what neither does, a goal you agreed to, traps from the product's own
 history and the trial on real bugs. See
 [Run and verify your app](https://code.claude.com/docs/en/skills#run-and-verify-your-app).
+
+### `/shift-left`
+
+A rule in `CLAUDE.md` is a request: nothing happens when it is missed. `/shift-left` finds the ones
+a check could refuse instead, and leaves the others alone. It commits a breach of each rule in a
+throwaway clone, so a rule that only claims to be enforced shows. Then it asks you about the few
+worth a check, one at a time, with a real breach and what the check would cost: a rule you do not
+pick stays text. A check is built once it has refused a real breach, at commit and by the command
+your CI runs. Another agent, which knows nothing of how it was built, then tries to get past it and
+to have it refuse sound work. Last, the rule leaves the text.
+
+```text
+/shift-left                                  # every written rule of the repository
+/shift-left AGENTS.md                        # one file
+/shift-left never edit a merged migration    # one rule
+Fix this and shift left.                     # after you corrected Claude: that mistake alone
+```
+
+Expect most rules to stay text. On this repository, about sixty rules gave three worth asking
+about; sorting them took 25 minutes and roughly 300,000 tokens. The sort alone changes nothing, and
+it is where the skill stops when no one is there to answer.
+
+Its neighbours: the bundled
+[`/doctor prompt-audit`](https://code.claude.com/docs/en/memory#audit-your-instruction-files) finds
+instructions that are outdated or contradict each other, and writes no check.
+[`/code-quality:correct`](../code-quality/) starts from one mistake and knows more about oxlint,
+strict TypeScript and Bun tests. `/verify-creator`, above, checks what people meet in the product,
+not how its code is written.
+
+The name is the advice Lauren Tan gave on 20 December 2026, "whenever you find yourself correcting
+your agent, tell it to 'shift left'"
+([post](https://x.com/poteto/status/2134680206749352047)). Going from the design down to the text,
+and proving a check on a real past mistake, come from the `correct` skill of her
+[pstack](https://github.com/cursor/plugins/tree/main/pstack) (MIT). Keeping the enforced set small
+is the advice of Claude Code's
+[best practices](https://code.claude.com/docs/en/best-practices#enforce-the-rules-that-cant-have-exceptions).
 
 ## License
 
