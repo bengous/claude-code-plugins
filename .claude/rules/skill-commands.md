@@ -1,6 +1,6 @@
 ---
 paths:
-  - "*/skills/**/SKILL.md"
+  - "*/skills/**/*.md"
 ---
 
 # Commands a skill tells the model to run
@@ -14,6 +14,8 @@ recipes in [Skill permissions and prompts](../../docs/plugin-testing/skills.md).
   list. Pass config through the command instead (`git -c key=value ...`).
 - No `$(...)` or backtick substitution: it prompts in `default` mode
   whatever the rule says. Write a literal or a placeholder the model fills.
+- No pipe at the start of a line that follows a `\`: it prompts whatever the
+  rules say. End the line with the pipe.
 - No editor: the session exports `GIT_EDITOR=true`, which beats
   `-c core.editor` and `EDITOR`. Feed text through a file (`-F`, `--body-file`)
   or an `exec` line.

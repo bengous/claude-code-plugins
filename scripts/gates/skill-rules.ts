@@ -109,9 +109,30 @@ function shownCommands(content: string): { line: number; command: string }[] {
   return shown;
 }
 
-/** The example commands of a SKILL.md that prompt as written, whatever `allowed-tools` holds. */
-export function findCommandTraps(content: string): CommandTrap[] {
-  return shownCommands(content).flatMap(({ line, command }) =>
-    trapsOf(command).map((message) => ({ line, message })),
+const LEADING_PIPE_RE = /^[ \t]*\|(?!\|)/u;
+
+/**
+ * The lines ending in `\` before one a pipe opens: Claude Code reads that backslash as part of the
+ * command before it. In any fence, or none: a phase file shows its commands as pseudocode.
+ */
+export function findLeadingPipes(content: string): CommandTrap[] {
+  const lines = content.split("\n");
+
+  return lines.flatMap((text, index) =>
+    text.endsWith("\\") && LEADING_PIPE_RE.test(lines[index + 1] ?? "")
+      ? [
+          {
+            line: index + 1,
+            message: "a pipe after a line break: no allow rule matches. End the line with the pipe",
+          },
+        ]
+      : [],
   );
+}
+
+/** The example commands of a skill's text that prompt as written, whatever `allowed-tools` holds. */
+export function findCommandTraps(content: string): CommandTrap[] {
+  return shownCommands(content)
+    .flatMap(({ line, command }) => trapsOf(command).map((message) => ({ line, message })))
+    .concat(findLeadingPipes(content));
 }

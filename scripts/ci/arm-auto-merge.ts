@@ -3,8 +3,8 @@
 /**
  * Arms GitHub's auto-merge on a pull request against `dev`, with the token of the factory's GitHub App, so that no
  * agent has to remember to. A merge armed by the workflow's own `GITHUB_TOKEN` would start no `push` run of CI on
- * `dev`; one armed by an App does. `auto-merge.yml` runs it from `dev` when a pull request opens, reopens or is
- * marked ready:
+ * `dev`; one armed by an App does. `auto-merge.yml` runs it from `dev` when a pull request becomes one that can be
+ * armed:
  *
  *   bun ./scripts/ci/arm-auto-merge.ts --repo <owner/name> --pull <number> --owner <login>
  *
@@ -177,6 +177,9 @@ export const MERGE =
 /** GitHub's refusal to arm a pull request that can merge now. */
 export const CLEAN_STATUS = "clean status";
 
+/** GitHub's refusal to arm a draft. */
+export const DRAFT_STATUS = "is a draft";
+
 /**
  * Runs a mutation on the pull request, `id`, with the `variables` its query names beside it, and returns GitHub's
  * refusal, `null` when it took it.
@@ -269,6 +272,9 @@ export async function arm(
     const refusal = await mutate(fetch, env.graphql, app, ENABLE_AUTO_MERGE, current.node_id);
 
     if (refusal === null) return `#${pull}: auto-merge armed by the App`;
+
+    // The review's `turn` job runs beside this one, and can turn the pull request back into a draft since it was read.
+    if (refusal.includes(DRAFT_STATUS)) return `#${pull}: left as it is, a draft since it was read`;
 
     // GitHub arms no pull request whose required checks are already green: it merges it now, as auto-merge would.
     if (!refusal.includes(CLEAN_STATUS))

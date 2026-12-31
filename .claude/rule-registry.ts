@@ -239,6 +239,10 @@ export const REGISTRY: Registry = {
       quote: "No `$(...)` or backtick substitution: it prompts in",
       held: ["gate validate-frontmatter"],
     },
+    ebf45142: {
+      quote: "No pipe at the start of a line that follows a `\\`: it",
+      held: ["gate validate-frontmatter"],
+    },
     "2fa0b5a8": {
       quote: "No editor: the session exports `GIT_EDITOR=true`, which",
       prose:

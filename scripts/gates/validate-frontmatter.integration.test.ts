@@ -47,6 +47,17 @@ test("a skill only the user starts needs no Use when clause", async () => {
   expect((await validate(SKILL, skill)).exitCode).toBe(0);
 });
 
+test("a file a skill has Claude read is held to its pipes", async () => {
+  const phase = "p/skills/s/audit.md";
+  const text = "```\nrun `printf x \\\n  | a.ts`\n```\n";
+  const wrong = await validate(phase, text);
+
+  expect(wrong.exitCode).toBe(1);
+  expect(wrong.stdout).toContain("Line 2: a pipe after a line break");
+  expect((await validate(phase, "```\nrun `printf x |\n  a.ts`\n```\n")).exitCode).toBe(0);
+  expect((await validate("p/hooks/notes.md", text)).exitCode).toBe(0);
+});
+
 test("a command is held to its allowed-tools alone", async () => {
   const command = "p/commands/c.md";
 
