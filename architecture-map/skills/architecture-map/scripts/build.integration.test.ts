@@ -174,11 +174,118 @@ test("a tree is measured, its workflow linked, and each step shows its line at t
   const stale = script("build.ts", ...build);
 
   expect(stale.code).toBe(1);
-  expect(stale.out).toContain("the tree has uncommitted changes");
   expect(stale.err).toBe(
     'build: journey "ship", step 2 (scripts/ship.ts -> github/release): scripts/ship.ts no longer says "/releases`"\n',
   );
   expect(existsSync(page)).toBe(false);
+});
+
+const note = (count: number, files: string) =>
+  `  note: ${count} file(s) the page cites have uncommitted changes, so a line may differ at its commit: ${files}`;
+
+test("a page at a commit names the files it cites that changed since, and no other", () => {
+  const top = scratch();
+  // Below the top of its repository, from where git names a file.
+  const tree = join(top, "shop");
+  const page = join(tree, "dist", "map.html");
+  const graph = join(tree, "graph.json");
+  const config = join(tree, "map.config.json");
+  const build = ["--graph", graph, "--config", config, "--root", tree, "--out", page];
+  const paths = ["src/link.ts", "src/step.ts", "src/idle.ts"];
+
+  const git = (...args: readonly string[]) =>
+    Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.test", ...args], {
+      cwd: top,
+      env: ISOLATED,
+    });
+
+  const change = (path: string) => {
+    writeFileSync(join(tree, path), "// Changed.\ngo();\n");
+  };
+
+  const notes = () => {
+    const run = script("build.ts", ...build);
+
+    expect(run.err).toBe("");
+
+    return run.out.split("\n").filter((line) => line.includes("uncommitted"));
+  };
+
+  mkdirSync(join(tree, "src"), { recursive: true });
+
+  for (const path of paths) writeFileSync(join(tree, path), "go();\n");
+  git("init", "-q");
+  git("add", ".");
+  git("commit", "-qm", "shop");
+
+  // The page cites a line of one file by a link, of another by a step, and none of the third.
+  writeFileSync(
+    graph,
+    JSON.stringify({
+      nodes: paths.map((path) => ({ path, size: 1 })),
+      edges: [["src/link.ts", "src/idle.ts", "import", "src/link.ts:1"]],
+    }),
+  );
+  writeFileSync(
+    config,
+    JSON.stringify({
+      source: "https://example.test/blob/{sha}/",
+      journeys: [
+        {
+          id: "go",
+          label: "What goes?",
+          steps: [
+            {
+              from: "src/step.ts",
+              to: "src/idle.ts",
+              say: "It goes.",
+              proof: ["./src/step.ts", "go()"],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  change("src/idle.ts");
+
+  // The graph, the config and, from the second build on, the page itself are not committed.
+  expect(notes()).toEqual([]);
+  expect(notes()).toEqual([]);
+
+  change("src/link.ts");
+
+  expect(notes()).toEqual([note(1, "src/link.ts")]);
+
+  change("src/step.ts");
+
+  expect(notes()).toEqual([note(2, "src/link.ts, src/step.ts")]);
+
+  // A folder no commit holds any more: git would name it alone.
+  git("rm", "-rq", "--cached", "shop/src");
+  git("commit", "-qm", "untrack");
+
+  expect(notes()).toEqual([note(2, "src/link.ts, src/step.ts")]);
+
+  rmSync(page);
+  writeFileSync(join(top, ".git", "index"), "broken");
+
+  const broken = script("build.ts", ...build);
+
+  expect(broken.code).toBe(1);
+  expect(broken.err).toStartWith("build: git status --porcelain");
+  expect(existsSync(page)).toBe(false);
+});
+
+test("a tree outside git builds when no source address asks for its commit", () => {
+  const tree = shipTree();
+  const graph = join(tree, "graph.json");
+
+  writeFileSync(graph, '{"nodes":[],"edges":[]}');
+
+  const run = script("build.ts", "--graph", graph, "--root", tree, "--out", join(tree, "map.html"));
+
+  expect(run.err).toBe("");
+  expect(run.code).toBe(0);
 });
 
 test("a source address at {sha} asks for the tree", () => {
