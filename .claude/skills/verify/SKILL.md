@@ -58,7 +58,7 @@ Scratch files go in a directory `mktemp -d` prints, never in the repository.
 | A hooks module: `todos`, `secret-pane`, `pinpoint`, `atlas`, `griller` | `claude plugin validate <plugin>`, then `claude plugin test <plugin>`. In a project's thread the second answers "hooks modules are turned off here": `run-gates.ts`, in section 2, ran both for each module the change reaches | Both exit 0 |
 | A server or its page: `pinpoint`, `atlas` | Start it as the plugin's `AGENTS.md` or `README.md` says, request the changed route with `curl` | The response the change means |
 | The text of a skill, a command, an agent or a rule | `bun ./scripts/gates/validate-frontmatter.ts --all`, then run once, as written, each command the text tells the model to run that writes nothing outside the clone | The gate exits 0 and each command runs as the text says |
-| A workflow under `.github/workflows/`, or a script one runs against GitHub | Play it on GitHub, in the trial repository, below; `ci.yml` alone runs on the pull request itself | What GitHub shows there is what the change means |
+| A workflow under `.github/workflows/`, or a script one runs against GitHub | Play it on GitHub, in the trial repository, below; of `ci.yml`, only what a green pull request does not run, such as its step for a red `test` | What GitHub shows there is what the change means |
 | Documentation alone | Nothing to run | `none` |
 
 ### On GitHub, in the trial repository
