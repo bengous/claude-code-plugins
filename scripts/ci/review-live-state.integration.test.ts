@@ -395,8 +395,12 @@ describe("a pull request marked ready says what ran in real conditions", () => {
 
 describe("on trial, a change GitHub runs links its run on the `Played:` line", () => {
   const SESSION: Opened = { author: "owner", branch: "fix/recap" };
-  const LINKED = "Played: the recap, https://github.com/acme/trial/actions/runs/52990698624.";
-  const UNLINKED = "Played: nothing, GitHub alone runs it.\n\nSee /actions/runs/52990698624.";
+
+  const LINKED =
+    "Played: the recap, https://github.com/bengous-labs/factory-native-trial/actions/runs/52990698624.";
+
+  const UNLINKED = `Played: nothing, GitHub alone runs it.\n\n${LINKED.replace("Played", "See")}`;
+
   const WARNING = "::warning title=Rule on trial::";
 
   /** What the turn job writes to its run on a pull request marked ready that changes `files`. */
@@ -415,6 +419,8 @@ describe("on trial, a change GitHub runs links its run on the `Played:` line", (
     ".github/workflows/review.yml",
     "scripts/ci/owner-mention.ts",
     ".github/factory/tier.ts",
+    "scripts/release.ts",
+    "scripts/releasing/daily-release.ts",
   ])("warns that the line links no run of %s, and lets the round run", async (file) => {
     expect(await logOf(UNLINKED, ["README.md", file])).toStartWith(WARNING);
     expect(await logOf(UNLINKED, ["README.md", file])).toContain(`a change GitHub runs: ${file}. `);
@@ -431,8 +437,16 @@ describe("on trial, a change GitHub runs links its run on the `Played:` line", (
     expect(await logOf(LINKED, [".github/workflows/review.yml"])).toStartWith("::notice title=");
   });
 
+  test("warns of a run of another repository, such as the pull request's own review", async () => {
+    const own = LINKED.replace("bengous-labs/factory-native-trial", "bengous/claude-code-plugins");
+
+    expect(await logOf(own, [".github/workflows/review.yml"])).toStartWith(WARNING);
+  });
+
   test.each([
     "scripts/ci/owner-mention.test.ts",
+    "scripts/ci/fake-github.ts",
+    "scripts/release.integration.test.ts",
     "scripts/gates/affected.ts",
     "docs/workflows/a.md",
   ])("says nothing of %s, which no workflow runs against GitHub", async (file) => {
