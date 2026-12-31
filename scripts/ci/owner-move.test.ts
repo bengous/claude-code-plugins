@@ -16,6 +16,7 @@ interface Job {
   readonly name?: string;
   readonly env?: Readonly<Record<string, string>>;
   readonly outputs?: Readonly<Record<string, string>>;
+  readonly "timeout-minutes"?: number;
   readonly steps?: readonly Step[];
 }
 
@@ -272,4 +273,35 @@ test("the gate reads the reviewer's step of the review's job by the names review
   expect(lines(mark?.run)).toContain(
     `select(.name == "${read.name}") | .steps[] | select(.name | startswith("Run anthropics/claude-code-action"))`,
   );
+});
+
+// The minutes a gate needs: this repository's waits up to 45 for a review, and the longest of 300 runs took 4 without.
+test.each([
+  [".github/workflows/owner-gate.yml", 45 + 4],
+  ["factory/templates/repo/.github/workflows/owner-gate.yml", 4],
+])(
+  "%s installs a named version of Claude Code, on the lines Renovate reads, and ends past %d minutes and within the hour",
+  async (file, needed) => {
+    const text = await Bun.file(join(import.meta.dir, "../..", file)).text();
+    const workflow: Workflow = parse(text);
+    const job = workflow.jobs["owner-gate"];
+    const install = job?.steps?.find((step) => step.name === "Install Claude Code");
+
+    // The form Renovate's preset `customManagers:githubActionsVersions` finds.
+    expect(text).toMatch(
+      /# renovate: datasource=npm depName=@anthropic-ai\/claude-code\s+CLAUDE_CODE_VERSION: \d+\.\d+\.\d+\n/u,
+    );
+    expect(install?.env?.["CLAUDE_CODE_VERSION"]).toMatch(/^\d+\.\d+\.\d+$/u);
+    expect(install?.run).toBe('npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"');
+    expect(job?.["timeout-minutes"]).toBeGreaterThan(needed);
+    expect(job?.["timeout-minutes"]).toBeLessThanOrEqual(60);
+  },
+);
+
+test("Renovate reads the version of Claude Code the gate installs: its config extends the preset that does", async () => {
+  const renovate: { readonly extends?: readonly string[] } = await Bun.file(
+    join(import.meta.dir, "../../renovate.json"),
+  ).json();
+
+  expect(renovate.extends).toContain("customManagers:githubActionsVersions");
 });
