@@ -359,12 +359,21 @@ describe("render and itemsOf", () => {
         url: "u7",
         head: HEAD,
         reason: "touches .github/",
+        calls: ["on by default, for @all", "no way back"],
         diagrams: [
           { label: "Before" as const, text: DIAGRAM },
           { label: "After" as const, text: "flowchart LR\n  B --> C" },
         ],
       },
-      { number: 8, title: "No diagram", url: "u8", head: OTHER, reason: null, diagrams: [] },
+      {
+        number: 8,
+        title: "No diagram",
+        url: "u8",
+        head: OTHER,
+        reason: null,
+        calls: [],
+        diagrams: [],
+      },
     ],
     merged: [
       { number: 1, title: "Merged", url: "u1", sha: MERGE, calls: ["off by default, for @all"] },
@@ -382,9 +391,15 @@ describe("render and itemsOf", () => {
     expect(body).toContain(
       `**Before**\n\n\`\`\`mermaid\n${DIAGRAM}\n\`\`\`\n\n**After**\n\n\`\`\`mermaid\nflowchart LR\n  B --> C\n\`\`\``,
     );
-    expect(body).toContain("The gate gave no reason.");
+    expect(body).toContain("The gate gave no reason.\n\n`ok` approves it at `def4560`");
     expect(body).toContain("## Merged without you (1)");
     expect(body).toContain("\n  - Your call: off by default, for &#64;all\n");
+  });
+
+  test("what waits shows the choices left to him before the words that approve it", () => {
+    expect(render(listed, "bengous", since)).toContain(
+      "Gate: touches .github/\n\n- Your call: on by default, for &#64;all\n- Your call: no way back\n\n`ok` approves it at `abc1230`",
+    );
   });
 
   test("one word approves the pull requests", () => {
@@ -428,6 +443,7 @@ describe("render and itemsOf", () => {
             url: "u7",
             head: HEAD,
             reason: forged,
+            calls: [forged],
             diagrams: [{ label: null, text: diagram }],
           },
         ],
@@ -555,7 +571,7 @@ const READY = {
   "repos/o/r/pulls?state=open&base=dev": [
     [
       open(6, ["tier:human"]),
-      open(7, ["tier:human"]),
+      open(7, ["tier:human"], { body: `${BODY}\n- Owner's call: off by default` }),
       open(8, ["tier:low"]),
       open(9, ["tier:human"], { draft: true }),
     ],
@@ -613,7 +629,7 @@ describe("brief", () => {
       { kind: "pull", number: 7, sha: HEAD },
       { kind: "merged", number: 1, sha: MERGE },
     ]);
-    expect(body).toContain("Gate: touches .github/");
+    expect(body).toContain("Gate: touches .github/\n\n- Your call: off by default\n");
     expect(body).toContain("Your open issues that wait on `ready`: 1.");
     expect(body).toContain("since 2026-12-02T18:07:00.000Z");
     expect(calls.find((call) => call.includes("PATCH"))).toEqual([

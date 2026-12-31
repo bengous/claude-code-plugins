@@ -139,7 +139,7 @@ function addedSection(
     lines: bullets(
       added.map(({ name, source }) => {
         const linked = `**[${name}](${address}/${source})**`;
-        const description = quote(descriptionAt(repo, head, source));
+        const description = quote(descriptionAt(repo, head, source), Infinity);
 
         return description === "" ? linked : `${linked}: ${description}`;
       }),

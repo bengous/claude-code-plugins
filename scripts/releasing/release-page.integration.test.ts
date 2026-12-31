@@ -149,6 +149,15 @@ To update: in Claude Code, open \`/plugin\`, tab *Marketplaces*, select \`shop\`
     });
   });
 
+  test("gives a new plugin's description whole, however long", () => {
+    const description = `${"Does this and that. ".repeat(30)}Last words.`;
+    write("fresh/.claude-plugin/plugin.json", JSON.stringify({ description }));
+
+    const head = listing("a", "b", "c", "d", "e", "f", "g", "kept", "gone", "lost", "fresh");
+
+    expect(pageOf(repo, { shipped, head, ...FACTS }, [])?.notes).toContain(`: ${description}\n`);
+  });
+
   test("a section with something for the user among internal ones is no internal change", () => {
     const head = listing("a");
 
