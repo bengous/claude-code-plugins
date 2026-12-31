@@ -16,6 +16,7 @@ interface Job {
   readonly name?: string;
   readonly env?: Readonly<Record<string, string>>;
   readonly outputs?: Readonly<Record<string, string>>;
+  readonly "timeout-minutes"?: number;
   readonly steps?: readonly Step[];
 }
 
@@ -273,3 +274,23 @@ test("the gate reads the reviewer's step of the review's job by the names review
     `select(.name == "${read.name}") | .steps[] | select(.name | startswith("Run anthropics/claude-code-action"))`,
   );
 });
+
+test.each([
+  ".github/workflows/owner-gate.yml",
+  "factory/templates/repo/.github/workflows/owner-gate.yml",
+])(
+  "%s installs a named version of Claude Code, on the lines Renovate reads, and has a maximum duration",
+  async (file) => {
+    const text = await Bun.file(join(import.meta.dir, "../..", file)).text();
+    const workflow: Workflow = parse(text);
+    const job = workflow.jobs["owner-gate"];
+    const install = job?.steps?.find((step) => step.name === "Install Claude Code");
+
+    // The form Renovate's `customManagers:githubActionsVersions` finds, which `renovate.json` extends.
+    expect(text).toMatch(
+      /# renovate: datasource=npm depName=@anthropic-ai\/claude-code\s+CLAUDE_CODE_VERSION: \d+\.\d+\.\d+\n/u,
+    );
+    expect(install?.run).toBe('npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"');
+    expect(job?.["timeout-minutes"]).toBeLessThanOrEqual(60);
+  },
+);

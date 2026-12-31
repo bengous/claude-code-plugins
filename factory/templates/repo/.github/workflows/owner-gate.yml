@@ -9,6 +9,7 @@ jobs:
     # The merge queue requires every required check on its merge group; a skipped job reports success.
     if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # The App's key, which only a run on {{BRANCH}} reaches: a workflow a pull request adds runs on its merge ref.
     environment:
       name: factory
@@ -84,7 +85,11 @@ jobs:
       - name: Install Claude Code
         if: steps.tier.outputs.ask == 'true' && github.event.pull_request.head.repo.full_name == github.repository
         continue-on-error: true
-        run: npm install -g @anthropic-ai/claude-code
+        env:
+          # A named version: a release that changes what `claude -p` does reaches the gate through a pull request.
+          # renovate: datasource=npm depName=@anthropic-ai/claude-code
+          CLAUDE_CODE_VERSION: 2.1.358
+        run: npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
       - name: Ask the classifier, once per commit and diff
         id: judge
         if: steps.tier.outputs.ask == 'true' && github.event.pull_request.head.repo.full_name == github.repository
