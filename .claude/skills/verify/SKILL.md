@@ -75,6 +75,16 @@ What the pull request's **Proof** shows: for each situation the change meets, th
 
 `proof.ts` measures from the merge-base with `origin/dev`; `--base <ref>` names another. It copies the given paths into the base's tree and runs `bun test` there and in the working tree: it prints each failure line under its run. A red base whose only failure is an import error, `Cannot find module` or `Export named … not found`, proves no bug: it names a path the copy lacks, or a function the base has under another name. Pass that path too, or name the test whose code the base has with `-t`. A new script or module is red on the base that way alone, and **Proof** says so.
 
+### A reader who did not write it
+
+Its author reads past what it left out. When the change alters code or the text of a skill, a command, an agent or a rule, by more than about twenty lines outside its tests, start one `general-purpose` agent on it, once, with this prompt and nothing of your conversation:
+
+```text
+You did not write the change `git diff --merge-base origin/dev` and `git status` show, "<its title>". Copy the repository first, uncommitted files included (`cp -a`), into a directory `mktemp -d` prints, and work in that copy alone. Play sections 3, 4 and 6 of .claude/skills/verify/SKILL.md on it. Start no agent, fix nothing, read nothing on GitHub. Answer with what to correct, ten lines at most, the most serious first, each with its `path:line`, what is wrong and the run or the reading that shows it: in the code, in a test, in any text of the repository the change makes false, in what the pull request's body owes the owner.
+```
+
+Wait for its answer and check each line yourself: correct the ones that hold, and leave a preference or a case no caller produces. The session's report says what it found and which lines you left. Start no second one: the next reading is the review's.
+
 ## 5. What this cannot show
 
 A panel, a band, a toast, a skill's flow in a live session and anything in Claude Desktop need a live session: the `field-test` skill plays them on the owner's machine, with tmux and the desktop app, which a cloud session has not. Name a change to one of those in the session's report, so the owner plays it.
