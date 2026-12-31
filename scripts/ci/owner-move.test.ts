@@ -275,12 +275,13 @@ test("the gate reads the reviewer's step of the review's job by the names review
   );
 });
 
+// The minutes a gate needs: this repository's waits up to 45 for a review, and the longest of 300 runs took 4 without.
 test.each([
-  ".github/workflows/owner-gate.yml",
-  "factory/templates/repo/.github/workflows/owner-gate.yml",
+  [".github/workflows/owner-gate.yml", 45 + 4],
+  ["factory/templates/repo/.github/workflows/owner-gate.yml", 4],
 ])(
-  "%s installs a named version of Claude Code, on the lines Renovate reads, and has a maximum duration",
-  async (file) => {
+  "%s installs a named version of Claude Code, on the lines Renovate reads, and ends past %d minutes and within the hour",
+  async (file, needed) => {
     const text = await Bun.file(join(import.meta.dir, "../..", file)).text();
     const workflow: Workflow = parse(text);
     const job = workflow.jobs["owner-gate"];
@@ -290,7 +291,9 @@ test.each([
     expect(text).toMatch(
       /# renovate: datasource=npm depName=@anthropic-ai\/claude-code\s+CLAUDE_CODE_VERSION: \d+\.\d+\.\d+\n/u,
     );
+    expect(install?.env?.["CLAUDE_CODE_VERSION"]).toMatch(/^\d+\.\d+\.\d+$/u);
     expect(install?.run).toBe('npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"');
+    expect(job?.["timeout-minutes"]).toBeGreaterThan(needed);
     expect(job?.["timeout-minutes"]).toBeLessThanOrEqual(60);
   },
 );
