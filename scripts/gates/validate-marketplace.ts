@@ -25,9 +25,8 @@ import {
   type PluginJson,
   type ValidationResult,
 } from "../lib/marketplace-validation.ts";
-import { pluginDirAt } from "../lib/plugin-sources.ts";
-import { CHANGELOG, changelogVerdict, versionCommits } from "../releasing/changelog.ts";
-import { commitAt, sourceDirOf, type Version } from "../releasing/check-plugin-bumps.ts";
+import { CHANGELOG, changelogVerdict } from "../releasing/changelog.ts";
+import { sourceDirOf, type Version } from "../releasing/check-plugin-bumps.ts";
 
 // Colors (disabled if not a terminal)
 const isTTY = process.stdout.isTTY;
@@ -119,18 +118,19 @@ const SHIPPED_TEXT_EXTENSIONS = [
 
 const isShippedText = (path: string) => SHIPPED_TEXT_EXTENSIONS.some((ext) => path.endsWith(ext));
 
-/** Where the missing section's commits start: the commit that set the plugin's last committed version. */
-function sinceHint(source: string): string {
-  const repo = pluginDirAt(repoRoot);
-
-  if (repo === null) return "";
-
+/**
+ * Where the missing section's commits start: the commit that set the version before the refused one, whether that one
+ * is committed or not. Not `versionCommits`, which throws on a version that is not x.y.z, as the refused one or one
+ * before it can be.
+ */
+async function sinceHint(source: string): Promise<string> {
   const dir = sourceDirOf(source, "marketplace.json");
-  const last = versionCommits(repo, dir, commitAt(repo, "HEAD")).at(-1);
+  const ofVersion = ['-G"version"', "HEAD", "--", `${dir}/.claude-plugin/plugin.json`];
+  const set = await gitRead(["log", "-2", "--format=%H", ...ofVersion], { cwd: repoRoot });
+  const uncommitted = await gitRead(["diff", "--name-only", ...ofVersion], { cwd: repoRoot });
+  const since = set.split("\n").at(uncommitted === "" ? 1 : 0) ?? "";
 
-  return last === undefined
-    ? ""
-    : `; the commits to cover: git log ${last.commit.slice(0, 8)}..HEAD -- ${dir}`;
+  return since === "" ? "" : `; the commits to cover: git log ${since.slice(0, 8)}..HEAD -- ${dir}`;
 }
 
 console.log(`${BOLD}Validating marketplace plugins...${RESET}\n`);
@@ -229,7 +229,7 @@ for (const mp of marketplace.plugins) {
     if (verdict.passed) {
       pass(verdict.message);
     } else {
-      fail(`${verdict.message}${sinceHint(mp.source)}`);
+      fail(`${verdict.message}${await sinceHint(mp.source)}`);
     }
   }
 

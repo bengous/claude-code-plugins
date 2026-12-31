@@ -26,6 +26,30 @@ async function setupTestRepo(fixtureName: string): Promise<string> {
   return tempDir;
 }
 
+/** Commits everything in the test repo, and returns the commit as the gate prints it. */
+async function commitAll(cwd: string): Promise<string> {
+  await $`git add .`.cwd(cwd).quiet();
+  await $`git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -m change`
+    .cwd(cwd)
+    .quiet();
+
+  return (await $`git rev-parse HEAD`.cwd(cwd).text()).slice(0, 8);
+}
+
+async function writeManifest(cwd: string, version: string, description: string): Promise<void> {
+  await writeFile(
+    join(cwd, "plugin-a/.claude-plugin/plugin.json"),
+    JSON.stringify({ name: "plugin-a", version, description }, null, 2),
+  );
+}
+
+/** An edit that keeps plugin-a's version, beside one that moves the catalog's. */
+async function editBesideVersion(cwd: string, version: string): Promise<void> {
+  await writeManifest(cwd, version, "Another description");
+  const catalog = join(cwd, ".claude-plugin/marketplace.json");
+  await writeFile(catalog, (await Bun.file(catalog).text()).replace("1.0.0", version));
+}
+
 /**
  * Helper to run the validation script in a directory
  */
@@ -74,26 +98,55 @@ describe("validate-marketplace CLI", () => {
     expect(result.stdout).toContain("plugin=1.0.0");
   });
 
-  test("exits 1 for a version its changelog's headings cannot hold", async () => {
+  test("exits 1 for a version its changelog's headings cannot hold, staged or committed", async () => {
     const tempDir = await setupTestRepo("valid");
     tempDirs.push(tempDir);
     await writeFile(join(tempDir, "plugin-a/CHANGELOG.md"), "## 1.0.0 - 2026-09-26\n\nFirst.\n");
-    await $`git add .`.cwd(tempDir).quiet();
-    await $`git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -m first`
-      .cwd(tempDir)
-      .quiet();
+    const first = await commitAll(tempDir);
 
     expect((await runValidation(tempDir)).exitCode).toBe(0);
 
-    await writeFile(
-      join(tempDir, "plugin-a/.claude-plugin/plugin.json"),
-      JSON.stringify({ name: "plugin-a", version: "1.0.0-rc", description: "A test plugin" }),
+    const refusal = `✗ version 2.0.0-rc is not x.y.z, as plugin-a/CHANGELOG.md's headings are; the commits to cover: git log ${first}..HEAD -- plugin-a\n`;
+    await writeManifest(tempDir, "2.0.0-rc", "A test plugin");
+    await $`git add .`.cwd(tempDir).quiet();
+    const staged = await runValidation(tempDir);
+
+    expect(staged.exitCode).toBe(1);
+    expect(staged.stdout).toContain(refusal);
+
+    await commitAll(tempDir);
+    const committed = await runValidation(tempDir);
+
+    expect(committed.exitCode).toBe(1);
+    expect(committed.stdout).toContain(refusal);
+
+    await editBesideVersion(tempDir, "2.0.0-rc");
+
+    expect((await runValidation(tempDir)).stdout).toContain(refusal);
+  });
+
+  test("exits 1 for a version with no section, after one that was not x.y.z", async () => {
+    const tempDir = await setupTestRepo("valid");
+    tempDirs.push(tempDir);
+    await writeFile(join(tempDir, "plugin-a/CHANGELOG.md"), "## 0.9.0 - 2026-09-26\n\nFirst.\n");
+    await commitAll(tempDir);
+
+    // The plugin's first version: no commit set one before it.
+    expect((await runValidation(tempDir)).stdout).toContain(
+      '✗ plugin-a/CHANGELOG.md has no "## 1.0.0 - <YYYY-MM-DD>" section: write it in the commit that sets the version\n',
     );
+
+    await writeManifest(tempDir, "2.0.0-rc", "A test plugin");
+    const candidate = await commitAll(tempDir);
+    await writeManifest(tempDir, "2.0.0", "A test plugin");
+    await commitAll(tempDir);
+    await editBesideVersion(tempDir, "2.0.0");
+    await commitAll(tempDir);
     const result = await runValidation(tempDir);
 
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain(
-      "version 1.0.0-rc is not x.y.z, as plugin-a/CHANGELOG.md's headings are",
+      `✗ plugin-a/CHANGELOG.md has no "## 2.0.0 - <YYYY-MM-DD>" section: write it in the commit that sets the version; the commits to cover: git log ${candidate}..HEAD -- plugin-a\n`,
     );
   });
 
