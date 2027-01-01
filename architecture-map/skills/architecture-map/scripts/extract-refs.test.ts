@@ -74,6 +74,7 @@ describe("commandRefs", () => {
       "run app/tool/__main__.py",
       "run tools/check.py",
     ]);
+    expect(refs("uv run --module app.tool")).toEqual(["run app/tool/__main__.py"]);
     expect(refs("$(PYTHON) -u -m app.tool")).toEqual(["run app/tool/__main__.py"]);
     expect(refs("python -m coverage run -m app.tool")).toEqual(["run app/tool/__main__.py"]);
     expect(refs("cd app && python -m jobs.nightly")).toEqual(["run app/jobs/nightly.py"]);
@@ -183,6 +184,10 @@ test("namedPaths reads whole strings and joined ones, neither imports nor commen
 const link = (files: Record<string, string>) =>
   refLinks(new Map(Object.entries(files)), new Set(Object.keys(files)));
 
+/** A settings file whose server has the name of the module it starts. */
+const moduleServer = (...args: readonly string[]) =>
+  JSON.stringify({ mcpServers: { "app.server": { command: "uv", args } } }, null, 2);
+
 describe("refLinks", () => {
   test("each link shows its line, a start wins over a name, and a comment gives none", () => {
     expect(
@@ -220,14 +225,14 @@ describe("refLinks", () => {
 
   test("python -m shows its line, in a step and in a list of arguments", () => {
     const modules = { "app/server.py": "", "app/jobs/nightly.py": "" };
-    const servers = { "app.server": { command: "python", args: ["-m", "app.server"] } };
 
     expect(
       link({
         ...modules,
         ".github/workflows/nightly.yml":
           "jobs:\n  a:\n    steps:\n      - run: |\n          python -m pytest\n          python -m app.jobs.nightly\n",
-        ".mcp.json": JSON.stringify({ mcpServers: servers }, null, 2),
+        ".mcp.json": moduleServer("run", "-m", "app.server"),
+        "long.json": moduleServer("run", "--module", "app.server"),
       }),
     ).toEqual([
       [
@@ -236,7 +241,8 @@ describe("refLinks", () => {
         "run",
         ".github/workflows/nightly.yml:6",
       ],
-      [".mcp.json", "app/server.py", "run", ".mcp.json:7"],
+      [".mcp.json", "app/server.py", "run", ".mcp.json:8"],
+      ["long.json", "app/server.py", "run", "long.json:8"],
     ]);
   });
 
