@@ -174,7 +174,7 @@ const byOwner = (event: string, label: string) => ({ event, label, login: OWNER,
 test("the gate and the review name the agents' identities, the bot and the cloud account's id", async () => {
   const [gate, read] = await Promise.all([
     jobOf("owner-gate.yml", "owner-gate"),
-    jobOf("review.yml", "read"),
+    jobOf("review.yml", "turn"),
   ]);
 
   expect(gate.env?.["AGENT"]).toBe(AGENT);
@@ -183,24 +183,25 @@ test("the gate and the review name the agents' identities, the bot and the cloud
   expect(read.env?.["CLOUD_AGENT_ID"]).toBe(CLOUD_AGENT_ID);
 });
 
-test("the review action takes the agents' pull request, which it refuses from a bot it is not told of", async () => {
-  const read = await jobOf("review.yml", "read");
+test.each(["look", "read"])(
+  "the review action of the job %s takes the agents' pull request, which it refuses from a bot it is not told of",
+  async (job) => {
+    const reviewer = (await jobOf("review.yml", job)).steps?.find((step) =>
+      step.uses?.startsWith("anthropics/claude-code-action"),
+    );
 
-  const reviewer = read.steps?.find((step) =>
-    step.uses?.startsWith("anthropics/claude-code-action"),
-  );
+    // The action names a bot without its `[bot]`.
+    const allowed = (reviewer?.with?.["allowed_bots"] ?? "").split(",").map((bot) => bot.trim());
 
-  // The action names a bot without its `[bot]`.
-  const allowed = (reviewer?.with?.["allowed_bots"] ?? "").split(",").map((bot) => bot.trim());
-
-  expect(allowed).toContain(AGENT.replace(/\[bot\]$/u, ""));
-  expect(allowed).toContain("renovate");
-});
+    expect(allowed).toContain(AGENT.replace(/\[bot\]$/u, ""));
+    expect(allowed).toContain("renovate");
+  },
+);
 
 test("the agents' pull request starts the classifier and the review, as the owner's own does", async () => {
   const [gate, read] = await Promise.all([
     jobOf("owner-gate.yml", "owner-gate"),
-    jobOf("review.yml", "read"),
+    jobOf("review.yml", "turn"),
   ]);
 
   events();
@@ -228,7 +229,7 @@ test("the agents' pull request starts the classifier and the review, as the owne
 test("the agents' ready label starts no review of a pull request nobody of the owner's opened", async () => {
   const [gate, read] = await Promise.all([
     jobOf("owner-gate.yml", "owner-gate"),
-    jobOf("review.yml", "read"),
+    jobOf("review.yml", "turn"),
   ]);
 
   // Someone who took the cloud account's name is not it: the id says who wrote.

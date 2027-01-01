@@ -9,6 +9,7 @@ Choose the procedure for the task. `AGENTS.md` owns the branch model, `CLAUDE.md
 | Measure the week's frictions of the agent workflow | [Git procedures](repo-ops/git.md#friction-report) |
 | Diagnose a failed hook or CI job; change validation | [Local checks and CI](repo-ops/checks.md) |
 | Read a `flaky` issue, or a test CI passed on its retry | [Flaky tests](repo-ops/checks.md#flaky-tests) |
+| Edit the review's prompt, its model or its effort; read what it catches and misses | [The review's exam](repo-ops/review-exam.md) |
 | Diagnose a server rejection or recover a ruleset | [GitHub branch protections](repo-ops/protections.md) |
 | Inspect plugin synchronization after a merge | [Managed catalog](plugin-testing/catalog.md) |
 | Change what a cloud session can reach, or the tools it runs | [Cloud environment](repo-ops/cloud.md) |
