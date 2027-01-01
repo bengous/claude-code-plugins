@@ -162,6 +162,7 @@ What this repository runs and `factory/templates` does not ship yet, so an insta
 | `owner-brief.yml` | the brief, once a day at the owner's hour, or by the first run after it, and when he asks for one | no |
 | `renovate-red.yml` | a repair issue per red Renovate update | no |
 | `daily-release.yml`, `release-tier.ts` in `owner-gate.yml` | releases the plugins changed since `main`, started by hand or, once switched on, once a day; its pull request waits for the owner's approval, and the gate's reason names what it publishes | no, and none planned: how a repository releases is its own |
+| `tier-trial.yml` | another tier, on trial: it asks what a mistake would cost, holds by rule what judges, approves, publishes or grants rights, and writes its verdict after each merge, where nothing reads it | no: an install gets it once it replaces the classifier here |
 | The brief's decision in `dispatch.yml` and `owner-gate.yml` | the owner's `ok` on his brief approves the pull requests it lists | the label `human-approved` alone |
 | *Whose move* in `owner-gate.yml` | review and classifier on the owner's move; `--renovate` | `tier.ts` takes `--renovate`, no workflow passes it |
 | The `turn` job of `review.yml` | draft and ready carry the turn, a ready whose body has no `Played:` line goes back, a `Played:` line that links no run of a changed workflow gets a warning, `Tour n` counts the rounds, a failed one gives its rank among the three allowed, the fourth failure names the owner | a `live` job that reads the draft state |

@@ -99,6 +99,10 @@ The pre-push hook refuses a push to `main` that leaves a changed plugin unbumped
 
 `bun ./scripts/reports/unplayed.ts`: the pull requests merged in the last 14 days (`--days <n>`) with a `Not played:` line no `Played:` comment answers (`CLAUDE.md`, *Waiting*).
 
+## Another tier, on trial
+
+`tier-trial.yml` writes on each commit of `dev` what another tier would have decided, in a neutral check run `tier-trial` that nothing reads: `scripts/ci/tier-trial.ts` holds its rules. `bun ./scripts/reports/tier-trial.ts`, after `git fetch origin`, counts what it judged and would have freed, and names the later fixes of each freed pull request. It says `ready` at 20 judged and 10 freed with no revert: read those fixes, a defect that was serious, that did not show or that a revert did not undo ends the trial, then propose to the owner the pull request that turns it on. It says `stopped` once a freed pull request was reverted.
+
 ## Friction report
 
 `bun ./scripts/reports/friction-report.ts`, after a `git fetch origin`, on the workstation only: the week's frictions of the agent workflow, each beside the audit's average per 7 days (`BASELINE` in the script).

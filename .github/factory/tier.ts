@@ -229,6 +229,9 @@ const GLOB_CHARS = /[*?[]/u;
 
 const CLOSING_DIFF = /<\/(diff)/giu;
 
+/** A JSON schema `claude -p` holds its answer to. */
+export type Schema = Readonly<Record<string, unknown>>;
+
 const SCHEMA = {
   type: "object",
   properties: {
@@ -709,11 +712,17 @@ export function promptOf(diff: string): string {
   return `<diff>\n${diff.replaceAll(CLOSING_DIFF, "<\\/$1")}\n</diff>`;
 }
 
+/** The answer of `claude -p` under a schema, and the model that gave it, null when its output does not say. */
+export interface Structured {
+  readonly answer: Record<string, unknown>;
+  readonly model: string | null;
+}
+
 /**
  * The answer in `claude -p --output-format json`'s output: its result message, alone or the last of the array a
  * `verbose` setting prints, carries the schema's answer in `structured_output` and the model in `modelUsage`.
  */
-export function answerOf(stdout: string): Answer {
+export function structuredOf(stdout: string): Structured {
   let output: unknown;
 
   try {
@@ -740,6 +749,15 @@ export function answerOf(stdout: string): Answer {
 
   if (!isRecord(answer)) throw new Error("claude -p answered without structured_output");
 
+  const usage = result["modelUsage"];
+  const models = isRecord(usage) ? Object.keys(usage) : [];
+
+  return { answer, model: models.length === 1 ? (models[0] ?? null) : null };
+}
+
+/** The classifier's answer in `claude -p`'s output. */
+export function answerOf(stdout: string): Answer {
+  const { answer, model } = structuredOf(stdout);
   const tier = TIERS.find((known) => known === answer["tier"]);
 
   if (tier === undefined) {
@@ -750,14 +768,15 @@ export function answerOf(stdout: string): Answer {
 
   if (reason === "") throw new Error("the classifier gave no reason");
 
-  const usage = result["modelUsage"];
-  const models = isRecord(usage) ? Object.keys(usage) : [];
-
-  return { tier, reason, model: models.length === 1 ? (models[0] ?? null) : null };
+  return { tier, reason, model };
 }
 
 /** No tool, hook, MCP server, settings file or saved session: the system prompt, the schema and the diff alone. */
-export function claudeArgs(model: string, system: string): readonly string[] {
+export function claudeArgs(
+  model: string,
+  system: string,
+  schema: Schema = SCHEMA,
+): readonly string[] {
   return [
     "claude",
     "-p",
@@ -766,7 +785,7 @@ export function claudeArgs(model: string, system: string): readonly string[] {
     "--output-format",
     "json",
     "--json-schema",
-    JSON.stringify(SCHEMA),
+    JSON.stringify(schema),
     "--tools",
     "",
     "--no-session-persistence",
@@ -816,29 +835,34 @@ async function outputOf(
   return { stdout, stderr, code: child.signalCode === null ? code : null };
 }
 
-export const askClaude: Ask = async (model, system, prompt) => {
-  // A private empty directory: a CLAUDE.md planted in the shared tmpdir would be read.
-  const cwd = mkdtempSync(join(tmpdir(), "tier-"));
+/** Asks `claude -p` for an answer that fits `schema`, and kills it after `timeout` milliseconds. */
+export function askUnder(schema: Schema, timeout: number): Ask {
+  return async (model, system, prompt) => {
+    // A private empty directory: a CLAUDE.md planted in the shared tmpdir would be read.
+    const cwd = mkdtempSync(join(tmpdir(), "tier-"));
 
-  try {
-    const { stdout, stderr, code } = await outputOf(
-      claudeArgs(model, system),
-      cwd,
-      prompt,
-      CLAUDE_TIMEOUT_MS,
-    );
+    try {
+      const { stdout, stderr, code } = await outputOf(
+        claudeArgs(model, system, schema),
+        cwd,
+        prompt,
+        timeout,
+      );
 
-    if (code === null) {
-      throw new Error(`claude -p gave no answer within ${CLAUDE_TIMEOUT_MS / 1000} s`);
+      if (code === null) {
+        throw new Error(`claude -p gave no answer within ${timeout / 1000} s`);
+      }
+
+      if (code !== 0) throw new Error(`claude -p exited ${code}: ${(stderr || stdout).trim()}`);
+
+      return stdout;
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
     }
+  };
+}
 
-    if (code !== 0) throw new Error(`claude -p exited ${code}: ${(stderr || stdout).trim()}`);
-
-    return stdout;
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
-};
+export const askClaude: Ask = askUnder(SCHEMA, CLAUDE_TIMEOUT_MS);
 
 const withoutSecret: Ask = () =>
   Promise.reject(new Error("the secret CLAUDE_CODE_OAUTH_TOKEN is not set"));
