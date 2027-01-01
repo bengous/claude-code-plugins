@@ -14,7 +14,8 @@
  * - A plugin's directory: the release, which the owner approves (`released` in `tier.json`).
  * - The rest, a lint setting or a single check included: two readings of Opus, which see those files' diff alone and
  *   answer `tier-trial.prompt.md`. The code draws the verdict from their answers (`isEasy`), and one reading that
- *   hesitates, or fails, holds the change. A dependency update of Renovate is read by no one, as under the gate.
+ *   hesitates, or fails, holds the change. A dependency update of Renovate is freed unread, the root's too, which the
+ *   gate holds: `test` judges it.
  *
  * The verdict is a neutral check run on the commit, `tier-trial`, which `scripts/reports/tier-trial.ts` counts. It
  * holds the answers, not the sentence that explains them: the repository is public.
@@ -278,6 +279,9 @@ export function answerOf(stdout: string): Answer {
 
 const wordsOf = ({ harm, seen, undo }: Answer): string => `${harm}, ${seen}, ${undo}`;
 
+/** One reading: Claude Code, held to the trial's answers. */
+export const askTrial: Ask = askUnder(SCHEMA, TIMEOUT_MS);
+
 /** The trial's verdict on the change: a rule's, or the one its readings give. */
 export async function judge(
   change: Change,
@@ -480,12 +484,7 @@ if (import.meta.main) {
   if (merged === null) {
     console.log(`${commit}: no pull request wrote it`);
   } else {
-    const verdict = await judge(
-      changeOf(cwd, commit),
-      gitTree(cwd),
-      merged.update,
-      askUnder(SCHEMA, TIMEOUT_MS),
-    );
+    const verdict = await judge(changeOf(cwd, commit), gitTree(cwd), merged.update, askTrial);
 
     console.log(await record(ghCli, { repo, commit }, merged, verdict));
   }
