@@ -18,9 +18,9 @@
  *
  * On a brief, an issue labelled `brief` that `github-actions[bot]` opened, a first word of `ACCEPT` approves the pull
  * requests; each `#<number>` the comment names leaves that one waiting. The brief's body can be edited, so a pull
- * request counts only when GitHub, read now, shows it as the brief would have listed it: it still waits on the owner
- * alone (`waitsOnLabel`) at the head the brief lists, and its newest `test`, `review` and `owner-gate` ended before the
- * brief was posted. The brief's body then ends with what he decided.
+ * request counts only when GitHub, read now, shows it as the brief would have listed it: at the head the brief lists,
+ * it waits on the owner alone (`waitsOnLabel`) both now and by the checks that had ended when the brief was posted. The
+ * brief's body then ends with what he decided, and with what he takes back.
  *
  * On a pull request, a comment of his may ask for a change, so only a word of `ACCEPT` alone approves (`isBare`), its
  * checks ended or not, as his label does. It holds for the head he could see: one GitHub received after he wrote is not
