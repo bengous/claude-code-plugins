@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify repo setup: mise → lefthook → hooks → submodules
+# Verify repo setup: mise → its tools → lefthook's hooks
 # Usage: ./setup-check.sh [--quiet]
 # Exit 0 if OK, exit 1 if setup needed (prints instructions)
 set -euo pipefail

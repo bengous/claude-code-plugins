@@ -26,7 +26,7 @@
  * nothing to list is not posted. A posted brief mentions him once, says how his comment approves the pull requests
  * (`owner-decision.ts`), and closes the previous one. Each item ends with a marker,
  * `<!-- brief:<kind> <number> [<sha>] -->`, which `itemsOf` reads back. Nothing of a pull request's code runs:
- * everything is read through GitHub's REST API, and the titles are quoted so none mentions.
+ * everything is read through GitHub's API, and the titles are quoted so none mentions.
  */
 
 import { $ } from "bun";

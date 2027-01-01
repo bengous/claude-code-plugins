@@ -122,7 +122,7 @@ describe("blockMessage", () => {
     expect(msg).toContain("sed -i");
   });
 
-  // hook-patterns.md: a PreToolUse hook writes to stderr, which Claude reads.
+  // A PreToolUse hook writes to stderr, which Claude reads.
   // Naming the escape hatch there teaches the model to reach for it.
   test("keeps the escape hatch out of what the model reads", () => {
     expect(blockMessage("sed -i")).not.toContain("SETTINGS_BYPASS");

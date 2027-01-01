@@ -289,7 +289,10 @@ export async function decide(
   return lines;
 }
 
-/** Whether an `APPROVAL` check run on the head names a comment of the owner's that approves the pull request there. */
+/**
+ * The comment of the owner's that an `APPROVAL` check run on the head names and that approves the pull request there,
+ * if any.
+ */
 export async function gate(
   gh: Gh,
   repo: string,

@@ -90,8 +90,6 @@ interface Fixture {
   readonly head: string;
 }
 
-/** What the fake `gh` answers on an endpoint: the open pull requests, the commits of #7 or the
- * statuses of a commit. */
 /** An event of #7, as the issue events endpoint gives it. */
 interface IssueEvent {
   readonly event: string;
@@ -107,6 +105,7 @@ interface IssueComment {
   readonly created_at: string;
 }
 
+/** What the fake `gh` answers on an endpoint. */
 type Answer =
   | readonly { readonly number: number }[]
   | readonly Commit[]
