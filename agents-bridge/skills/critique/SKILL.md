@@ -22,8 +22,8 @@ better path when one exists. Not a rubber stamp, not reflexive contrarianism.
 - You said "not bad, right?" and actually want the honest answer.
 - A decision has real forks and one outside viewpoint would de-risk it.
 
-NOT for reviewing local git changes: use the `codex` skill with its `audit` role
-and name the diff in the prompt. A proposal usually lives in the conversation,
+NOT for reviewing local git changes: use the `codex` skill, whose *When to use*
+says what to name in the prompt. A proposal usually lives in the conversation,
 not on disk, so a diff-based review would miss it.
 
 ## Workflow
