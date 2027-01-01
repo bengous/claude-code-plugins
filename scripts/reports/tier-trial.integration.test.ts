@@ -30,14 +30,26 @@ function merge(subject: string, files: Readonly<Record<string, string>>): string
 
 const verdicts = new Map<string, string>();
 
+/** The body of the pull request a commit merged. */
+const bodies = new Map<string, string>();
+
 const by = (slug: string, external_id: string) => ({ external_id, app: { slug } });
 
 const github: Gh = (args) => {
   const path = args[1] ?? "";
+  const sha = path.split("/")[4] ?? "";
+
+  if (path.endsWith("/pulls")) {
+    return Promise.resolve(
+      JSON.stringify([
+        { number: 99, merge_commit_sha: sha, title: "revert", body: bodies.get(sha) ?? null },
+      ]),
+    );
+  }
 
   if (!path.includes("/check-runs")) return Promise.resolve("o/r\n");
 
-  const id = verdicts.get(path.split("/")[4] ?? "");
+  const id = verdicts.get(sha);
 
   return Promise.resolve(
     JSON.stringify({
@@ -84,30 +96,62 @@ test("a commit reads against its parent, a renamed file under both its names", (
   expect(routeOf(change, gitTree(repo), false)).toMatchObject({ tier: "human" });
 });
 
-test("the report counts the verdicts, names the later fixes of a freed change, and stops at a revert", async () => {
-  judged(merge("docs: say three (#3)", { "docs/c.md": "three\n" }), 3, "human", "low");
+test("the report counts the verdicts and names the later fixes of a freed change", async () => {
+  const c = "one\ntwo\nthree\n";
+
+  judged(merge("docs: count (#3)", { "docs/c d.md": c }), 3, "human", "low");
   judged(merge("docs: say four (#4)", { "docs/d.md": "four\n" }), 4, "low", "low");
-  merge("fix(docs): say 3 (#5)", { "docs/c.md": "3\n" });
-  merge("docs: no fix, same line (#6)", { "docs/c.md": "iii\n" });
+  merge("fix(docs): say 2 (#5)", { "docs/c d.md": "one\n2\nthree\n" });
+  merge("fix(docs): start at zero (#6)", { "docs/c d.md": "zero\none\n2\nthree\n" });
+  merge("docs: no fix, same line (#7)", { "docs/c d.md": "zero\nI\n2\nthree\n" });
+  merge("fix(docs): another page (#8)", { "docs/d.md": "4\n" });
 
   expect(await report(github, repo)).toEqual({
     code: 0,
     text: [
       "Trial running: it takes 20 judged and 10 freed.",
-      "Merged without the owner: 1 of 3 (33 %) under the gate, 2 of 3 (67 %) with the trial.",
-      "2 commit(s) since it began hold no verdict under today's rules.",
+      "Merged without the owner: 1 of 3 (33 %) under the gate, 2 of 3 (67 %) with the trial added to it.",
+      "4 commit(s) since it began hold no verdict under today's rules.",
       "",
-      "Freed: docs: say three (#3)",
-      "  - its lines rewritten by fix(docs): say 3 (#5)",
+      "Freed: docs: count (#3)",
+      "  - touched by fix(docs): say 2 (#5)",
+      "  - touched by fix(docs): start at zero (#6)",
     ].join("\n"),
   });
+});
 
-  merge('Revert "docs: say three (#3)" (#7)', { "docs/c.md": "" });
+test("a fix of a test or of a changelog beside a freed change is none of it", async () => {
+  judged(
+    merge("test: a page (#9)", { "a.test.ts": "1\n", "x/CHANGELOG.md": "1\n" }),
+    9,
+    "human",
+    "low",
+  );
+  merge("fix(docs): its test (#10)", { "a.test.ts": "2\n", "x/CHANGELOG.md": "2\n" });
+
+  expect((await report(github, repo)).text).toEndWith("Freed: test: a page (#9)");
+});
+
+test.each<readonly [string, string, (sha: string) => string]>([
+  ["GitHub's button", 'Revert "docs: a page"', () => "Reverts o/r#20"],
+  ["a commit's name", "revert(docs): take it back", (sha) => `This reverts commit ${sha}.`],
+])("a revert by %s stops the trial", async (_, title, body) => {
+  const sha = merge("docs: a page (#20)", { "docs/e.md": `${title}\n` });
+
+  judged(sha, 20, "human", "low");
+
+  expect((await report(github, repo)).text).toStartWith("Trial running");
+
+  const revert = merge(`${title} (#21)`, { "docs/e.md": "" });
+
+  bodies.set(revert, body(sha));
 
   const { text } = await report(github, repo);
 
   expect(text).toStartWith("Trial stopped");
-  expect(text).toContain('  - reverted by Revert "docs: say three (#3)" (#7)');
+  expect(text).toContain(`  - reverted by ${title} (#21)`);
+
+  verdicts.delete(sha);
 });
 
 test("a checkout whose dev holds no trial says so", async () => {

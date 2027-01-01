@@ -9,11 +9,12 @@
  * `tier-trial.yml` runs it on each push to `dev`, in a checkout of the commit and its parent. The trial asks what a
  * mistake in the change would cost, never whether the change holds one. Each file goes through one of three doors:
  *
- * - `HELD`, what judges, approves, publishes, grants rights or instructs an agent, and what those files import: the
+ * - `HELD`, what approves, merges, publishes, grants rights or instructs an agent, and what those files import: the
  *   owner. So does a plugin's manifest or the catalog, when more than its words changes.
  * - A plugin's directory: the release, which the owner approves (`released` in `tier.json`).
- * - The rest: two readings of Opus, which see those files' diff alone and answer `tier-trial.prompt.md`. The code
- *   draws the verdict from their answers (`isEasy`), and one reading that hesitates, or fails, holds the change.
+ * - The rest, a lint setting or a single check included: two readings of Opus, which see those files' diff alone and
+ *   answer `tier-trial.prompt.md`. The code draws the verdict from their answers (`isEasy`), and one reading that
+ *   hesitates, or fails, holds the change. A dependency update of Renovate is read by no one, as under the gate.
  *
  * The verdict is a neutral check run on the commit, `tier-trial`, which `scripts/reports/tier-trial.ts` counts. It
  * holds the answers, not the sentence that explains them: the repository is public.
@@ -118,9 +119,23 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
-/** The rules of the trial in one digest: a verdict given under other rules counts for nothing in the report. */
+/** The settings of the trial in one digest: a verdict given under others counts for nothing in the report. */
 export const RULES = digestOf(
-  JSON.stringify([MODEL, READINGS, LINE_CAP, HELD, TESTS, [...WORDS], PROMPT]),
+  JSON.stringify([
+    MODEL,
+    READINGS,
+    LINE_CAP,
+    DIFF_MAX,
+    HELD,
+    TESTS,
+    [...WORDS],
+    [...MAJOR],
+    SCHEMA,
+    HARMS.flatMap((harm) =>
+      SEEN.flatMap((seen) => UNDO.map((undo) => isEasy({ harm, seen, undo }))),
+    ),
+    PROMPT,
+  ]),
 );
 
 /** What a mistake in the change would cost, how it would come to light, and what a revert puts right. */
@@ -144,7 +159,7 @@ export interface Merged {
   readonly pr: number;
   /** The gate's tier, as its label shows it; null when the pull request carries none. */
   readonly gate: Tier | null;
-  /** A dependency update of Renovate, neither a major nor a replacement. */
+  /** A dependency update whose every commit is Renovate's own, neither a major nor a replacement. */
   readonly update: boolean;
 }
 
@@ -250,7 +265,9 @@ function oneOf<T extends string>(
 }
 
 export function answerOf(stdout: string): Answer {
-  const { answer } = structuredOf(stdout);
+  const { answer, model } = structuredOf(stdout);
+
+  if (model !== MODEL) throw new Error(`${model ?? "an unnamed model"} answered, not ${MODEL}`);
 
   return {
     harm: oneOf(HARMS, answer, "harm"),
@@ -357,28 +374,53 @@ export function changeOf(cwd: string, commit: string): Change {
 /** A pull request of `GET /repos/{repo}/commits/{sha}/pulls`, the fields read here. */
 interface ApiPull {
   readonly number: number;
+  readonly title: string;
+  readonly body: string | null;
   readonly merge_commit_sha: string | null;
   readonly user: { readonly login: string } | null;
   readonly labels: readonly { readonly name: string }[];
 }
 
-/** The pull request whose merge wrote `commit`, or null when none did. */
-export async function mergedBy(gh: Gh, repo: string, commit: string): Promise<Merged | null> {
+/** The pull request whose merge wrote `commit`, as GitHub holds it, or null when none did. */
+export async function pullOf(gh: Gh, repo: string, commit: string): Promise<ApiPull | null> {
   // SAFETY: GET /repos/{repo}/commits/{sha}/pulls returns pull requests, whose documented shape holds ApiPull's fields.
   const pulls = JSON.parse(
     await gh(["api", `repos/${repo}/commits/${commit}/pulls`]),
   ) as readonly ApiPull[];
 
-  const pull = pulls.find(({ merge_commit_sha }) => merge_commit_sha === commit);
+  return pulls.find(({ merge_commit_sha }) => merge_commit_sha === commit) ?? null;
+}
 
-  if (pull === undefined) return null;
+const RENOVATE = "renovate[bot]";
+
+/** What the trial reads of the pull request whose merge wrote `commit`, or null when none did. */
+export async function mergedBy(gh: Gh, repo: string, commit: string): Promise<Merged | null> {
+  const pull = await pullOf(gh, repo, commit);
+
+  if (pull === null) return null;
 
   const labels = new Set(pull.labels.map(({ name }) => name));
+
+  // Anyone with write access can push to a branch Renovate opened.
+  const ownCommits = async (): Promise<boolean> => {
+    const authors = await gh([
+      "api",
+      "--paginate",
+      `repos/${repo}/pulls/${pull.number}/commits?per_page=100`,
+      "--jq",
+      ".[].author.login",
+    ]);
+
+    return authors
+      .trim()
+      .split("\n")
+      .every((login) => login === RENOVATE);
+  };
 
   return {
     pr: pull.number,
     gate: labels.has("tier:low") ? "low" : labels.has("tier:human") ? "human" : null,
-    update: pull.user?.login === "renovate[bot]" && MAJOR.isDisjointFrom(labels),
+    update: pull.user?.login === RENOVATE && MAJOR.isDisjointFrom(labels) && (await ownCommits()),
   };
 }
 

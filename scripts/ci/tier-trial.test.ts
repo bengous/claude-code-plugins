@@ -75,6 +75,12 @@ describe("the door a change takes", () => {
     ["atlas/hooks/hooks.json"],
     ["github-flow/skills/pr/SKILL.md"],
     [".gitattributes"],
+    ["lefthook.yml"],
+    ["renovate.json"],
+    [".mcp.json"],
+    ["git-sweep/scripts/sweep.ts"],
+    ["factory/templates/repo/CLAUDE.md"],
+    ["factory/scripts/github.ts"],
     ["scripts/lib/bump.ts"],
   ])("%s waits for the owner, a change of a plugin beside it or not", (path) => {
     expect(routed([file(path)])).toBe("human");
@@ -156,13 +162,13 @@ test.each<readonly [Answer["harm"], Answer["seen"], Answer["undo"], boolean]>([
 /** What a reading prints: an answer of the schema, or one that only looks like it. */
 type Printed = Partial<Answer> | { readonly seen: string; readonly why?: string };
 
-const printed = (answer: Printed | undefined): string =>
+const printed = (answer: Printed | undefined, model: string = MODEL): string =>
   JSON.stringify({
     type: "result",
     subtype: "success",
     is_error: false,
     structured_output: answer,
-    modelUsage: { [MODEL]: {} },
+    modelUsage: { [model]: {} },
   });
 
 /** A model that gives `answers` in turn, and the prompts it was sent. */
@@ -207,6 +213,20 @@ describe("the readings", () => {
     expect(failed).toEqual({ tier: "human", reason: "no verdict: no token", answers: [] });
   });
 
+  test("another model's answer holds it", async () => {
+    const other = await verdict(() => Promise.resolve(printed(EASY, "claude-other")));
+
+    expect(other.reason).toBe(`no verdict: claude-other answered, not ${MODEL}`);
+  });
+
+  test("a diff past what a reading takes holds it, unread", async () => {
+    const { ask, prompts } = asked();
+    const change = { ...changed([file("README.md")]), diff: () => "x".repeat(400_001) };
+
+    expect((await judge(change, TREE, false, ask)).tier).toBe("human");
+    expect(prompts).toEqual([]);
+  });
+
   test("a change a rule decides asks no model", async () => {
     const { ask, prompts } = asked();
 
@@ -231,10 +251,11 @@ const pull = (login: string, labels: readonly string[], merge_commit_sha = SHA) 
   labels: labels.map((name) => ({ name })),
 });
 
+/** A GitHub that answers `pulls`, whose commits `authors` wrote. */
 const answering =
-  (pulls: readonly unknown[]): Gh =>
-  () =>
-    Promise.resolve(JSON.stringify(pulls));
+  (pulls: readonly unknown[], authors = "renovate[bot]\n"): Gh =>
+  (args) =>
+    Promise.resolve(args.includes("--paginate") ? authors : JSON.stringify(pulls));
 
 describe("GitHub", () => {
   test("the pull request a commit merged, with the gate's tier", async () => {
@@ -244,7 +265,14 @@ describe("GitHub", () => {
     expect(await read("owner", ["tier:human"])).toEqual({ pr: 7, gate: "human", update: false });
     expect(await read("renovate[bot]", ["tier:low"])).toEqual({ pr: 7, gate: "low", update: true });
     expect(await read("renovate[bot]", ["major"])).toEqual({ pr: 7, gate: null, update: false });
+    expect(await read("renovate[bot]", ["replacement"])).toMatchObject({ update: false });
     expect(await mergedBy(answering([]), "o/r", SHA)).toBeNull();
+  });
+
+  test("an update someone else pushed to is read like any change", async () => {
+    const gh = answering([pull("renovate[bot]", ["tier:low"])], "renovate[bot]\nowner\n");
+
+    expect(await mergedBy(gh, "o/r", SHA)).toMatchObject({ update: false });
   });
 
   test("the verdict is one neutral check run, without the model's sentence", async () => {

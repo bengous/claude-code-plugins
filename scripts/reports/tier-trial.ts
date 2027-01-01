@@ -7,19 +7,19 @@
  *
  * It reads `origin/dev` as it is, `git fetch origin` first, and the verdicts on its commits since the trial began. A
  * freed pull request is one the gate held for the owner and the trial would have merged. For each it names the later
- * fixes that rewrote its lines, for a reader to say what the defect cost: whether it was serious, whether it showed,
- * whether a revert undid it. One that was reverted stops the trial, and the gate's rule stands. Verdicts given under
- * other rules than today's (`RULES`) are left out: a new prompt starts a new count.
+ * fixes that touched its lines, or the line beside them, for a reader to say what the defect cost: whether it was
+ * serious, whether it showed, whether a revert undid it. One that was reverted stops the trial, and the gate's rule
+ * stands. Verdicts given under other rules than today's (`RULES`) are left out: a new prompt starts a new count.
  *
  * `ready` means enough was judged and freed with no revert. Turning the trial on is the owner's, in a pull request of
- * its own, which keeps the same stop.
+ * its own, which keeps the same stop. The trial frees what the gate holds and holds nothing the gate lets through.
  */
 
-import { revertsOf, type Tier } from "../../.github/factory/tier.ts";
+import { type Reverts, revertsOf, type Tier } from "../../.github/factory/tier.ts";
 import { gitReadSync } from "../../tools/platform/git.ts";
 import { messageOf } from "../../tools/platform/pure.ts";
 import type { Gh } from "../ci/owner-mention.ts";
-import { CHECK, RULES } from "../ci/tier-trial.ts";
+import { CHECK, pullOf, RULES } from "../ci/tier-trial.ts";
 import { ghCli } from "../releasing/ci-wait.ts";
 
 /** How many pull requests the trial judges, and frees, before it may be turned on. */
@@ -33,19 +33,19 @@ const CONCURRENCY = 8;
 
 const EXTERNAL_ID = /^(\d+) (low|human|none) (low|human) ([0-9a-f]+)$/u;
 
-const FIX = /^(?:fix|revert)\b/iu;
+const FIX = /^fix\b/iu;
 
-const REVERT = /^revert\b/iu;
+/** The gate reads a revert by the same word in the title. */
+const REVERT = /\brevert\b/iu;
 
 const HUNK = /^@@ -(\d+)(?:,(\d+))? /u;
 
-/** Files whose lines a fix rewrites without correcting what put them there. */
+/** Files whose lines a fix touches without correcting what put them there. */
 const ASIDE = /\.test\.tsx?$|\.lock$|(?:^|\/)CHANGELOG\.md$|^archive\//u;
 
 interface Commit {
   readonly sha: string;
   readonly subject: string;
-  readonly body: string;
 }
 
 /** What the trial said of a commit's pull request. */
@@ -81,15 +81,13 @@ function commitsIn(cwd: string): readonly Commit[] {
 
   if (began === undefined || began === "") throw new Error(`${DEV} does not hold ${TRIAL}`);
 
-  return gitReadSync(["log", "--reverse", "--format=%H%x1f%s%x1f%b%x1e", `${began}..${DEV}`], {
-    cwd,
-  })
-    .split("\u001E")
-    .flatMap((entry) => {
-      const [sha = "", subject = "", body = ""] = entry.trim().split("\u001F");
-
-      return sha === "" ? [] : [{ sha, subject, body }];
-    });
+  return gitReadSync(["log", "--reverse", "--format=%H %s", `${began}..${DEV}`], { cwd })
+    .split("\n")
+    .flatMap((line) =>
+      line === ""
+        ? []
+        : [{ sha: line.slice(0, line.indexOf(" ")), subject: line.slice(line.indexOf(" ") + 1) }],
+    );
 }
 
 /** A check run of `GET /repos/{repo}/commits/{sha}/check-runs`, the fields read here. */
@@ -122,18 +120,19 @@ async function judgedOn(gh: Gh, { sha, subject }: Commit): Promise<Judged | null
   return null;
 }
 
-/** The commits that wrote the lines `sha` rewrites or removes, the files of `ASIDE` left out. */
-function rewrittenBy(cwd: string, sha: string): ReadonlySet<string> {
+/** The commits that wrote the lines `sha` touches and the one on each side, the files of `ASIDE` left out. */
+function touchedBy(cwd: string, sha: string): ReadonlySet<string> {
   const ranges = new Map<string, string[]>();
   let file = "";
 
   const diff = gitReadSync(
-    ["-c", "core.quotePath=false", "diff", "-U0", "-M", "--diff-filter=MRD", `${sha}^`, sha],
+    ["-c", "core.quotePath=false", "diff", "-U1", "-M", "--diff-filter=MRD", `${sha}^`, sha],
     { cwd },
   );
 
   for (const line of diff.split("\n")) {
-    if (line.startsWith("--- a/")) file = line.slice("--- a/".length);
+    // git ends a name that holds a space with a tab.
+    if (line.startsWith("--- a/")) file = line.slice("--- a/".length).replace(/\t$/u, "");
 
     const [, from, count = "1"] = HUNK.exec(line) ?? [];
 
@@ -151,46 +150,57 @@ function rewrittenBy(cwd: string, sha: string): ReadonlySet<string> {
   );
 }
 
+/** What a commit whose title says it reverts undid: its pull request's body names it, the squash leaves that blank. */
+async function undoneBy(gh: Gh, repo: string, { sha, subject }: Commit): Promise<Reverts> {
+  if (!REVERT.test(subject)) return { prs: [], commits: [] };
+
+  const pull = await pullOf(gh, repo, sha);
+
+  return revertsOf(pull?.title ?? subject, pull?.body ?? "", repo);
+}
+
 /** Each freed pull request, with the later commits that touched what it brought. */
-function freedOf(
+async function freedOf(
+  gh: Gh,
   cwd: string,
   repo: string,
   commits: readonly Commit[],
   judged: readonly Judged[],
-): readonly Freed[] {
+): Promise<readonly Freed[]> {
   const freed = judged.filter(({ gate, trial }) => gate === "human" && trial === "low");
 
   if (freed.length === 0) return [];
 
-  const later = commits.flatMap((commit, at) =>
-    FIX.test(commit.subject)
-      ? [
-          {
-            at,
-            subject: commit.subject,
-            undone: revertsOf(commit.subject, commit.body, repo),
-            rewritten: rewrittenBy(cwd, commit.sha),
-          },
-        ]
-      : [],
+  const later = await Promise.all(
+    commits.flatMap((commit, at) =>
+      FIX.test(commit.subject) || REVERT.test(commit.subject)
+        ? [
+            undoneBy(gh, repo, commit).then((undone) => ({
+              at,
+              subject: commit.subject,
+              undone,
+              touched: touchedBy(cwd, commit.sha),
+            })),
+          ]
+        : [],
+    ),
   );
 
-  return freed.map((item) => {
-    const from = commits.findIndex(({ sha }) => sha === item.sha);
+  return freed.map((judgement) => {
+    const from = commits.findIndex(({ sha }) => sha === judgement.sha);
     const reverts: string[] = [];
     const fixes: string[] = [];
 
-    for (const { at, subject, undone, rewritten } of later) {
+    for (const { at, subject, undone, touched } of later) {
       const undoes =
-        undone.prs.includes(item.pr) || undone.commits.some((sha) => item.sha.startsWith(sha));
+        undone.prs.includes(judgement.pr) ||
+        undone.commits.some((sha) => judgement.sha.startsWith(sha));
 
-      if (at <= from) continue;
-
-      if (REVERT.test(subject) && undoes) reverts.push(subject);
-      else if (rewritten.has(item.sha)) fixes.push(subject);
+      if (at > from && undoes) reverts.push(subject);
+      else if (at > from && touched.has(judgement.sha)) fixes.push(subject);
     }
 
-    return { judged: item, fixes, reverts };
+    return { judged: judgement, fixes, reverts };
   });
 }
 
@@ -208,13 +218,13 @@ function render(commits: number, judged: readonly Judged[], freed: readonly Free
 
   return [
     `Trial ${SAID[standingOf(judged.length, freed)]}.`,
-    `Merged without the owner: ${count(alone)} under the gate, ${count(alone + freed.length)} with the trial.`,
+    `Merged without the owner: ${count(alone)} under the gate, ${count(alone + freed.length)} with the trial added to it.`,
     `${commits - judged.length} commit(s) since it began hold no verdict under today's rules.`,
     ...freed.flatMap(({ judged: item, fixes, reverts }) => [
       "",
       `Freed: ${item.subject}`,
       ...reverts.map((subject) => `  - reverted by ${subject}`),
-      ...fixes.map((subject) => `  - its lines rewritten by ${subject}`),
+      ...fixes.map((subject) => `  - touched by ${subject}`),
     ]),
   ].join("\n");
 }
@@ -240,7 +250,7 @@ export async function report(
 
     return {
       code: 0,
-      text: render(commits.length, judged, freedOf(cwd, repo, commits, judged)),
+      text: render(commits.length, judged, await freedOf(gh, cwd, repo, commits, judged)),
     };
   } catch (error) {
     return { code: 1, text: `tier-trial: ${messageOf(error)}` };
