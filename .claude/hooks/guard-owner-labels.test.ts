@@ -57,6 +57,18 @@ describe("guard-owner-labels denies an agent's owner move", () => {
   });
 
   test.each([
+    "gh pr comment 12 --body ok",
+    'gh pr comment 12 --body "OK, merge it"',
+    "gh issue comment 40 -b 'oui'",
+    "gh api repos/o/n/issues/12/comments -f body=ok",
+    'gh api -X POST repos/o/n/issues/12/comments -f body="yes"',
+    "gh api repos/o/n/issues/12/comments -f 'body=ok'",
+    'cd /tmp && gh pr comment 12 --body "ok"',
+  ])("the approval said in a comment: %s", (command) => {
+    expect(refusal(command)).toContain("a comment that opens with ok is the owner's to write");
+  });
+
+  test.each([
     ["ready", "gh issue create --title t --body b \\\n  --label ready"],
     ["needs-human", "gh api \\\n  -X DELETE repos/o/n/issues/12/labels/needs-human"],
     [
@@ -165,6 +177,12 @@ describe("guard-owner-labels lets through what makes none of the owner's moves",
     "gh label edit tier:human --description 'Waits for the owner'",
     "gh pr close 12 -c 'Replaced: gh pr edit 13 --add-label human-approved is the owner one'",
     "gh api -X PUT repos/o/n/rulesets/9 --input ruleset.json",
+    'gh pr comment 12 --body "Fixed in abc1234: the ok is read once"',
+    'gh pr comment 12 --body "okay-ish names are gone"',
+    "gh api repos/o/n/pulls/12/comments/99/replies -f body='Ok, renamed in abc1234'",
+    'gh issue close 40 --comment "ok"',
+    'git commit -m "feat: deny gh pr comment 12 --body ok"',
+    "gh api repos/o/n/issues/12/comments --jq '.[] | select(.body == \"ok\")'",
   ])("%s", (command) => {
     expect(refusal(command)).toBeNull();
   });

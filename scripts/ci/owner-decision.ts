@@ -1,23 +1,34 @@
 #!/usr/bin/env bun
 
 /**
- * The owner's answer on his brief (`owner-brief.ts`): one comment approves the pull requests it lists. `dispatch.yml`
- * runs this from `dev` on each comment on a brief, and `owner-gate.yml` runs its `gate` on each pull request:
+ * The owner's `ok`, worth his `human-approved` label on a pull request: a comment on his brief (`owner-brief.ts`)
+ * approves the pull requests it lists, and so does his label put on the brief; a comment on a pull request approves
+ * that one, a release's included. `dispatch.yml` runs this from `dev` on each of them, and `owner-gate.yml` runs its
+ * `gate` on each pull request:
  *
  *   bun ./scripts/ci/owner-decision.ts decide --repo <owner/name> --owner <login> --comment <id>
+ *   bun ./scripts/ci/owner-decision.ts decide --repo <owner/name> --owner <login> --label <brief>
  *   bun ./scripts/ci/owner-decision.ts gate --repo <owner/name> --owner <login> --pr <number> --head <sha>
  *
- * `decide` reads the comment and acts only when the owner wrote it with no app (an agent writes with his account,
- * through the Claude GitHub App), on an issue labelled `brief` that `github-actions[bot]` opened. A first word
- * of `ACCEPT` approves the pull requests; each `#<number>` the comment names leaves that one waiting. The brief's body
- * can be edited, so a pull request counts only when GitHub, read now, shows it as the brief would have listed it: it
- * still waits on the owner alone (`waitsOnLabel`) at the head the brief lists, and its newest `test`, `review` and
- * `owner-gate` ended before the brief was posted. It gets an `APPROVAL` check run on that head, from `github-actions`,
- * naming the comment, and the factory's App puts `RESTART_LABEL` on it, whose `labeled` event starts a new run of its
- * owner gate, as `dev` holds it, which verifies the comment.
+ * `decide` acts only on what the owner wrote with no app (an agent writes with his account, through the Claude GitHub
+ * App). What it approves gets an `APPROVAL` check run on its head, from `github-actions`, naming the comment or the
+ * label, and the factory's App puts `RESTART_LABEL` on it, whose `labeled` event starts a new run of its owner gate, as
+ * `dev` holds it, which verifies what the check run names.
  *
- * The brief's body then ends with what the comment decided. `gate` exits 0 when an `APPROVAL` check run on the
- * head names a comment that, read again, still approves that pull request at that head on a brief that lists it.
+ * On a brief, an issue labelled `brief` that `github-actions[bot]` opened, a first word of `ACCEPT` approves the pull
+ * requests; each `#<number>` the comment names leaves that one waiting. The brief's body can be edited, so a pull
+ * request counts only when GitHub, read now, shows it as the brief would have listed it: it still waits on the owner
+ * alone (`waitsOnLabel`) at the head the brief lists, and its newest `test`, `review` and `owner-gate` ended before the
+ * brief was posted. The brief's body then ends with what he decided.
+ *
+ * On a pull request, a comment of his may ask for a change, so only a word of `ACCEPT` alone approves (`isBare`), its
+ * checks ended or not, as his label does. It holds for the head he could see: one GitHub received after he wrote is not
+ * approved (`sawHead`).
+ *
+ * An `ok` that approves nothing, or leaves a pull request of the brief unapproved, gets a reply that says why.
+ *
+ * `gate` exits 0 when an `APPROVAL` check run on the head names a comment or a label that, read again, still approves
+ * that pull request at that head.
  */
 
 import { $ } from "bun";
@@ -27,6 +38,7 @@ import { ACCEPT, type ApiIssue } from "./owner-brief.ts";
 import {
   ACTIONS_APP,
   APPROVAL,
+  APPROVED_LABEL,
   type ApiCheckRun,
   type ApiCheckRunPage,
   type ApiPull,
@@ -37,6 +49,7 @@ import {
   itemsOf,
   newestOf,
   pagesOf,
+  stateOf,
   waitsOnLabel,
 } from "./owner-mention.ts";
 
@@ -52,6 +65,22 @@ export interface ApiDecisionComment {
   readonly performed_via_github_app: { readonly slug: string } | null;
 }
 
+/** An event of an issue as `GET /repos/{repo}/issues/events/{id}` returns it, the fields read here. */
+export interface ApiLabelEvent {
+  readonly id: number;
+  readonly event: string;
+  readonly created_at: string;
+  readonly label?: { readonly name: string };
+  readonly actor: { readonly login: string } | null;
+  readonly performed_via_github_app: { readonly slug: string } | null;
+  readonly issue: { readonly url: string; readonly html_url: string };
+}
+
+/** What the owner did: a comment, or `human-approved` put on an issue, read as a comment there that says `ok`. */
+export interface Gesture extends ApiDecisionComment {
+  readonly kind: "comment" | "label";
+}
+
 /** A brief as `GET /repos/{repo}/issues/{n}` returns it, the fields read here. */
 export interface ApiBrief extends ApiIssue {
   readonly body: string | null;
@@ -60,6 +89,15 @@ export interface ApiBrief extends ApiIssue {
 /** A pull request as `GET /repos/{repo}/pulls/{n}` returns it, the fields read here. */
 export interface ApiListedPull extends Pick<ApiPull, "number" | "draft" | "head" | "labels"> {
   readonly state: string;
+  readonly base: { readonly ref: string; readonly repo: { readonly default_branch: string } };
+}
+
+/** The runs of a workflow as `GET /repos/{repo}/actions/workflows/{file}/runs` returns them, the fields read here. */
+export interface ApiWorkflowRuns {
+  readonly workflow_runs: readonly {
+    readonly head_branch: string | null;
+    readonly created_at: string;
+  }[];
 }
 
 /** A check run with the `external_id` its creator gave it: the `APPROVAL` run carries the comment's id. */
@@ -73,12 +111,23 @@ export interface Answer {
   readonly left: readonly number[];
 }
 
+/** What a comment says itself, the lines it quotes aside. */
+const saidIn = (body: string | null): string =>
+  (body ?? "").replaceAll(/^[ \t]*>.*$/gmu, "").trim();
+
 export function answerOf(body: string | null): Answer {
-  const text = (body ?? "").trim();
+  const text = saidIn(body);
   const first = /^\p{L}+/u.exec(text)?.[0].toLowerCase() ?? "";
   const left = [...new Set([...text.matchAll(/#(\d+)/gu)].map((match) => Number(match[1])))];
 
   return { accepts: ACCEPT.includes(first), left };
+}
+
+/** Whether the comment says one word of `ACCEPT` and nothing more: `Ok.` does, `ok?` and `ok, but rename it` do not. */
+export function isBare(body: string | null): boolean {
+  const words = saidIn(body).match(/[\p{L}\p{N}]+|\?/gu) ?? [];
+
+  return words.length === 1 && answerOf(body).accepts;
 }
 
 /** Whether the owner wrote the comment himself: under his login, and through no app, as an agent of his writes. */
@@ -96,14 +145,26 @@ export function isBrief(issue: ApiIssue): boolean {
 }
 
 /** What the comment does to one pull request: approved, left waiting by name, or not as the brief listed it. */
-export type Verdict = "accepted" | "left" | "stale" | "late";
+export type Verdict = "accepted" | "left" | "already" | "stale" | "late";
+
+/** The words of `ACCEPT`, as a reply quotes them. */
+const WORDS = ACCEPT.map((word) => `\`${word}\``).join(", ");
 
 const CHECKS = ["test", "review", "owner-gate"];
 
 /**
+ * Whether the owner approved the head these check runs are on: by an `ok`, whose gate may still run, or by his label,
+ * which the gate tells from one an agent put.
+ */
+const isApproved = (pull: ApiListedPull, runs: readonly ApiCheckRun[]): boolean =>
+  stateOf(APPROVAL, runs) === "completed/success" ||
+  (pull.labels.some((label) => label.name === APPROVED_LABEL) &&
+    stateOf("owner-gate", runs) === "completed/success");
+
+/**
  * A pull request the brief lists at `item.sha`: accepted when it waits on the owner alone at that head now and its
- * checks had all ended there before the brief was posted, so the brief listed it. `stale` when it moved or no
- * longer waits, `late` when it waited only after the brief was posted.
+ * checks had all ended there before the brief was posted, so the brief listed it. `already` when he approved that head
+ * before, `stale` when it moved or no longer waits, `late` when it waited only after the brief was posted.
  */
 export function judgePull(
   item: Item,
@@ -113,6 +174,10 @@ export function judgePull(
   answer: Answer,
 ): Verdict {
   if (answer.left.includes(item.number)) return "left";
+
+  if (pull.head.sha === item.sha && !waitsOnLabel(pull, runs) && isApproved(pull, runs)) {
+    return "already";
+  }
 
   if (pull.state !== "open" || pull.head.sha !== item.sha || !waitsOnLabel(pull, runs)) {
     return "stale";
@@ -137,31 +202,41 @@ export interface Judged {
 const WHAT: Readonly<Record<Verdict, string>> = {
   accepted: "Approved at the head listed",
   left: "Refused, left waiting",
+  already: "Approved already",
   stale: "Not approved: it moved or no longer waits on you",
   late: "Not approved: it waited on you only after this brief",
 };
 
-/** The section the brief's body ends with once the comment decided: no marker, so `itemsOf` reads none of it. */
-export function decisionOf(comment: ApiDecisionComment, judged: readonly Judged[]): string {
-  const lines = [`## Decision of [your comment](${comment.html_url})`, ""];
-
-  for (const verdict of ["accepted", "left", "stale", "late"] as const) {
+/** A line per verdict, with its pull requests. */
+const verdictLines = (judged: readonly Judged[], verdicts: readonly Verdict[]): string[] =>
+  verdicts.flatMap((verdict) => {
     const numbers = judged.flatMap((one) =>
       one.verdict === verdict ? [`#${one.item.number}`] : [],
     );
 
-    if (numbers.length > 0) lines.push(`- ${WHAT[verdict]}: ${numbers.join(", ")}`);
-  }
+    return numbers.length > 0 ? [`- ${WHAT[verdict]}: ${numbers.join(", ")}`] : [];
+  });
 
-  for (const one of judged) {
-    if (one.unstarted !== undefined && one.unstarted !== null) {
-      lines.push(
-        `- #${one.item.number}: its owner gate did not start again, so it stays red and comes back in the next brief: ${one.unstarted}`,
-      );
-    }
-  }
+const unstartedLines = (judged: readonly Judged[]): string[] =>
+  judged.flatMap((one) =>
+    one.unstarted === undefined || one.unstarted === null
+      ? []
+      : [
+          `- #${one.item.number}: its owner gate did not start again, so it stays red and comes back in the next brief: ${one.unstarted}`,
+        ],
+  );
 
-  return lines.join("\n");
+/** The section the brief's body ends with once the owner decided: no marker, so `itemsOf` reads none of it. */
+export function decisionOf(
+  gesture: Pick<Gesture, "kind" | "html_url">,
+  judged: readonly Judged[],
+): string {
+  return [
+    `## Decision of [your ${gesture.kind}](${gesture.html_url})`,
+    "",
+    ...verdictLines(judged, ["accepted", "left", "already", "stale", "late"]),
+    ...unstartedLines(judged),
+  ].join("\n");
 }
 
 async function json<T>(gh: Gh, path: string): Promise<T> {
@@ -178,19 +253,118 @@ async function runsOf(gh: Gh, repo: string, sha: string): Promise<ApiApprovalRun
   ).flatMap((page) => page.check_runs);
 }
 
-/** The brief the comment is on, `null` when the issue is no brief. */
-async function briefOf(
+/** The comment, or the event that put `human-approved` on an issue, `null` for any other event. */
+async function gestureOf(
   gh: Gh,
   repo: string,
-  comment: ApiDecisionComment,
-): Promise<ApiBrief | null> {
-  const number = /\/issues\/(\d+)$/u.exec(comment.issue_url)?.[1];
+  id: number,
+  kind: Gesture["kind"],
+): Promise<Gesture | null> {
+  if (kind === "comment") {
+    return {
+      kind,
+      ...(await json<ApiDecisionComment>(gh, `repos/${repo}/issues/comments/${id}`)),
+    };
+  }
+
+  const event = await json<ApiLabelEvent>(gh, `repos/${repo}/issues/events/${id}`);
+
+  return event.event === "labeled" && event.label?.name === APPROVED_LABEL
+    ? {
+        kind,
+        id,
+        html_url: `${event.issue.html_url}#event-${id}`,
+        issue_url: event.issue.url,
+        created_at: event.created_at,
+        body: ACCEPT[0] ?? null,
+        user: event.actor,
+        performed_via_github_app: event.performed_via_github_app,
+      }
+    : null;
+}
+
+/** The `external_id` of an `APPROVAL` check run, which names what approved the head: `gesturedBy` reads it back. */
+const markOf = ({ kind, id }: Gesture): string => (kind === "label" ? `label ${id}` : `${id}`);
+
+async function gesturedBy(
+  gh: Gh,
+  repo: string,
+  mark: string | null | undefined,
+): Promise<Gesture | null> {
+  const [, label, id] = /^(label )?(\d+)$/u.exec(mark ?? "") ?? [];
+
+  return id === undefined
+    ? null
+    : await gestureOf(gh, repo, Number(id), label === undefined ? "comment" : "label");
+}
+
+/** The event that put `human-approved` on the issue last, `null` when it is off. */
+async function labelEventOf(gh: Gh, repo: string, issue: number): Promise<number | null> {
+  const last = (
+    await pagesOf<Omit<ApiLabelEvent, "issue">[]>(
+      gh,
+      `repos/${repo}/issues/${issue}/events?per_page=100`,
+    )
+  )
+    .flat()
+    .findLast(
+      ({ event, label }) =>
+        (event === "labeled" || event === "unlabeled") && label?.name === APPROVED_LABEL,
+    );
+
+  return last?.event === "labeled" ? last.id : null;
+}
+
+/** The issue the gesture is on: a brief, or a pull request a comment is on; `null` for any other. */
+async function placeOf(gh: Gh, repo: string, gesture: Gesture): Promise<ApiBrief | null> {
+  const number = /\/issues\/(\d+)$/u.exec(gesture.issue_url)?.[1];
 
   if (number === undefined) return null;
 
   const issue = await json<ApiBrief>(gh, `repos/${repo}/issues/${number}`);
+  const onPull = issue.pull_request !== undefined && gesture.kind === "comment";
 
-  return isBrief(issue) ? issue : null;
+  return onPull || isBrief(issue) ? issue : null;
+}
+
+/**
+ * Whether the pull request was at its head when the owner wrote: GitHub had created a run of its owner gate there, which
+ * each push to a pull request starts. GitHub dates a run itself; a commit carries the date its author gave it.
+ */
+async function sawHead(
+  gh: Gh,
+  repo: string,
+  { head }: Pick<ApiListedPull, "head">,
+  gesture: Gesture,
+): Promise<boolean> {
+  const { workflow_runs } = await json<ApiWorkflowRuns>(
+    gh,
+    `repos/${repo}/actions/workflows/owner-gate.yml/runs?head_sha=${head.sha}&per_page=100`,
+  );
+
+  return workflow_runs.some(
+    (run) =>
+      run.head_branch === head.ref && new Date(run.created_at) <= new Date(gesture.created_at),
+  );
+}
+
+/** Answers the gesture where it was made. */
+async function reply(
+  gh: Gh,
+  repo: string,
+  issue: number,
+  gesture: Gesture,
+  what: string,
+): Promise<void> {
+  await gh([
+    "api",
+    "-X",
+    "POST",
+    `repos/${repo}/issues/${issue}/comments`,
+    "--silent",
+    "-f",
+    `body=[This ${gesture.kind}](${gesture.html_url}) ${what}`,
+  ]);
 }
 
 /**
@@ -200,30 +374,182 @@ async function briefOf(
  */
 export type Restart = (pr: number) => Promise<void>;
 
-/** Acts on the owner's comment on his brief, and says what it did. */
+/** Marks the head as approved by the gesture and starts its owner gate again: why it did not start, `null` when it did. */
+async function approve(
+  gh: Gh,
+  restart: Restart,
+  repo: string,
+  gesture: Gesture,
+  { number, sha }: { readonly number: number; readonly sha: string },
+  place: string,
+): Promise<string | null> {
+  await gh([
+    "api",
+    "-X",
+    "POST",
+    `repos/${repo}/check-runs`,
+    "--silent",
+    "-f",
+    `name=${APPROVAL}`,
+    "-f",
+    `head_sha=${sha}`,
+    "-f",
+    "status=completed",
+    "-f",
+    "conclusion=success",
+    "-f",
+    `external_id=${markOf(gesture)}`,
+    "-f",
+    `output[title]=Approved by ${gesture.user?.login ?? ""} on ${place}`,
+    "-f",
+    `output[summary]=${gesture.html_url}`,
+  ]);
+
+  try {
+    await restart(number);
+
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+/** Acts on the owner's comment, or on the event of his label on a brief, and says what it did. */
 export async function decide(
   gh: Gh,
   restart: Restart,
   repo: string,
   owner: string,
   id: number,
+  kind: Gesture["kind"] = "comment",
 ): Promise<readonly string[]> {
-  const comment = await json<ApiDecisionComment>(gh, `repos/${repo}/issues/comments/${id}`);
+  const gesture = await gestureOf(gh, repo, id, kind);
+  const what = `${kind} ${id}`;
 
-  if (!isOwners(comment, owner)) {
-    return [`comment ${id}: not written by ${owner} without an app`];
+  if (gesture === null || gesture.user?.login !== owner) return [`${what}: not ${owner}'s`];
+
+  if (!answerOf(gesture.body).accepts) {
+    return [`${what}: its first word is none of ${ACCEPT.join(", ")}`];
   }
 
-  const answer = answerOf(comment.body);
+  const place = await placeOf(gh, repo, gesture);
 
-  if (!answer.accepts) {
-    return [`comment ${id}: its first word is none of ${ACCEPT.join(", ")}`];
+  if (place === null) return [`${what}: on no brief and no pull request`];
+
+  if (!isOwners(gesture, owner)) {
+    const app = gesture.performed_via_github_app?.slug ?? "";
+
+    await reply(
+      gh,
+      repo,
+      place.number,
+      gesture,
+      `approves nothing: it came through the app \`${app}\`, as an agent's does, and only what ${owner} posts on GitHub without an app approves.`,
+    );
+
+    return [`${what}: not written by ${owner} without an app`];
   }
 
-  const brief = await briefOf(gh, repo, comment);
+  return place.pull_request === undefined
+    ? await decideOnBrief(gh, restart, repo, place, gesture)
+    : [await decideOnPull(gh, restart, repo, place.number, gesture)];
+}
 
-  if (brief === null) return [`comment ${id}: not on a brief`];
+/** Acts on the owner's `human-approved` on his brief. */
+export async function decideOnLabel(
+  gh: Gh,
+  restart: Restart,
+  repo: string,
+  owner: string,
+  brief: number,
+): Promise<readonly string[]> {
+  const event = await labelEventOf(gh, repo, brief);
 
+  return event === null
+    ? [`#${brief}: ${APPROVED_LABEL} is off`]
+    : await decide(gh, restart, repo, owner, event, "label");
+}
+
+/** Why an `ok` on the pull request approves nothing, `null` when it approves it as the owner's label would. */
+async function refusalOn(
+  gh: Gh,
+  repo: string,
+  pull: ApiListedPull,
+  gesture: Gesture,
+): Promise<string | null> {
+  const labels = pull.labels.map((label) => label.name);
+  const trunk = pull.base.repo.default_branch;
+
+  if (!isBare(gesture.body)) {
+    return `it says more than ${WORDS}. One of these words alone approves a pull request, or the label \`${APPROVED_LABEL}\``;
+  }
+
+  if (pull.state !== "open") return "this pull request is no longer open";
+
+  if (pull.base.ref !== trunk) {
+    return `this pull request is against \`${pull.base.ref}\`, and only one against \`${trunk}\` waits on an approval`;
+  }
+
+  if (labels.includes("needs-human")) {
+    return "the factory stopped this pull request. It waits on a comment that says what to do, then on `needs-human` off, and on an approval after that";
+  }
+
+  if (!(await sawHead(gh, repo, pull, gesture))) {
+    return `its last commit, \`${pull.head.sha.slice(0, 7)}\`, reached GitHub after it. Approve it again once you have seen that commit`;
+  }
+
+  // Until the owner gate has ended on the head, its tier label may still be an earlier head's.
+  return labels.includes("tier:low") &&
+    stateOf("owner-gate", await runsOf(gh, repo, pull.head.sha)).startsWith("completed/")
+    ? "a `tier:low` pull request waits on no approval. It merges by itself once it is ready and green, or by your hand when its auto-merge is off, as on a major update"
+    : null;
+}
+
+/** Acts on the owner's `ok` on a pull request. */
+async function decideOnPull(
+  gh: Gh,
+  restart: Restart,
+  repo: string,
+  number: number,
+  gesture: Gesture,
+): Promise<string> {
+  const pull = await json<ApiListedPull>(gh, `repos/${repo}/pulls/${number}`);
+  const refusal = await refusalOn(gh, repo, pull, gesture);
+
+  if (refusal !== null) {
+    await reply(gh, repo, number, gesture, `approves nothing: ${refusal}.`);
+
+    return `#${number}: not approved, ${refusal}`;
+  }
+
+  const { sha } = pull.head;
+  const unstarted = await approve(gh, restart, repo, gesture, { number, sha }, "its pull request");
+
+  if (unstarted !== null) {
+    await reply(
+      gh,
+      repo,
+      number,
+      gesture,
+      `approves \`${sha.slice(0, 7)}\`, but its owner gate did not start again, so it stays red until you add \`${APPROVED_LABEL}\`: ${unstarted}`,
+    );
+  }
+
+  return approvedLine(number, sha, unstarted);
+}
+
+const approvedLine = (number: number, sha: string, unstarted: string | null): string =>
+  `#${number}: approved at ${sha}, ${unstarted === null ? "its owner gate starts again" : `its owner gate did not start again: ${unstarted}`}`;
+
+/** Acts on the owner's `ok` on his brief. */
+async function decideOnBrief(
+  gh: Gh,
+  restart: Restart,
+  repo: string,
+  brief: ApiBrief,
+  gesture: Gesture,
+): Promise<readonly string[]> {
+  const answer = answerOf(gesture.body);
   const posted = new Date(brief.created_at);
   const judged: Judged[] = [];
   const lines: string[] = [];
@@ -231,49 +557,39 @@ export async function decide(
   for (const item of itemsOf(brief.body ?? "")) {
     if (item.kind !== "pull" || item.sha === null) continue;
 
-    const pull = await json<ApiListedPull>(gh, `repos/${repo}/pulls/${item.number}`);
-    const verdict = judgePull(item, pull, await runsOf(gh, repo, item.sha), posted, answer);
+    const { number, sha } = item;
+    const pull = await json<ApiListedPull>(gh, `repos/${repo}/pulls/${number}`);
+    const verdict = judgePull(item, pull, await runsOf(gh, repo, sha), posted, answer);
 
     if (verdict !== "accepted") {
       judged.push({ item, verdict });
-      lines.push(`#${item.number}: ${verdict}`);
+      lines.push(`#${number}: ${verdict}`);
       continue;
     }
 
-    await gh([
-      "api",
-      "-X",
-      "POST",
-      `repos/${repo}/check-runs`,
-      "--silent",
-      "-f",
-      `name=${APPROVAL}`,
-      "-f",
-      `head_sha=${item.sha}`,
-      "-f",
-      "status=completed",
-      "-f",
-      "conclusion=success",
-      "-f",
-      `external_id=${comment.id}`,
-      "-f",
-      `output[title]=Approved by ${owner} on brief #${brief.number}`,
-      "-f",
-      `output[summary]=${comment.html_url}`,
-    ]);
-
-    let unstarted: string | null = null;
-
-    try {
-      await restart(item.number);
-    } catch (error) {
-      unstarted = error instanceof Error ? error.message : String(error);
-    }
+    const unstarted = await approve(
+      gh,
+      restart,
+      repo,
+      gesture,
+      { number, sha },
+      `brief #${brief.number}`,
+    );
 
     judged.push({ item, verdict, unstarted });
-    lines.push(
-      `#${item.number}: approved at ${item.sha}, ${unstarted === null ? "its owner gate starts again" : `its owner gate did not start again: ${unstarted}`}`,
+    lines.push(approvedLine(number, sha, unstarted));
+  }
+
+  if (judged.length === 0) {
+    await reply(
+      gh,
+      repo,
+      brief.number,
+      gesture,
+      "approves nothing: this brief lists no pull request that waits on you.",
     );
+
+    return [`#${brief.number}: lists no pull request that waits`];
   }
 
   await gh([
@@ -283,8 +599,21 @@ export async function decide(
     `repos/${repo}/issues/${brief.number}`,
     "--silent",
     "-f",
-    `body=${brief.body ?? ""}\n\n${decisionOf(comment, judged)}`,
+    `body=${brief.body ?? ""}\n\n${decisionOf(gesture, judged)}`,
   ]);
+
+  // The body tells no one it changed: what he approved and did not get is worth a comment.
+  const missed = [...verdictLines(judged, ["stale", "late"]), ...unstartedLines(judged)];
+
+  if (missed.length > 0) {
+    await reply(
+      gh,
+      repo,
+      brief.number,
+      gesture,
+      `does not approve all this brief lists:\n\n${missed.join("\n")}`,
+    );
+  }
 
   return lines;
 }
@@ -298,34 +627,38 @@ export async function gate(
   head: string,
 ): Promise<string | null> {
   const marks = (await runsOf(gh, repo, head)).filter(
-    (run) =>
-      run.name === APPROVAL &&
-      run.app?.slug === ACTIONS_APP &&
-      run.conclusion === "success" &&
-      /^\d+$/u.test(run.external_id ?? ""),
+    (run) => run.name === APPROVAL && run.app?.slug === ACTIONS_APP && run.conclusion === "success",
   );
 
   for (const mark of marks) {
-    const comment = await json<ApiDecisionComment>(
-      gh,
-      `repos/${repo}/issues/comments/${mark.external_id ?? ""}`,
-    );
+    const gesture = await gesturedBy(gh, repo, mark.external_id);
 
-    const answer = answerOf(comment.body);
+    if (gesture === null || !isOwners(gesture, owner)) continue;
 
-    if (!isOwners(comment, owner) || !answer.accepts || answer.left.includes(pr)) continue;
+    const answer = answerOf(gesture.body);
 
-    const brief = await briefOf(gh, repo, comment);
+    if (!answer.accepts || answer.left.includes(pr)) continue;
 
-    if (
-      brief !== null &&
-      new Date(comment.created_at) >= new Date(brief.created_at) &&
-      itemsOf(brief.body ?? "").some(
-        (item) => item.kind === "pull" && item.number === pr && item.sha === head,
-      )
-    ) {
-      return comment.html_url;
-    }
+    const place = await placeOf(gh, repo, gesture);
+
+    if (place === null) continue;
+
+    const holds =
+      place.pull_request === undefined
+        ? new Date(gesture.created_at) >= new Date(place.created_at) &&
+          itemsOf(place.body ?? "").some(
+            (item) => item.kind === "pull" && item.number === pr && item.sha === head,
+          )
+        : place.number === pr &&
+          isBare(gesture.body) &&
+          (await sawHead(
+            gh,
+            repo,
+            await json<ApiListedPull>(gh, `repos/${repo}/pulls/${pr}`),
+            gesture,
+          ));
+
+    if (holds) return gesture.html_url;
   }
 
   return null;
@@ -337,6 +670,13 @@ export type Args =
       readonly repo: string;
       readonly owner: string;
       readonly comment: number;
+    }
+  | {
+      readonly command: "decide";
+      readonly repo: string;
+      readonly owner: string;
+      /** The brief he labelled. */
+      readonly brief: number;
     }
   | {
       readonly command: "gate";
@@ -353,8 +693,10 @@ export function parseArgs(args: readonly string[]): Args | null {
 
   if (f1 !== "--repo" || f2 !== "--owner" || repo === undefined || owner === undefined) return null;
 
-  if (command === "decide" && f3 === "--comment" && f4 === undefined && a !== undefined) {
-    return NUMBER.test(a) ? { command, repo, owner, comment: Number(a) } : null;
+  if (command === "decide" && f4 === undefined && a !== undefined && NUMBER.test(a)) {
+    if (f3 === "--comment") return { command, repo, owner, comment: Number(a) };
+
+    return f3 === "--label" ? { command, repo, owner, brief: Number(a) } : null;
   }
 
   if (
@@ -405,20 +747,20 @@ if (import.meta.main) {
 
   if (parsed === null) {
     console.error(
-      "usage: bun ./scripts/ci/owner-decision.ts decide --repo <owner/name> --owner <login> --comment <id>\n" +
+      "usage: bun ./scripts/ci/owner-decision.ts decide --repo <owner/name> --owner <login> (--comment <id> | --label <brief>)\n" +
         "       bun ./scripts/ci/owner-decision.ts gate --repo <owner/name> --owner <login> --pr <number> --head <sha>",
     );
     process.exit(2);
   }
 
   if (parsed.command === "decide") {
-    const lines = await decide(
-      ghCli,
-      restartAsApp(fetch, appEnv(), parsed.repo),
-      parsed.repo,
-      parsed.owner,
-      parsed.comment,
-    );
+    const { repo, owner } = parsed;
+    const restart = restartAsApp(fetch, appEnv(), repo);
+
+    const lines =
+      "comment" in parsed
+        ? await decide(ghCli, restart, repo, owner, parsed.comment)
+        : await decideOnLabel(ghCli, restart, repo, owner, parsed.brief);
 
     for (const line of lines) console.log(`owner-decision: ${line}`);
   } else {
@@ -426,8 +768,8 @@ if (import.meta.main) {
 
     console.log(
       approved === null
-        ? `owner-decision: no comment of ${parsed.owner} on a brief approves #${parsed.pr} at ${parsed.head}`
-        : `owner-decision: approved by ${parsed.owner} on the brief, ${approved}`,
+        ? `owner-decision: no ok of ${parsed.owner} approves #${parsed.pr} at ${parsed.head}`
+        : `owner-decision: approved by ${parsed.owner}, ${approved}`,
     );
     process.exit(approved === null ? 1 : 0);
   }

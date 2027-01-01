@@ -929,7 +929,7 @@ describe("a release with bumps", () => {
       );
       expect(said.filter((line) => line.includes("human-approved"))).toEqual([
         expect.stringMatching(
-          /^https:\/\/github\.example\/o\/r\/pull\/1: add the label human-approved yourself, your approval, which this script never adds;/u,
+          /^https:\/\/github\.example\/o\/r\/pull\/1: add the label human-approved yourself, your approval, which this script never adds, or comment ok there;/u,
         ),
       ]);
       expect(git(origin, "log", "--format=%s", `${target}..dev`)).toBe(
@@ -1750,7 +1750,7 @@ describe("a release with bumps", () => {
         wait: { kind: "timeout", status: "BLOCKED" },
       });
       expect(reportOf(outcome).text).toBe(
-        `The release pull request #1 (${urlOf(1)}) was not mergeable by the end of the wait (BLOCKED); nothing merged, main unmoved. Once human-approved is on it and its required checks are green, the same bun ./scripts/release.ts --plan <digest> applies again and resumes the wait.`,
+        `The release pull request #1 (${urlOf(1)}) was not mergeable by the end of the wait (BLOCKED); nothing merged, main unmoved. Once the owner approved it and its required checks are green, the same bun ./scripts/release.ts --plan <digest> applies again and resumes the wait.`,
       );
       expect(git(origin, "rev-parse", "refs/heads/dev")).toBe(target);
 
@@ -2589,7 +2589,9 @@ describe("a release the factory's App writes", () => {
       expect(hub.pulls[0]?.body).toContain(
         "- [#41](https://github.example/o/r/pull/41) A pane\n  - The gate's classifier: a new default for its users\n  - Not played: the live session\n",
       );
-      expect(hub.pulls[0]?.body).toContain("or his `ok` on the brief that lists this pull request");
+      expect(hub.pulls[0]?.body).toContain(
+        "or his `ok` in a comment here or on the brief that lists this pull request",
+      );
       expect(said.filter((line) => line.includes("human-approved"))).toHaveLength(1);
       expect(worktreeCount()).toBe(1);
     },

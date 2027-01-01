@@ -13,7 +13,7 @@ flowchart LR
   subgraph OW["Owner"]
     O1["1 Issue: asks for a change"]
     O2["2 Dispatch: labels his issue ready"]
-    O6["6 Gate: human-approved, ok on his brief"]
+    O6["6 Gate: human-approved or ok, on the pull request or his brief"]
     O7["Stop: comments what to do, removes needs-human"]
     O8["8 Release: starts it, approves its pull request once"]
   end
@@ -36,7 +36,7 @@ flowchart LR
     K4["4 Pull request: test from ci.yml, a flaky issue for a test that passed on retry"]
     K5["5 Rounds: conflict.yml, needs-human at the third conflict"]
     K6["6 Gate: owner-gate.yml gives tier:low or tier:human, sends a Renovate major or replacement to the classifier, signs owner-gate (signed)"]
-    KM["6 Gate: owner-mention.yml; owner-brief.yml opens the brief, brief-approved on his ok"]
+    KM["6 Gate: owner-mention.yml; owner-brief.yml opens the brief; dispatch.yml: brief-approved on his ok"]
   end
   subgraph RV["Review"]
     R5["5 Rounds: review.yml, Tour n, needs-human on a force-push; review-relaunch.yml restarts a review that failed before its verdict"]
@@ -82,7 +82,7 @@ stateDiagram-v2
   Green --> Green: Nits, the author answers and resolves each thread
   Green --> Merged: tier low, every check green, every thread resolved
   Green --> WaitsOwner: tier human
-  WaitsOwner --> Merged: human-approved or ok on his brief, on this head
+  WaitsOwner --> Merged: human-approved or his ok, on this head
   WaitsOwner --> Draft: a push removes the approval
   Draft --> NeedsHuman: a force-push or a third conflict
   Ready --> NeedsHuman: a force-push or a third conflict
@@ -136,9 +136,9 @@ Who acts, what the factory does, and where it runs. A label row names the label 
 | `renovate-red` | the factory | the repair issue of a Renovate update that turned `test` red, one attempt per update | `renovate-red.yml` |
 | `tier:low` | the factory | the head lands once `test` and `review` are green | `owner-gate.yml`, the floor then the classifier, which holds no change that ships with a release |
 | `tier:human` | the factory, then the owner | the head waits for his approval; `owner-mention.yml` or the brief tells him | `owner-gate.yml` |
-| `human-approved` | the owner, no app | approves this head; any push removes it. On a `tier:low` pull request already reverted, it lets its kind past the floor again | his GitHub page, read by `owner-gate.yml` and `.github/factory/tier.ts` |
-| `brief` | the factory | the owner's brief, once a day at his hour and when he asks for one; his one comment decides what it lists | `owner-brief.yml`, `dispatch.yml` |
-| `brief-approved` | the factory's App | restarts `owner-gate.yml` on a pull request his brief approved | `dispatch.yml` through `scripts/ci/owner-decision.ts` |
+| `human-approved` | the owner, no app | approves this head; any push removes it. On a brief, it approves each pull request listed there, as his `ok` does. On a `tier:low` pull request already reverted, it lets its kind past the floor again | his GitHub page, read by `owner-gate.yml` and `.github/factory/tier.ts` |
+| `brief` | the factory | the owner's brief, once a day at his hour and when he asks for one; his one `ok` decides what it lists | `owner-brief.yml`, `dispatch.yml` |
+| `brief-approved` | the factory's App | restarts `owner-gate.yml` on a pull request his `ok` approved, there or on his brief | `dispatch.yml` through `scripts/ci/owner-decision.ts` |
 | `major` | Renovate | marks a major update: the classifier judges it, the owner merges it himself, and a red one gets no repair session | `owner-gate.yml`, `renovate-red.yml`, `owner-brief.ts` |
 | `replacement` | Renovate | marks an update that swaps a dependency: past the floor it goes to the classifier, not straight to `tier:low` | `owner-gate.yml` |
 | `flaky` | the factory | an issue per test that failed and then passed on retry | `ci.yml` through `scripts/ci/flaky-report.ts` |
@@ -147,7 +147,7 @@ Who acts, what the factory does, and where it runs. A label row names the label 
 
 | Workflow | Lane | Phase |
 |---|---|---|
-| `dispatch.yml` | GitHub checks | 2 Dispatch, and the owner's ok on his brief |
+| `dispatch.yml` | GitHub checks | 2 Dispatch, and the owner's ok, 6 Gate |
 | `ci.yml` | GitHub checks | 4 Pull request: `test`; 7 Merge: the trunk's own run |
 | `conflict.yml` | GitHub checks | 5 Rounds |
 | `review.yml` | Review | 5 Rounds |

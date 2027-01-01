@@ -9,11 +9,15 @@ import {
   type ApiApprovalRun,
   type ApiBrief,
   type ApiDecisionComment,
+  type ApiLabelEvent,
   type ApiListedPull,
+  type ApiWorkflowRuns,
   answerOf,
   decide,
+  decideOnLabel,
   decisionOf,
   gate,
+  isBare,
   isOwners,
   judgePull,
   parseArgs,
@@ -66,6 +70,7 @@ function pull(number: number, fields: Partial<ApiListedPull> = {}): ApiListedPul
     state: "open",
     draft: false,
     head: { sha: HEAD, ref: "feature/x" },
+    base: { ref: "dev", repo: { default_branch: "dev" } },
     labels: [{ name: "tier:human" }],
     ...fields,
   };
@@ -129,7 +134,15 @@ function comment(body: string, fields: Partial<ApiDecisionComment> = {}): ApiDec
 const VIA_CLAUDE = { performed_via_github_app: { slug: "claude" } };
 
 /** One read's answer, as GitHub's REST API returns it, or as `--paginate --slurp` wraps its pages. */
-type Answer = ApiDecisionComment | ApiBrief | ApiListedPull | ApiIssue | readonly ApiCheckRunPage[];
+type Answer =
+  | ApiDecisionComment
+  | ApiBrief
+  | ApiListedPull
+  | ApiIssue
+  | ApiLabelEvent
+  | ApiWorkflowRuns
+  | readonly (readonly ApiLabelEvent[])[]
+  | readonly ApiCheckRunPage[];
 
 /** What a fake `gh` answers: the JSON of each read, by the start of its path. */
 type Answers = Readonly<Record<string, Answer>>;
@@ -172,8 +185,28 @@ describe("answerOf", () => {
     ["okay", false, []],
     ["not ok", false, []],
     ["", false, []],
+    ["> Head `abc`, see #7\n\nok", true, []],
+    ["> ok", false, []],
   ])("%p accepts %p and leaves %p", (body, accepts, left) => {
     expect(answerOf(body)).toEqual({ accepts, left });
+  });
+});
+
+describe("isBare", () => {
+  test.each<[string, boolean]>([
+    ["ok", true],
+    ["Ok ", true],
+    ["OK !", true],
+    ["oui.", true],
+    ["ok 👍", true],
+    ["> this pull request waits on you\n\nok", true],
+    ["ok?", false],
+    ["ok, but rename the label first", false],
+    ["ok #7", false],
+    ["okay", false],
+    ["", false],
+  ])("%p alone: %p", (body, bare) => {
+    expect(isBare(body)).toBe(bare);
   });
 });
 
@@ -212,6 +245,32 @@ describe("judgePull", () => {
         run("owner-gate", "success"),
         run(APPROVAL, "success"),
       ],
+      "already",
+    ],
+    [
+      "already approved by an ok whose gate still runs",
+      pull(7),
+      [
+        run("test", "success"),
+        run("review", "success"),
+        run("owner-gate", null),
+        run(APPROVAL, "success"),
+      ],
+      "already",
+    ],
+    [
+      "merged since, on his label",
+      pull(7, {
+        state: "closed",
+        labels: [{ name: "tier:human" }, { name: "human-approved" }],
+      }),
+      [run("test", "success"), run("review", "success"), run("owner-gate", "success")],
+      "already",
+    ],
+    [
+      "under a label its gate refused",
+      pull(7, { labels: [{ name: "tier:human" }, { name: "human-approved" }] }),
+      waiting(),
       "stale",
     ],
     [
@@ -241,6 +300,14 @@ const decideGithub = (said: ApiDecisionComment, listed: ApiBrief = brief()) => (
   "repos/o/r/pulls/9": pull(9, { head: { sha: PUSHED, ref: "feature/x" } }),
   [`repos/o/r/commits/${HEAD}/check-runs`]: pages(waiting()),
 });
+
+/** What the script replied on the issue, each by its text. */
+const repliesOf = (calls: readonly string[][], number: number): string[] =>
+  writes(calls)
+    .filter((call) => call.includes(`repos/o/r/issues/${number}/comments`))
+    .map((call) => call.find((arg) => arg.startsWith("body="))?.slice("body=".length) ?? "");
+
+const started = (): Promise<void> => Promise.resolve();
 
 /** A restart GitHub refuses, as when the App's secrets are not set. */
 const refused = (): Promise<void> =>
@@ -304,13 +371,48 @@ describe("decide", () => {
     );
   });
 
-  test("the same words posted through an app approve nothing", async () => {
+  test("the same words posted through an app approve nothing, and a reply says why", async () => {
     const { gh, calls } = fakeGh(decideGithub(comment("ok", VIA_CLAUDE)));
 
     expect(await decide(gh, refused, "o/r", "bengous", 4242)).toEqual([
       "comment 4242: not written by bengous without an app",
     ]);
-    expect(writes(calls)).toEqual([]);
+    expect(writes(calls)).toHaveLength(1);
+    expect(repliesOf(calls, 600)).toEqual([
+      "[This comment](https://github.com/o/r/issues/600#issuecomment-4242) approves nothing: it came through the app `claude`, as an agent's does, and only what bengous posts on GitHub without an app approves.",
+    ]);
+  });
+
+  test("a pull request of the brief his ok leaves unapproved is named in a reply, and one he left out is not", async () => {
+    const { gh, calls } = fakeGh(decideGithub(comment("ok except #8")));
+
+    await decide(gh, started, "o/r", "bengous", 4242);
+
+    expect(repliesOf(calls, 600)).toEqual([
+      "[This comment](https://github.com/o/r/issues/600#issuecomment-4242) does not approve all this brief lists:\n\n- Not approved: it moved or no longer waits on you: #9",
+    ]);
+  });
+
+  test("an ok that approves all he asked gets no reply", async () => {
+    const { gh, calls } = fakeGh(decideGithub(comment("ok except #9")));
+
+    await decide(gh, started, "o/r", "bengous", 4242);
+
+    expect(writes(calls).filter((call) => call.includes("repos/o/r/check-runs"))).toHaveLength(2);
+    expect(repliesOf(calls, 600)).toEqual([]);
+  });
+
+  test("an ok on a brief that lists nothing that waits says so", async () => {
+    const { gh, calls } = fakeGh(
+      decideGithub(comment("ok"), brief({ body: "Merged without you" })),
+    );
+
+    await decide(gh, started, "o/r", "bengous", 4242);
+
+    expect(writes(calls)).toHaveLength(1);
+    expect(repliesOf(calls, 600)[0]).toContain(
+      "this brief lists no pull request that waits on you",
+    );
   });
 
   test("a comment that does not accept, or one on an issue that is no brief, does nothing", async () => {
@@ -338,6 +440,223 @@ describe("decide", () => {
 
     expect(calls.some((call) => call.includes("repos/o/r/pulls/12"))).toBe(false);
     expect(writes(calls).filter((call) => call.includes("repos/o/r/check-runs"))).toHaveLength(2);
+  });
+});
+
+const GATE_RUNS = `repos/o/r/actions/workflows/owner-gate.yml/runs?head_sha=${HEAD}`;
+
+const gateRuns = (created_at: string, head_branch = "feature/x"): ApiWorkflowRuns => ({
+  workflow_runs: [{ head_branch, created_at }],
+});
+
+/** GitHub with the comment on pull request 7, whose owner gate first ran on its head before the comment. */
+const onPull = (said: string, fields: Partial<ApiDecisionComment> = {}, listed = pull(7)) => ({
+  "repos/o/r/issues/comments/4242": comment(said, {
+    html_url: "https://github.com/o/r/pull/7#issuecomment-4242",
+    issue_url: "https://api.github.com/repos/o/r/issues/7",
+    ...fields,
+  }),
+  "repos/o/r/issues/7": issue(7, { pull_request: {} }),
+  "repos/o/r/pulls/7": listed,
+  [GATE_RUNS]: gateRuns(BEFORE),
+  [`repos/o/r/commits/${HEAD}/check-runs`]: pages(waiting()),
+});
+
+describe("decide, on a pull request", () => {
+  test.each<[string, Answers]>([
+    ["that waits on him", onPull("Ok ")],
+    [
+      "whose checks still run, as his label would",
+      {
+        ...onPull("ok"),
+        [`repos/o/r/commits/${HEAD}/check-runs`]: pages([run("owner-gate", null)]),
+      },
+    ],
+    [
+      "of a release",
+      {
+        ...onPull("ok", {}, pull(7, { head: { sha: HEAD, ref: "release/4783e6482cc7" } })),
+        [GATE_RUNS]: gateRuns(BEFORE, "release/4783e6482cc7"),
+      },
+    ],
+    ["still a draft", onPull("ok", {}, pull(7, { draft: true }))],
+    [
+      "whose tier is an earlier head's, its gate not ended here",
+      {
+        ...onPull("ok", {}, pull(7, { labels: [{ name: "tier:low" }] })),
+        [`repos/o/r/commits/${HEAD}/check-runs`]: pages([run("owner-gate", null)]),
+      },
+    ],
+  ])("his ok approves one %s at its head, with no reply", async (_, answers) => {
+    const { gh, calls } = fakeGh(answers);
+    const restarted: number[] = [];
+
+    await decide(
+      gh,
+      (pr) => {
+        restarted.push(pr);
+
+        return Promise.resolve();
+      },
+      "o/r",
+      "bengous",
+      4242,
+    );
+
+    expect(writes(calls)).toHaveLength(1);
+    expect(writes(calls)[0]).toEqual(
+      expect.arrayContaining([
+        "repos/o/r/check-runs",
+        `name=${APPROVAL}`,
+        `head_sha=${HEAD}`,
+        "conclusion=success",
+        "external_id=4242",
+      ]),
+    );
+    expect(restarted).toEqual([7]);
+  });
+
+  test.each<[string, Answers, string]>([
+    [
+      "written through an app",
+      onPull("ok", VIA_CLAUDE),
+      "it came through the app `claude`, as an agent's does, and only what bengous posts on GitHub without an app approves.",
+    ],
+    [
+      "that asks for a change",
+      onPull("Ok, but rename the label first"),
+      "it says more than `ok`, `oui`, `yes`. One of these words alone approves a pull request, or the label `human-approved`.",
+    ],
+    [
+      "written before the head reached GitHub",
+      { ...onPull("ok"), [GATE_RUNS]: gateRuns("2026-12-03T08:30:01Z") },
+      "its last commit, `abc1230`, reached GitHub after it. Approve it again once you have seen that commit.",
+    ],
+    [
+      "on a head only another branch had",
+      { ...onPull("ok"), [GATE_RUNS]: gateRuns(BEFORE, "feature/y") },
+      "its last commit, `abc1230`, reached GitHub after it.",
+    ],
+    [
+      "on a closed pull request",
+      onPull("ok", {}, pull(7, { state: "closed" })),
+      "this pull request is no longer open.",
+    ],
+    [
+      "on a layer of a stack",
+      onPull("ok", {}, pull(7, { base: { ref: "feature/w", repo: { default_branch: "dev" } } })),
+      "this pull request is against `feature/w`, and only one against `dev` waits on an approval.",
+    ],
+    [
+      "on a pull request the factory stopped",
+      onPull("ok", {}, pull(7, { labels: [{ name: "tier:human" }, { name: "needs-human" }] })),
+      "the factory stopped this pull request.",
+    ],
+    [
+      "on one its gate made tier:low",
+      onPull("ok", {}, pull(7, { labels: [{ name: "tier:low" }] })),
+      "a `tier:low` pull request waits on no approval.",
+    ],
+  ])("an ok %s approves nothing, and a reply says why", async (_, answers, why) => {
+    const { gh, calls } = fakeGh(answers);
+
+    await decide(gh, started, "o/r", "bengous", 4242);
+
+    expect(writes(calls)).toHaveLength(1);
+
+    const [reply] = repliesOf(calls, 7);
+
+    expect(reply).toStartWith(
+      `[This comment](https://github.com/o/r/pull/7#issuecomment-4242) approves nothing: ${why}`,
+    );
+    // It opens with no word of ACCEPT, and under the bot's login: it approves nothing itself.
+    expect(answerOf(reply ?? "").accepts).toBe(false);
+  });
+
+  test("a gate that does not start again is told in a reply, the approval kept on the head", async () => {
+    const { gh, calls } = fakeGh(onPull("ok"));
+
+    await decide(gh, refused, "o/r", "bengous", 4242);
+
+    expect(writes(calls).filter((call) => call.includes("repos/o/r/check-runs"))).toHaveLength(1);
+    expect(repliesOf(calls, 7)).toEqual([
+      "[This comment](https://github.com/o/r/pull/7#issuecomment-4242) approves `abc1230`, but its owner gate did not start again, so it stays red until you add `human-approved`: the secrets AGENTS_APP_ID and AGENTS_APP_KEY are not set",
+    ]);
+  });
+
+  test("any other comment of his, or an ok on a plain issue, does nothing and gets no reply", async () => {
+    for (const answers of [
+      onPull("Rewrite the query first."),
+      { ...onPull("ok"), "repos/o/r/issues/7": issue(7) },
+      onPull("ok", { user: { login: "someone" } }),
+    ]) {
+      const { gh, calls } = fakeGh(answers);
+
+      await decide(gh, started, "o/r", "bengous", 4242);
+
+      expect(writes(calls)).toEqual([]);
+    }
+  });
+});
+
+const labelEvent = (fields: Partial<ApiLabelEvent> = {}): ApiLabelEvent => ({
+  id: 777,
+  event: "labeled",
+  created_at: AFTER,
+  label: { name: "human-approved" },
+  actor: { login: "bengous" },
+  performed_via_github_app: null,
+  issue: {
+    url: "https://api.github.com/repos/o/r/issues/600",
+    html_url: "https://github.com/o/r/issues/600",
+  },
+  ...fields,
+});
+
+const onLabel = (...events: readonly ApiLabelEvent[]) => ({
+  "repos/o/r/issues/600/events": [events],
+  "repos/o/r/issues/events/777": events[0] ?? labelEvent(),
+  ...decideGithub(comment("unread")),
+});
+
+describe("decideOnLabel", () => {
+  test("his human-approved on the brief approves each pull request it lists, as his ok there", async () => {
+    const { gh, calls } = fakeGh(
+      onLabel(labelEvent(), labelEvent({ id: 778, label: { name: "trial" } })),
+    );
+
+    await decideOnLabel(gh, started, "o/r", "bengous", 600);
+
+    const approvals = writes(calls).filter((call) => call.includes("repos/o/r/check-runs"));
+
+    expect(approvals).toHaveLength(2);
+    expect(approvals[0]).toContain("external_id=label 777");
+    expect(
+      writes(calls)
+        .find((call) => call.includes("PATCH"))
+        ?.find((arg) => arg.startsWith("body=")),
+    ).toContain(
+      "## Decision of [your label](https://github.com/o/r/issues/600#event-777)\n\n- Approved at the head listed: #7, #8\n",
+    );
+  });
+
+  test("the label an agent put approves nothing, and a reply says why", async () => {
+    const { gh, calls } = fakeGh(onLabel(labelEvent(VIA_CLAUDE)));
+
+    await decideOnLabel(gh, started, "o/r", "bengous", 600);
+
+    expect(writes(calls)).toHaveLength(1);
+    expect(repliesOf(calls, 600)[0]).toStartWith(
+      "[This label](https://github.com/o/r/issues/600#event-777) approves nothing: it came through the app `claude`",
+    );
+  });
+
+  test("the label taken off before the run approves nothing", async () => {
+    const { gh, calls } = fakeGh(onLabel(labelEvent(), labelEvent({ event: "unlabeled" })));
+
+    await decideOnLabel(gh, started, "o/r", "bengous", 600);
+
+    expect(writes(calls)).toEqual([]);
   });
 });
 
@@ -406,7 +725,7 @@ describe("restartAsApp", () => {
 describe("decisionOf", () => {
   test("lists nothing for a verdict no item got", () => {
     expect(
-      decisionOf(comment("ok"), [
+      decisionOf({ ...comment("ok"), kind: "comment" }, [
         { item: { kind: "pull", number: 7, sha: HEAD }, verdict: "left" },
       ]),
     ).toBe(
@@ -425,6 +744,13 @@ const gateGithub = (runs: readonly ApiApprovalRun[], said = comment("ok"), liste
   "repos/o/r/issues/600": listed,
 });
 
+/** Pull request 7, its head marked by the comment on it. */
+const markedOnPull = (said: string, fields: Partial<ApiDecisionComment> = {}) => ({
+  ...onPull(said, fields),
+  "repos/o/r/issues/8": issue(8, { pull_request: {} }),
+  [`repos/o/r/commits/${HEAD}/check-runs`]: pages([...waiting(), mark()]),
+});
+
 describe("gate", () => {
   test("the approval on the head, whose comment still approves it on a brief that lists it there, opens the gate", async () => {
     const { gh } = fakeGh(gateGithub([...waiting(), mark()]));
@@ -439,6 +765,21 @@ describe("gate", () => {
         mark(),
       ]),
     ).toBe(false);
+  });
+
+  test("his ok on the pull request, or his label on the brief, opens it too", async () => {
+    expect(await gate(fakeGh(markedOnPull("ok")).gh, "o/r", "bengous", 7, HEAD)).toBe(
+      "https://github.com/o/r/pull/7#issuecomment-4242",
+    );
+
+    const { gh } = fakeGh({
+      "repos/o/r/issues/events/777": labelEvent(),
+      ...gateGithub([...waiting(), mark({ external_id: "label 777" })]),
+    });
+
+    expect(await gate(gh, "o/r", "bengous", 7, HEAD)).toBe(
+      "https://github.com/o/r/issues/600#event-777",
+    );
   });
 
   test("a push leaves the approval on the commit before: the new head is not approved", async () => {
@@ -464,6 +805,30 @@ describe("gate", () => {
       "an issue that is no brief",
       gateGithub([mark()], comment("ok"), brief({ user: { login: "bengous" } })),
     ],
+    [
+      "a label an agent put on the brief",
+      {
+        "repos/o/r/issues/events/777": labelEvent(VIA_CLAUDE),
+        ...gateGithub([mark({ external_id: "label 777" })]),
+      },
+    ],
+    [
+      "an event that is no approval",
+      {
+        "repos/o/r/issues/events/777": labelEvent({ label: { name: "ready" } }),
+        ...gateGithub([mark({ external_id: "label 777" })]),
+      },
+    ],
+    ["an ok on the pull request through an app", markedOnPull("ok", VIA_CLAUDE)],
+    ["a comment on the pull request that says more", markedOnPull("ok, but rename it")],
+    [
+      "an ok on another pull request",
+      markedOnPull("ok", { issue_url: "https://api.github.com/repos/o/r/issues/8" }),
+    ],
+    [
+      "an ok older than the head",
+      { ...markedOnPull("ok"), [GATE_RUNS]: gateRuns("2026-12-03T08:30:01Z") },
+    ],
   ])("%s does not open the gate", async (_, answers) => {
     const { gh } = fakeGh(answers);
 
@@ -488,7 +853,14 @@ describe("parseArgs", () => {
       pr: 7,
       head: HEAD,
     });
+    expect(parseArgs(["decide", ...who, "--label", "600"])).toEqual({
+      command: "decide",
+      repo: "o/r",
+      owner: "bengous",
+      brief: 600,
+    });
     expect(parseArgs(["decide", ...who, "--comment", "x"])).toBeNull();
+    expect(parseArgs(["decide", ...who, "--pr", "7"])).toBeNull();
     expect(parseArgs(["gate", ...who, "--pr", "7", "--head", "main"])).toBeNull();
     expect(parseArgs(["approve", ...who, "--comment", "4242"])).toBeNull();
   });
@@ -531,20 +903,32 @@ const SCRIPTS =
 const DISPATCH_SCRIPTS = `${SCRIPTS}scripts/ci/trace-event.ts\n`;
 
 describe("dispatch.yml and owner-gate.yml", () => {
-  test("a comment of the owner on a brief runs decide from dev, and fires nothing", async () => {
+  test("a comment of the owner, or his label on a brief, runs decide from dev, and fires nothing", async () => {
     const workflow = await workflowOf("dispatch.yml");
     const job = workflow.jobs["dispatch"];
     const steps = job?.steps ?? [];
 
     expect(workflow.on["issue_comment"]?.types).toEqual(["created"]);
-    expect(job?.if).toContain("contains(github.event.issue.labels.*.name, 'brief')");
-    expect(job?.permissions).toMatchObject({ checks: "write", issues: "write" });
+    expect(job?.if).toContain(
+      "github.event_name == 'issue_comment' && (github.event.issue.pull_request || contains(github.event.issue.labels.*.name, 'brief')) && github.event.comment.user.login == 'bengous'",
+    );
+    expect(job?.if).toContain(
+      "github.event.label.name == 'human-approved' && contains(github.event.issue.labels.*.name, 'brief') && github.event.sender.login == 'bengous'",
+    );
+    expect(job?.permissions).toMatchObject({
+      actions: "read",
+      checks: "write",
+      issues: "write",
+      "pull-requests": "write",
+    });
     expect(steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with).toMatchObject({
       ref: "dev",
       "sparse-checkout": DISPATCH_SCRIPTS,
     });
-    expect(steps.some((step) => step.run?.includes("owner-decision.ts decide"))).toBe(true);
-    expect(steps.find((step) => step.id === "fire")?.if).toBe("github.event_name == 'issues'");
+    expect(steps.find((step) => step.run?.includes("owner-decision.ts decide"))?.if).toBe(
+      "github.event.label.name != 'ready'",
+    );
+    expect(steps.find((step) => step.id === "fire")?.if).toBe("github.event.label.name == 'ready'");
   });
 
   test("the owner gate checks the script out from the base and asks it once the label is missing", async () => {

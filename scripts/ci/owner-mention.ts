@@ -41,11 +41,18 @@ export const BOT = "github-actions[bot]";
 /** The app whose check runs count: a run another app reports under the same name does not. */
 export const ACTIONS_APP = "github-actions";
 
+/** The label the owner approves a pull request with, which an `ok` of his stands for (`owner-decision.ts`). */
+export const APPROVED_LABEL = "human-approved";
+
 /**
- * The check run `owner-decision.ts` adds on a pull request's head when the owner's comment on his brief approved
- * it there: the owner gate verifies the comment it names, and a push leaves it on a commit that is no longer the head.
+ * The check run `owner-decision.ts` adds on a pull request's head when the owner's `ok`, on his brief or on the pull
+ * request, approved it there: the owner gate verifies the comment it names, and a push leaves it on a commit that is no
+ * longer the head.
  */
 export const APPROVAL = "approved on the brief";
+
+/** What a mention that asks for the label ends with. */
+const OK_TOO = "A comment here that says `ok` does what the label does";
 
 /**
  * The branch prefix of a release pull request, `RELEASE_BRANCH` of `scripts/release.ts`, which merges it itself once
@@ -317,7 +324,7 @@ export function newestOf(name: string, runs: readonly ApiCheckRun[]): ApiCheckRu
 }
 
 /**
- * Whether the owner's comment on his brief approved the head these check runs are on (`APPROVAL`) and his gate took
+ * Whether the owner's `ok` approved the head these check runs are on (`APPROVAL`) and his gate took
  * it: one whose owner gate stayed red still waits on him, and the next brief lists it again.
  */
 export function approvedOnBrief(runs: readonly ApiCheckRun[]): boolean {
@@ -413,7 +420,7 @@ export function decide(
     const after =
       yours === ""
         ? `${then.charAt(0).toUpperCase()}${then.slice(1)}`
-        : `Your ${yours} can come now: ${then}`;
+        : `Your ${yours} can come now: ${then}${label ? `. ${OK_TOO}` : ""}`;
 
     waits = `has ${threads} review thread(s) still open, and GitHub merges it only once each is resolved: its author replies in each in one line and resolves it. ${after}`;
     wait = "threads";
@@ -452,7 +459,7 @@ export function decide(
       ? `waits on your \`human-approved\` label and on your Approve review, which ${CODE_OWNER}`
       : "waits on your `human-approved` label alone";
 
-    waits = `${gestures}${missed}`;
+    waits = `${gestures}${missed}. ${OK_TOO}`;
     wait = "label";
   } else if (approval) {
     // His label given, or none needed: GitHub still holds the merge until he approves.

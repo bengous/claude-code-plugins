@@ -52,7 +52,7 @@ At the third failed round the factory's recap says that fixing finding after fin
 
 ## Turn
 
-- The owner comments while the pull request is ready: mark it draft at once, which cancels the running round and counts none, follow his comment, then mark it ready again.
+- The owner comments while the pull request is ready, anything but the `ok` that approves it: mark it draft at once, which cancels the running round and counts none, follow his comment, then mark it ready again.
 - A red `test` or a conflict while it is ready turns it back into a draft and cancels the running review, which counts for nothing; the red `test` is a failed round of its own, unless the CI of `dev` was red when it ended: the workflow reads that from `dev`'s own runs, and no comment or label of yours changes it. Fix it, then mark it ready again.
 
 ## Stop
@@ -69,17 +69,17 @@ A failed `conflict` status means the pull request conflicts with `dev`. Merge `d
 
 ## Owner gate
 
-The `owner-gate` check gives every pull request a tier from its change. `tier:low` merges once `test` and `review` are green. `tier:human` waits for the owner's `human-approved` label; a change that touches a path of `CODEOWNERS`, other than a test file, is always `human`, and so is a change to a file such a path imports. A change that stays inside plugins is `tier:low` past those paths: it reaches their users with a release alone, and the owner approves each release.
+The `owner-gate` check gives every pull request a tier from its change. `tier:low` merges once `test` and `review` are green. `tier:human` waits for the owner's approval of its head: his `human-approved` label, or his `ok`, alone in a comment on the pull request or on the brief that lists it; a change that touches a path of `CODEOWNERS`, other than a test file, is always `human`, and so is a change to a file such a path imports. A change that stays inside plugins is `tier:low` past those paths: it reaches their users with a release alone, and the owner approves each release.
 
 So what he should see travels in the pull request's body, which the release's page quotes. A choice you made that changes what a plugin does for its users, beyond what the issue or he asked in writing, is a line `Owner's call: <the choice>` under **Decided**. What no one saw run is a line `Not played: <what>` under **Proof**.
 
 A pull request against another base than `dev` stays red on `owner-gate` and `review`; after its base is changed to `dev`, a push runs them again.
 
-A red `owner-gate` is the owner's to clear: push nothing for it, and never add `human-approved` yourself. A push removes that label, so push to an approved pull request only to fix a red check.
+A red `owner-gate` is the owner's to clear: push nothing for it, and never add `human-approved` nor comment `ok` yourself. A push ends his approval, so push to an approved pull request only to fix a red check.
 
 ## Waiting
 
-A check that turns green wakes no one. So a session the owner talks to, on his machine or in a conversation, keeps each pull request it opened in sight while it waits on its checks or its review: it subscribes to its activity, or looks every five minutes, until it merges or waits on the owner alone. Then it tells him at once, in that conversation: that it merged, or the one thing he has to do, such as adding `human-approved` or answering a `needs-human`. His brief comes once a day, at 19:00, and lists each pull request that waits on his `human-approved`: point him to it rather than ask a label on each. Only when he asks for a brief now, start it (`gh api -X POST repos/<owner>/<repo>/actions/workflows/owner-brief.yml/dispatches -f ref=dev -f 'inputs[now]=true'`): its one `ok` approves them all. He never has to come back and ask. The session a `ready` issue started sends him nothing: its routine prompt says so.
+A check that turns green wakes no one. So a session the owner talks to, on his machine or in a conversation, keeps each pull request it opened in sight while it waits on its checks or its review: it subscribes to its activity, or looks every five minutes, until it merges or waits on the owner alone. Then it tells him at once, in that conversation: that it merged, or the one thing he has to do, such as commenting `ok` or answering a `needs-human`. His brief comes once a day, at 19:00, and lists each pull request that waits on his approval: point him to it rather than ask an `ok` on each. Only when he asks for a brief now, start it (`gh api -X POST repos/<owner>/<repo>/actions/workflows/owner-brief.yml/dispatches -f ref=dev -f 'inputs[now]=true'`): its one `ok` approves them all. He never has to come back and ask. The session a `ready` issue started sends him nothing: its routine prompt says so.
 
 A merged pull request with a `Not played:` line that `dev` alone could run, a workflow above all, is not finished. Read its first real run on `dev`, what it wrote and not its colour alone, then comment on the pull request `Played: <the run's link>`, with a line `Not played: <what>` for a part still unseen. A defect it shows is fixed by a new pull request. A part only the owner's machine plays stays unplayed: the release's page shows it to him. `bun ./scripts/reports/unplayed.ts` lists what is left.
 

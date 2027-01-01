@@ -6,13 +6,16 @@
  */
 
 import { ownersCallsOf, quote, unplayedIn } from "../ci/owner-brief.ts";
-import { ACTIONS_APP, type ApiCheckRun, approvedOnBrief } from "../ci/owner-mention.ts";
+import {
+  ACTIONS_APP,
+  type ApiCheckRun,
+  APPROVED_LABEL,
+  approvedOnBrief,
+} from "../ci/owner-mention.ts";
 import type { Gh } from "./ci-wait.ts";
 
 /** The check run the gate records its classifier's verdict in (`tier.ts`). */
 const TIER_CHECK = "tier";
-
-const APPROVED_LABEL = "human-approved";
 
 /** The number GitHub ends a squash commit's subject with. */
 const SQUASHED = /\(#(\d+)\)$/u;

@@ -36,7 +36,7 @@ jobs:
       AUTHOR_ID: ${{ github.event.pull_request.user.id }}
       CLOUD_AGENT_ID: "372393282"
     steps:
-      # The tier rules, the signer and the reader of the owner's approval on his brief alone, from dev: the pull
+      # The tier rules, the signer and the reader of the owner's ok alone, from dev: the pull
       # request's code is never checked out, and no file of
       # the repository's root configures the bun that runs tier.ts.
       # tier.ts reads the rest of the base branch through git, for the files a sensitive file imports.
@@ -130,7 +130,7 @@ jobs:
           if grep -qx human-approved <<<"$labels"; then
             gh api -X DELETE "repos/$REPO/issues/$PR/labels/human-approved" --silent
           fi
-          # Nor the one his comment on his brief gave: its check run stays on the commit before.
+          # Nor the one his ok gave: its check run stays on the commit before.
           if grep -qx brief-approved <<<"$labels"; then
             gh api -X DELETE "repos/$REPO/issues/$PR/labels/brief-approved" --silent
           fi
@@ -356,11 +356,11 @@ jobs:
             echo "Approved by $OWNER."
             exit 0
           fi
-          # Or his comment on his brief approved this head: dispatch.yml marked it, and the script reads the comment again.
+          # Or his ok approved this head, here or on his brief: dispatch.yml marked it, and the script reads the ok again.
           if bun ./scripts/ci/owner-decision.ts gate --repo "$REPO" --owner "$OWNER" --pr "$PR" --head "$HEAD"; then
             exit 0
           fi
-          echo "::error::Tier human: $OWNER adds the human-approved label, or comments ok on his brief, which holds for this commit alone."
+          echo "::error::Tier human: $OWNER adds the human-approved label or comments ok, here or on his brief. Either holds for this commit alone."
           exit 1
       - name: Close the signed owner-gate
         if: always() && steps.signed.outputs.id != ''
