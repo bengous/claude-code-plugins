@@ -114,7 +114,9 @@ describe("decide", () => {
     if (decision.kind !== "mention") return;
 
     expect(decision.body).toStartWith("@bengous ");
-    expect(decision.body).toContain("waits on your `human-approved` label alone");
+    expect(decision.body).toContain(
+      "waits on your `human-approved` label alone. A comment here that says `ok` does what the label does.\n",
+    );
     expect(decision.body).toContain(markerOf(HEAD));
   });
 

@@ -36,6 +36,7 @@ import {
   type ApiCheckRun,
   type ApiCheckRunPage,
   type ApiComment,
+  APPROVED_LABEL,
   BRIEF_LABEL,
   type Gh,
   listsPull,
@@ -47,8 +48,8 @@ import {
 } from "./owner-mention.ts";
 
 /**
- * The first words of an owner's comment on a brief that accept it (`owner-decision.ts`): the brief prints them, so he
- * need not guess them in a language not his own.
+ * The words with which an owner's comment approves, first on a brief and alone on a pull request
+ * (`owner-decision.ts`): the brief prints them, so he need not guess them in a language not his own.
  */
 export const ACCEPT: readonly string[] = ["ok", "oui", "yes"];
 
@@ -414,7 +415,7 @@ export function render(listed: Brief, owner: string, since: Date, diagrams = tru
       "",
       `## Ready to merge, waits on your \`human-approved\` (${listed.waiting.length})`,
       "",
-      `Comment ${words(ACCEPT)} on this brief: it approves each pull request below at the head it shows. Name one to leave it waiting: \`${ACCEPT[0]} #123\`.`,
+      `Comment ${words(ACCEPT)} on this brief, or add \`${APPROVED_LABEL}\` to it: either approves each pull request below at the head it shows. In a comment, name one to leave it waiting: \`${ACCEPT[0]} #123\`.`,
     );
 
     for (const pull of listed.waiting) {

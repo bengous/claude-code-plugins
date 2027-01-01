@@ -21,7 +21,7 @@ flowchart TB
     AA[agents' App: its own bot, named in the workflows beside the owner]
     B[(default branch: ruleset, CODEOWNERS)]
   end
-  O -- ready, human-approved, needs-human off, ok on his brief --> GA
+  O -- ready, human-approved or ok, needs-human off --> GA
   W -- commits, pull request, replies --> CA
   CA -- pull request --> B
   AA -- branch, pull request, issue, replies --> B
@@ -33,7 +33,7 @@ flowchart TB
 
 | Lane | Identity | May write | May not |
 |---|---|---|---|
-| Owner | his login, no app | the labels `ready`, `human-approved`; a comment that restarts a stopped pull request, with `needs-human` off, or decides his brief; `CODEOWNERS` paths through his review | nothing is closed to him; the ruleset has no bypass actor, so he merges through the same checks |
+| Owner | his login, no app | the labels `ready`, `human-approved`; a comment that restarts a stopped pull request, with `needs-human` off, or approves with an `ok`, there or on his brief; `CODEOWNERS` paths through his review | nothing is closed to him; the ruleset has no bypass actor, so he merges through the same checks |
 | Worker | the owner's login through the Claude GitHub App | its branch, its pull request, replies, the labels `in-progress`, `needs-human` on its issue | any owner move: a label or comment that carries `performed_via_github_app` counts as no move of his |
 | Routine | claude.ai | starts the Worker in the repository's cloud environment | the environment itself, which only the owner edits on claude.ai |
 | Workflows | `github-actions[bot]`, the job's `GITHUB_TOKEN`, each file as the default branch holds it | checks `test`, `review`, `owner-gate`, the `conflict` status, labels, the brief, the mention | start another workflow: a merge or push made with that token starts no run |
@@ -44,7 +44,7 @@ flowchart TB
 Trust boundaries, in one line each:
 
 - **The default branch judges.** `review.yml`, `owner-gate.yml`, `conflict.yml` and `auto-merge.yml` run on `pull_request_target`, as the default branch holds them: a pull request cannot edit the review or the gate that judges it. Its head is checked out as text, with no credential, and nothing of it runs.
-- **An owner move is his login with no app.** A session on his machine writes under that login with no app, so the deny rules of `.claude/settings.json` refuse the usual spellings of a label the owner alone puts on, and `.claude/hooks/guard-owner-labels.ts` reads the rest of the command line for the three label moves.
+- **An owner move is his login with no app.** A session on his machine writes under that login with no app, so the deny rules of `.claude/settings.json` refuse the usual spellings of a label the owner alone puts on, and `.claude/hooks/guard-owner-labels.ts` reads the rest of the command line for the three label moves and for a comment that says `ok`.
 - **Secrets that sign stay off pull requests.** The App's key is a secret of the environment `factory`, which a run on the default branch reads and a pull request's own workflow does not. No repository secret holds it.
 - **Nothing the Worker reads is an instruction** but the issue's title and body. The routine's prompt holds no rule; the Worker reads `.github/factory/worker.md` from the default branch, which `CODEOWNERS` gives the owner.
 
@@ -63,13 +63,13 @@ flowchart LR
   C[conflict.yml] -->|failed status| W
   G -->|tier:low| M[auto-merge]
   G -->|tier:human| H{owner}
-  H -->|human-approved, or ok on his brief| M
+  H -->|human-approved, or ok| M
   M --> U[unclaim.yml: in-progress off]
 ```
 
 **Entry gate.** A Worker starts only on an open issue labelled `ready` by the owner's login with no app, and opened by him or under the agents' App; or on an issue `github-actions[bot]` opened as `trunk-red` or `renovate-red`. The Worker checks the same conditions again and claims the issue by swapping `ready` for `in-progress`, so a second fire stops at the gate.
 
-**Exit gates.** The ruleset of the default branch requires `test`, `review`, `owner-gate` and `owner-gate (signed)`, every review thread resolved, squash alone. `owner-gate` gives the head commit a tier: `tier:low` merges once green; `tier:human` waits for the owner's `human-approved` on that head, or his `ok` on the brief that lists it. Any push removes the approval. A change that stays inside what a release ships (`released` in `tier.json`, the plugins here) is `tier:low` past the sensitive paths: he approves the release, once, whose page shows him what its classifier flagged, the choices made in his place and what no one saw run.
+**Exit gates.** The ruleset of the default branch requires `test`, `review`, `owner-gate` and `owner-gate (signed)`, every review thread resolved, squash alone. `owner-gate` gives the head commit a tier: `tier:low` merges once green; `tier:human` waits for the owner's `human-approved` on that head, or his `ok` in a comment there or on the brief that lists it. Any push ends the approval. A change that stays inside what a release ships (`released` in `tier.json`, the plugins here) is `tier:low` past the sensitive paths: he approves the release, once, whose page shows him what its classifier flagged, the choices made in his place and what no one saw run.
 
 **Where the owner is called.** Only for a change a revert cannot undo or a check cannot catch (the tier), a sensitive path (the floor), or a bound: a fourth failed round, a third conflict, a force-push, a trunk still red after two repairs, a Renovate update red twice. The brief gathers the first two once a day, at his hour, or as soon as he asks for it; a bound stops the pull request and names him in it.
 
@@ -135,6 +135,7 @@ The failure each piece answers. Where the reason is a measure, the measure is gi
 | A named version of Claude Code and a maximum duration in `owner-gate.yml` | The gate installed the newest version at each run: a release that changes what `claude -p` answers would have changed the tiers the same hour, with no change of the repository to read. The version now moves by a pull request; Renovate opens it where its config extends `customManagers:githubActionsVersions`, and the template's version, where Renovate is off, moves by hand after a trial. A job with no maximum of its own hangs for GitHub's six hours. Here the gate also waits for a review, 45 minutes at most, hence 60; an install's gate does not, hence 15. |
 | The protected environment `factory` (#533, #678) | A repository secret is read by any workflow a pushed branch adds, before any gate. In an environment whose deployment branch is the default one, only `pull_request_target` and default-branch runs read it; `deployment: false` keeps a deployment off the pull request. |
 | Owner mention, then the brief (#621, #654, #672, #677) | A `tier:human` pull request green on every check told no one, and a comment under the owner's own login does not notify him; five pull requests waited two and a half hours one day. A mention per pull request came at any hour, and all 41 labels he gave were yes: he reads one brief per batch and approves it with one comment, posted without an app. |
+| His `ok` worth his label on every pull request, and an answer to one that does not count | Three times in December 2026 the owner commented `ok` on a pull request, two of them a release: only the brief read it, nothing answered, and the release that waited lost 16 minutes once and 54 the other. Two gestures that mean the same are read the same. On a pull request the word stands alone, since a comment there can also ask for a change, and it holds for the head that was there as he wrote, by the date of the gate's run, which GitHub gives. |
 | Half an hour for the author before the owner hears of an open thread (#799) | The mention came as soon as the checks turned green, while the author was answering: of 20 pull requests so held, 18 had their answers within 4 minutes. The two others, one answered after 17 hours and one never, are those he has to hear of. The mention comes with the first run after that half hour: since the brief comes once a day, no run is timed for it. |
 | The brief starts on an event, not a schedule (#699) | GitHub served a schedule of twice an hour a few times a day, rarely in the owner's two hours: three pull requests waited a week with no brief. The end of a check starts it. |
 | One brief a day | A brief per batch, half an hour after the first pull request that waits, came four times in 70 minutes one evening. Over 60 merged pull requests the owner made 36 gestures, on 10 days. A run waits for his hour when something waits on him, and the first run after it posts a brief no run came for: replayed over 17 days, each had one the same night. |
@@ -162,7 +163,7 @@ What this repository runs and `factory/templates` does not ship yet, so an insta
 | `owner-brief.yml` | the brief, once a day at the owner's hour, or by the first run after it, and when he asks for one | no |
 | `renovate-red.yml` | a repair issue per red Renovate update | no |
 | `daily-release.yml`, `release-tier.ts` in `owner-gate.yml` | releases the plugins changed since `main`, started by hand or, once switched on, once a day; its pull request waits for the owner's approval, and the gate's reason names what it publishes | no, and none planned: how a repository releases is its own |
-| The brief's decision in `dispatch.yml` and `owner-gate.yml` | the owner's `ok` on his brief approves the pull requests it lists | the label `human-approved` alone |
+| The owner's `ok` in `dispatch.yml` and `owner-gate.yml` | approves, on his brief, the pull requests it lists, and on a pull request that one | the label `human-approved` alone |
 | *Whose move* in `owner-gate.yml` | review and classifier on the owner's move; `--renovate` | `tier.ts` takes `--renovate`, no workflow passes it |
 | The `turn` job of `review.yml` | draft and ready carry the turn, a ready whose body has no `Played:` line goes back, a `Played:` line that links no run of a changed workflow gets a warning, `Tour n` counts the rounds, a failed one gives its rank among the three allowed, the fourth failure names the owner | a `live` job that reads the draft state |
 | `.claude/hooks/stop-publish.ts` | the end of turn opens the pull request | the Worker opens it, per `worker.md` |

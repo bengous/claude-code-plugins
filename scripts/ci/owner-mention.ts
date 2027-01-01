@@ -41,11 +41,18 @@ export const BOT = "github-actions[bot]";
 /** The app whose check runs count: a run another app reports under the same name does not. */
 export const ACTIONS_APP = "github-actions";
 
+/** The label the owner approves a pull request with, which an `ok` of his stands for (`owner-decision.ts`). */
+export const APPROVED_LABEL = "human-approved";
+
 /**
- * The check run `owner-decision.ts` adds on a pull request's head when the owner's comment on his brief approved
- * it there: the owner gate verifies the comment it names, and a push leaves it on a commit that is no longer the head.
+ * The check run `owner-decision.ts` adds on a pull request's head when the owner's `ok`, on his brief or on the pull
+ * request, approved it there: the owner gate verifies the comment it names, and a push leaves it on a commit that is no
+ * longer the head.
  */
 export const APPROVAL = "approved on the brief";
+
+/** What a mention that asks for the label ends with. */
+const OK_TOO = "A comment here that says `ok` does what the label does";
 
 /**
  * The branch prefix of a release pull request, `RELEASE_BRANCH` of `scripts/release.ts`, which merges it itself once
@@ -316,20 +323,23 @@ export function newestOf(name: string, runs: readonly ApiCheckRun[]): ApiCheckRu
     );
 }
 
+/** The check runs that say the owner approved their head: one he took back says `neutral`, and another may still hold. */
+export const approvalsIn = <Run extends ApiCheckRun>(runs: readonly Run[]): Run[] =>
+  runs.filter(
+    (run) => run.name === APPROVAL && run.app?.slug === ACTIONS_APP && run.conclusion === "success",
+  );
+
 /**
- * Whether the owner's comment on his brief approved the head these check runs are on (`APPROVAL`) and his gate took
+ * Whether the owner's `ok` approved the head these check runs are on (`APPROVAL`) and his gate took
  * it: one whose owner gate stayed red still waits on him, and the next brief lists it again.
  */
 export function approvedOnBrief(runs: readonly ApiCheckRun[]): boolean {
-  return (
-    stateOf(APPROVAL, runs) === "completed/success" &&
-    stateOf("owner-gate", runs) === "completed/success"
-  );
+  return approvalsIn(runs).length > 0 && stateOf("owner-gate", runs) === "completed/success";
 }
 
 /**
  * Whether the pull request, at its head, waits on the owner's `human-approved` label alone: ready, `tier:human`
- * without `human-approved` or `needs-human` nor his approval on the brief, `test` and `review` green, its
+ * without `human-approved` or `needs-human` nor an `ok` of his, `test` and `review` green, its
  * owner gate ended on that head.
  * `decide` and the owner's brief share it, so a pull request the brief leaves out keeps its mention.
  */
@@ -413,7 +423,7 @@ export function decide(
     const after =
       yours === ""
         ? `${then.charAt(0).toUpperCase()}${then.slice(1)}`
-        : `Your ${yours} can come now: ${then}`;
+        : `Your ${yours} can come now: ${then}${label ? `. ${OK_TOO}` : ""}`;
 
     waits = `has ${threads} review thread(s) still open, and GitHub merges it only once each is resolved: its author replies in each in one line and resolves it. ${after}`;
     wait = "threads";
@@ -452,7 +462,7 @@ export function decide(
       ? `waits on your \`human-approved\` label and on your Approve review, which ${CODE_OWNER}`
       : "waits on your `human-approved` label alone";
 
-    waits = `${gestures}${missed}`;
+    waits = `${gestures}${missed}. ${OK_TOO}`;
     wait = "label";
   } else if (approval) {
     // His label given, or none needed: GitHub still holds the merge until he approves.
@@ -472,7 +482,7 @@ export function decide(
     pull.auto_merge === null &&
     !release
   ) {
-    // A tier:low pull request, or a tier:human one he approved, by his label or on his brief: green, it merges once auto-merge is armed.
+    // A tier:low pull request, or a tier:human one he approved, by his label or his `ok`: green, it merges once auto-merge is armed.
     if (!green || gate !== "completed/success") {
       return { kind: "skip", why: `${checks}: not waiting on a merge alone` };
     }

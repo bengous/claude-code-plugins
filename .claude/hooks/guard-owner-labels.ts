@@ -1,17 +1,19 @@
 #!/usr/bin/env bun
 
 /**
- * PreToolUse hook for Bash: keeps the factory's three owner moves the owner's. `human-approved` clears the
- * owner gate of a pull request, `ready` starts a cloud session on an issue, and taking `needs-human` off
- * restarts a pull request the factory stopped. The workflows accept each from the owner's login, and a session
- * on the owner's machine writes under it: `gh` holds the owner's token there. This hook denies such a
- * session's command that makes one of the three moves.
+ * PreToolUse hook for Bash: keeps the factory's owner moves the owner's. `human-approved` clears the
+ * owner gate of a pull request, and so does a comment that opens with `ok`; `ready` starts a cloud session on an
+ * issue, and taking `needs-human` off restarts a pull request the factory stopped. The workflows accept each from the
+ * owner's login, and a session on the owner's machine writes under it: `gh` holds the owner's token there. This hook
+ * denies such a session's command that makes one of these moves.
  *
  * It reads the command as text, with no shell parser: a command that spells the label some other way, a
  * label's node id in a GraphQL mutation for one, goes through, and no workflow tells it from the owner's.
  */
 
 import { isRecord, recordField, stringField } from "../../agent-hooks/core/util/json.ts";
+import { ACCEPT } from "../../scripts/ci/owner-brief.ts";
+import { answerOf, isBare } from "../../scripts/ci/owner-decision.ts";
 import { messageOf } from "../../tools/platform/pure.ts";
 import { HOOK_EXIT } from "./hook-io.ts";
 
@@ -64,6 +66,19 @@ const PROSE: readonly RegExp[] = [
     "gu",
   ),
 ];
+
+/** `close` and `reopen` post the comment of their `-c`. */
+const GH_COMMENT =
+  /\bgh\s+(?:(?:-R|--repo)[\s=]+\S+\s+)?(?:pr|issue)\s+(?:comment|close|reopen)\b/u;
+
+/** The comment's body is what `gh` is fed. */
+const COMMENT_FROM_STDIN = /(?:^|\s)(?:--body-file|-F)[\s=]*-(?=\s|$)/u;
+
+/** The field that holds a comment's body in a JSON request. */
+const JSON_BODY = /"body"\s*:\s*"((?:[^"\\]|\\.)*)"/gu;
+
+/** The comments of an issue or of a pull request's conversation: a reply in a review thread approves nothing. */
+const COMMENTS_PATH = /\/issues\/[^\s/"']+\/comments(?=$|[\s"'?])/u;
 
 /** A label option and its value; `--label` and `-l` write only on a `create`, and filter a `list`. */
 const LABEL_OPTION =
@@ -334,6 +349,41 @@ function replacesTheLabels(piece: Piece): boolean {
   );
 }
 
+/** The text a quoted value holds, or the heredoc it is made of: what a comment would say. */
+function valueOf(quoted: string, bodies: readonly string[]): string {
+  const heredoc = [...quoted.matchAll(MARKED_HEREDOC)].map((mark) => bodies[Number(mark[1])] ?? "");
+
+  return heredoc.length > 0
+    ? heredoc.join("\n")
+    : quoted.replace(/^["']?(?:body=)?["']?/u, "").replace(/["']$/u, "");
+}
+
+/**
+ * Whether the command comments `ok` on an issue or a pull request, as `owner-decision.ts` reads it. `refusal` leaves a
+ * quoted body that does as that word.
+ */
+function saysOk({ text, fed }: Piece): boolean {
+  const request = sendsARequest(text) && COMMENTS_PATH.test(text);
+
+  if (!request && !GH_COMMENT.test(text)) return false;
+
+  const isFed = BODY_FROM_STDIN.test(text) || (!request && COMMENT_FROM_STDIN.test(text));
+  const [statement = "", ...heredoc] = fed.split("\n");
+
+  const values = [...fed.matchAll(JSON_BODY)].map((match) =>
+    (match[1] ?? "").replaceAll("\\n", "\n"),
+  );
+
+  if (isFed) values.push(heredoc.join("\n"));
+
+  return (
+    values.some((value) => answerOf(value).accepts) ||
+    (isFed ? statement : text)
+      .split(/[\s=]+/u)
+      .some((word) => isBare(word.replaceAll(/["']/gu, "")))
+  );
+}
+
 /** The owner's label a `gh label edit` or `delete` names: as its target, or as the new name of another. */
 function rewritten(piece: Piece): string | undefined {
   if (!GH_LABEL_REWRITES.test(piece.text)) return undefined;
@@ -345,7 +395,17 @@ function rewritten(piece: Piece): string | undefined {
 export function refusal(command: string): string | null {
   const heredocs = heredocsOf(command);
   const continued = heredocs.text.replaceAll("\\\n", " ");
-  const acted = onOneLine(PROSE.reduce((text, prose) => text.replaceAll(prose, '""'), continued));
+
+  const acted = onOneLine(
+    PROSE.reduce(
+      (text, prose) =>
+        text.replaceAll(prose, (quoted) =>
+          answerOf(valueOf(quoted, heredocs.bodies)).accepts ? `"${ACCEPT[0] ?? ""}"` : '""',
+        ),
+      continued,
+    ),
+  );
+
   const pieces = piecesOf(acted, heredocs.bodies);
   const writes = pieces.flatMap((piece) => [...optionWrites(piece), ...requestWrites(piece)]);
 
@@ -361,6 +421,10 @@ export function refusal(command: string): string | null {
 
       return `guard-owner-labels: ${label} is the owner's to ${verb}: ${effect}. ${ASK}`;
     }
+  }
+
+  if (pieces.some((piece) => saysOk(piece))) {
+    return `guard-owner-labels: a comment that opens with ok is the owner's to write: it approves a pull request. ${ASK} A comment of yours opens with another word.`;
   }
 
   const renamed = pieces.map((piece) => rewritten(piece)).find((label) => label !== undefined);

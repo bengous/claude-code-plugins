@@ -1,34 +1,41 @@
 name: Dispatch
 # The owner's two moves. His ready label starts an issue: this fires the routine on it, and takes off the needs-human
-# of an issue a session stopped on. His comment on his brief (scripts/ci/owner-brief.ts) approves the pull requests it
-# lists: scripts/ci/owner-decision.ts, from dev, verifies it.
+# of an issue a session stopped on. His ok approves, as his human-approved label does on a pull request, which
+# owner-gate.yml reads: a comment on a pull request approves that one, a comment on his brief (scripts/ci/owner-brief.ts)
+# or human-approved put on it the pull requests it lists. scripts/ci/owner-decision.ts, from dev, verifies it, and
+# answers an ok that does not count. An ok edited or deleted, or the label taken off the brief, ends what it approved.
 on:
   issues:
-    types: [labeled]
+    types: [labeled, unlabeled]
   issue_comment:
-    types: [created]
+    types: [created, edited, deleted]
 jobs:
   dispatch:
     # His ready label starts an issue he opened, or one his agents opened under an identity of theirs: the bot of his
     # machines, or the account of his cloud sessions, `bengous-cloud-agents`, by its id.
     if: >-
-      (github.event_name == 'issues' && github.event.label.name == 'ready' && github.event.sender.login == 'bengous' && (github.event.issue.user.login == 'bengous' || github.event.issue.user.login == 'bengous-local-agents[bot]' || github.event.issue.user.id == 372393282)) ||
-      (github.event_name == 'issue_comment' && !github.event.issue.pull_request && contains(github.event.issue.labels.*.name, 'brief') && github.event.comment.user.login == 'bengous')
+      (github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'ready' && github.event.sender.login == 'bengous' && (github.event.issue.user.login == 'bengous' || github.event.issue.user.login == 'bengous-local-agents[bot]' || github.event.issue.user.id == 372393282)) ||
+      (github.event_name == 'issues' && github.event.label.name == 'human-approved' && contains(github.event.issue.labels.*.name, 'brief') && github.event.sender.login == 'bengous') ||
+      (github.event_name == 'issue_comment' && (github.event.issue.pull_request || contains(github.event.issue.labels.*.name, 'brief')) && github.event.comment.user.login == 'bengous')
     runs-on: ubuntu-latest
     # The App's key, which only a run on dev reaches: an issue's or a comment's event runs on dev.
     environment:
       name: factory
       deployment: false
-    # Two comments on one brief at once would both write its decision; each label of ready runs on its own.
+    # Two moves on one brief at once would both write its decision. Any other runs on its own: GitHub keeps one run
+    # waiting per group, and drops the comment a later one replaces.
     concurrency:
-      group: dispatch-${{ github.event_name == 'issue_comment' && format('brief-{0}', github.event.issue.number) || github.run_id }}
+      group: dispatch-${{ contains(github.event.issue.labels.*.name, 'brief') && format('brief-{0}', github.event.issue.number) || github.run_id }}
       cancel-in-progress: false
     permissions:
       contents: read
       issues: write
-      pull-requests: read
+      # The answer to an ok on a pull request that does not count.
+      pull-requests: write
       # The approval's check run on each pull request's head.
       checks: write
+      # When the head of a pull request reached GitHub: the runs of its owner gate.
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
@@ -37,7 +44,7 @@ jobs:
       FIRE_TOKEN: ${{ secrets.ROUTINE_FIRE_TOKEN }}
     steps:
       - name: The issue the owner labeled ready
-        if: github.event_name == 'issues'
+        if: github.event.label.name == 'ready'
         env:
           ISSUE: ${{ github.event.issue.number }}
           STOPPED: ${{ contains(github.event.issue.labels.*.name, 'needs-human') }}
@@ -59,7 +66,7 @@ jobs:
       # The scripts alone, from dev: no code of a pull request is checked out, and no file of the root configures bun.
       # A label's run needs them for the trace alone, which never holds a fire back.
       - uses: actions/checkout@v7.0.1
-        continue-on-error: ${{ github.event_name == 'issues' }}
+        continue-on-error: ${{ github.event.label.name == 'ready' }}
         with:
           ref: dev
           sparse-checkout: |
@@ -70,19 +77,28 @@ jobs:
             scripts/ci/trace-event.ts
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@v2.2.0
-        continue-on-error: ${{ github.event_name == 'issues' }}
-      - name: What the owner's comment on his brief approves
-        if: github.event_name == 'issue_comment'
+        continue-on-error: ${{ github.event.label.name == 'ready' }}
+      - name: What a comment edited or deleted no longer approves
+        if: github.event_name == 'issue_comment' && github.event.action != 'created'
         env:
           COMMENT: ${{ github.event.comment.id }}
+          ISSUE: ${{ github.event.issue.number }}
+          APP_ID: ${{ secrets.AGENTS_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
+        run: bun ./scripts/ci/owner-decision.ts withdraw --repo "$REPO" --owner "$OWNER" --comment "$COMMENT" --on "$ISSUE"
+      - name: What the owner's ok approves
+        if: github.event.label.name != 'ready' && github.event.action != 'deleted'
+        env:
+          ON: ${{ github.event_name == 'issue_comment' && '--comment' || '--label' }}
+          ID: ${{ github.event.comment.id || github.event.issue.number }}
           # The factory's App labels each approved pull request: its event starts the owner gate, as dev holds it.
           APP_ID: ${{ secrets.AGENTS_APP_ID }}
           APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
-        run: bun ./scripts/ci/owner-decision.ts decide --repo "$REPO" --owner "$OWNER" --comment "$COMMENT"
+        run: bun ./scripts/ci/owner-decision.ts decide --repo "$REPO" --owner "$OWNER" "$ON" "$ID"
       # The fire answers the session it started, which the next step records against the issue.
       - name: Fire the routine on the issue
         id: fire
-        if: github.event_name == 'issues'
+        if: github.event.label.name == 'ready'
         env:
           ISSUE: ${{ github.event.issue.number }}
         run: |
@@ -99,7 +115,7 @@ jobs:
       # started, in the owner's private Axiom (scripts/ci/trace-event.ts). Without the token nothing is sent, and a
       # failed send fails nothing.
       - name: Record the fire in the trace
-        if: github.event_name == 'issues'
+        if: github.event.label.name == 'ready'
         continue-on-error: true
         env:
           ISSUE: ${{ github.event.issue.number }}

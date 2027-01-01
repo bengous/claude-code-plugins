@@ -17,9 +17,9 @@
  * the bumps land through a pull request: one commit, `chore(release): <plugin>@x.y.z, ...`, with
  * each changelog section, made in a temporary worktree on dev's head where the commit hooks run,
  * pushed to `release/<target>`, opened against dev with a body that names the plan's digest and
- * that commit. The owner approves it by adding the `human-approved` label, which this script never
- * adds. The script waits, bounded, until GitHub calls the pull request mergeable (the label on, the
- * required checks green), checks dev's head, and squash-merges that one commit itself; GitHub's
+ * that commit. The owner approves it with the `human-approved` label, which this script never
+ * adds, or with an `ok` in a comment. The script waits, bounded, until GitHub calls the pull request mergeable
+ * (approved, the required checks green), checks dev's head, and squash-merges that one commit itself; GitHub's
  * squash commit carries the title and sets every bumped version. A run of the same plan finds the
  * pull request by its branch and its digest, open or merged, and resumes; a conflict, a head the
  * script did not push, or dev moving by commits the plan does not cover leaves it unmerged, to be
@@ -27,7 +27,8 @@
  * green, prints each commit dev moved by past the plan's target, and moves `main` there.
  * The pull request's page opens with what the owner looks at first (`release-review.ts`): a change inside a plugin
  * merges into dev without him, and this is where he sees it. With `--app`, the factory's App makes every write
- * (`release-writer.ts`); the label is waited on all the same, or his `ok` on the brief that lists the pull request.
+ * (`release-writer.ts`); his approval is waited on all the same, which his `ok` on the brief that lists the pull request
+ * gives too.
  * A changelog that does not parse, or a tag that already exists, stops the release with `main`
  * unmoved. A plugin's tag holds the changelog's sections newer than the version `main` held; the
  * release's own tag, `release-<date>` on `main`'s new head, holds the page's text, and the GitHub
@@ -476,12 +477,12 @@ function markerOf(body: string): Marker | null {
 const APPROVAL: Readonly<Record<Writer["kind"], { readonly body: string; readonly wait: string }>> =
   {
     owner: {
-      body: `The \`${APPROVAL_LABEL}\` label is the owner's to add. Once it is on and the required checks are green`,
-      wait: `add the label ${APPROVAL_LABEL} yourself, your approval, which this script never adds; once it is on and the required checks are green`,
+      body: `The \`${APPROVAL_LABEL}\` label is the owner's to add, or his \`ok\` in a comment here. Once he approved and the required checks are green`,
+      wait: `add the label ${APPROVAL_LABEL} yourself, your approval, which this script never adds, or comment ok there; once you did and the required checks are green`,
     },
     app: {
-      body: `The \`${APPROVAL_LABEL}\` label is the owner's to add, or his \`ok\` on the brief that lists this pull request. The run that opened it waits ${APP_MERGE_LIMITS.timeoutMs / 60_000} min for it; past that, close this pull request with its branch and start *Daily release* again. Once he approved and the required checks are green`,
-      wait: `the owner adds the label ${APPROVAL_LABEL}, or comments ok on the brief that lists it; once he did and the required checks are green`,
+      body: `The \`${APPROVAL_LABEL}\` label is the owner's to add, or his \`ok\` in a comment here or on the brief that lists this pull request. The run that opened it waits ${APP_MERGE_LIMITS.timeoutMs / 60_000} min for it; past that, close this pull request with its branch and start *Daily release* again. Once he approved and the required checks are green`,
+      wait: `the owner adds the label ${APPROVAL_LABEL}, or comments ok there or on the brief that lists it; once he did and the required checks are green`,
     },
   };
 
@@ -1310,7 +1311,7 @@ function describeWait({ pr, wait }: Extract<ShipOutcome, { kind: "not-merged" }>
     }
 
     case "timeout":
-      return `${at} was not mergeable by the end of the wait (${wait.status}); nothing merged, main unmoved. Once ${APPROVAL_LABEL} is on it and its required checks are green, ${SAME_PLAN} and resumes the wait.`;
+      return `${at} was not mergeable by the end of the wait (${wait.status}); nothing merged, main unmoved. Once the owner approved it and its required checks are green, ${SAME_PLAN} and resumes the wait.`;
     case "failed":
       return `${at}: waiting for it failed: ${wait.why}. Nothing merged, main unmoved; ${SAME_PLAN} and resumes the wait.`;
     case "merge-unsure":

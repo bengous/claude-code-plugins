@@ -160,7 +160,7 @@ export const REGISTRY: Registry = {
       prose:
         "when to bring the trunk in is a judgement of scope; `review.yml` is what stops a branch that was force-pushed",
     },
-    "372255d7": {
+    cf492096: {
       quote: "Review: `review.yml` reviews each push of a ready pull",
       prose:
         "the review, the gate and the label run on GitHub, where no gate of this repo reaches; `factory/scripts/tier.test.ts` holds the tier's computation on the template `.github/factory/tier.ts` was rendered from",

@@ -30,7 +30,7 @@ Auto-fix wakes you on what happens to the pull request. Read its labels before a
 - A recap of the review that says the factory stops here, at the fourth failed round, with no label: push nothing and mark nothing ready until the owner comments what to do, a comment read as above. Follow it, then mark the pull request ready.
 - A thread of the review, an Important finding's or a Nit's: answer it and resolve it, as `CLAUDE.md` *Review comments* says, before you end the turn.
 - A failed `conflict` status: the pull request conflicts with `dev`. Merge `dev` into your branch, resolve so that both changes hold, run the tests, push. Never rebase and never force-push: a force-push stops the pull request.
-- A red `owner-gate`: the change waits for the owner's `human-approved` label. Push nothing for it, and never add that label.
+- A red `owner-gate`: the change waits for the owner's approval, his `human-approved` label or a comment of his that says `ok`. Push nothing for it, and never add that label nor write that comment.
 
 ## 5. Blocked
 

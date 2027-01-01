@@ -15,7 +15,7 @@
  * armed. Otherwise it mints an installation token from `APP_ID` and `APP_PRIVATE_KEY`, scoped
  * to the repository, arms a squash merge with it and revokes it. A pull request already green, which GitHub refuses to
  * arm, it merges at once. Arming is not merging: the ruleset still requires
- * `test`, `review` and `owner-gate`, and a `tier:human` pull request still waits for `human-approved`.
+ * `test`, `review` and `owner-gate`, and a `tier:human` pull request still waits for the owner's approval.
  */
 
 import { createSign } from "node:crypto";

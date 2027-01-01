@@ -391,7 +391,7 @@ describe("render and itemsOf", () => {
     const body = render(listed, "bengous", since);
 
     expect(body).toContain(
-      "Comment `ok`, `oui`, `yes` on this brief: it approves each pull request below at the head it shows.",
+      "Comment `ok`, `oui`, `yes` on this brief, or add `human-approved` to it: either approves each pull request below at the head it shows.",
     );
     expect(body).toContain(
       "`ok` approves it at `abc1230`; `#7` in your comment leaves it waiting.",
