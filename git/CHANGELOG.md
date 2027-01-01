@@ -2,6 +2,12 @@
 
 What each version of git changed for the person using it, newest first.
 
+## 2.0.1 - 2027-01-01
+
+### Fixed
+
+- `/git:rebase` now applies the rebase without asking you to approve the command. In Phase 5 the skill split the apply command across two lines with the pipe at the start of the second line: `printf '%s' '{...}' \` followed by `| "${CLAUDE_PLUGIN_ROOT}/scripts/rebase.ts" apply [--dry-run]`. It now puts the pipe at the end of the first line, `printf '%s' '{...}' |`, and starts the second line with `"${CLAUDE_PLUGIN_ROOT}/scripts/rebase.ts" apply [--dry-run]`.
+
 ## 2.0.0 - 2026-12-27
 
 ### Removed

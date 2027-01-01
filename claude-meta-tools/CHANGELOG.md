@@ -2,6 +2,25 @@
 
 What each version of claude-meta-tools changed for the person using it, newest first.
 
+## 11.1.0 - 2027-01-01
+
+### Added
+
+- `/shift-left [file, rule or mistake]` turns the written rules you pick into checks.
+  - **Sorting:** it reads the rules in the file or rule you name. With no argument, it reads every instruction file of the repository: `CLAUDE.md`, `AGENTS.md`, `.claude/rules/` and what these import. In a throwaway clone with its remote removed, it commits a breach of each rule. Each rule is then sorted as:
+    - held: something was seen refusing the breach
+    - checkable
+    - text
+    - false: it names a file or command that is not there
+
+    A rule that only claims to be enforced shows up this way.
+  - **Choosing:** it lists the rules that promise a check they lack, the false ones, and the checkable ones it would leave as text, with its reasons. Then it uses `AskUserQuestion` to ask you about each checkable rule it would take, strongest first. Each question shows a breach (a real past commit where there is one), the check, and its cost. A rule you do not pick stays text. With no one to answer, it stops after the sort and leaves the repository unchanged.
+  - **Building:** it builds each picked check at the earliest place that can hold it, run at commit and in CI by the same command. It saves Claude Code hooks and deny rules for actions Claude must not take. A check counts as done only once it has refused the breach at commit and by the CI command, its message says what to write instead, and the whole tree passes it.
+  - **Testing:** a fresh agent then tries breaches a hurried agent would write and sound work, including a merge with a conflict and a revert. Holes are closed and wrong refusals repaired.
+  - **Report:** it removes from the rule files the text a check now holds and corrects rules that promise a check they lack. Its report gives one line per picked rule and ends with what it did not see run.
+  - **Shortcut:** `Fix this and shift left.` after you correct Claude builds a check for that mistake alone.
+- The README documents `/shift-left`, with example calls and the cost of one run: on this repository, about sixty rules gave three worth asking about, in 25 minutes and roughly 300,000 tokens.
+
 ## 11.0.0 - 2026-12-28
 
 ### Changed

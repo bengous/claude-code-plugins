@@ -2,6 +2,26 @@
 
 What each version of agent-hooks changed for the person using it, newest first.
 
+## 3.2.2 - 2027-01-01
+
+### Fixed
+
+- The commands in a checkout's `.claude/agent-hooks.jsonc` now run only under the trust Claude Code applies to a repository's own hooks. This covers fixers at PreToolUse `Edit|Write` and fixers and lanes at Stop and SubagentStop. The commands run in:
+  - the repository the session started in (`CLAUDE_PROJECT_DIR`), including every worktree it lists
+  - any other repository, such as a submodule or a repository under the starting folder, only if its entry in Claude Code's `.claude.json` has `hasTrustDialogAccepted: true`, or it is a worktree of such a repository
+
+  `.claude.json` is read from `$CLAUDE_CONFIG_DIR` when that variable is set, and from the home directory otherwise. Trusting a parent directory does not count. In any other checkout the kit runs none of the commands. It tells the user once per agent, and the message says how to trust the repository. The writes a session makes there are still recorded, so a session that does run the checks there leaves those files out of its Stop.
+- In a linked worktree, the kit called `git worktree list --porcelain -z`, which git before 2.36 (for example 2.34 on Ubuntu 22.04) rejects. It now calls it without `-z`. This affects linking the `worktree.symlinkDirectories` directories at session start, the Stop and `doctor`.
+- `agent-hooks verify` without `--all` or file arguments, when run by Claude inside a session, now checks the files that session's own Stop would check. It finds the session through `CLAUDE_CODE_SESSION_ID`. Before, it took the files of the last main session saved in the checkout, which could be another session's. Run from a terminal outside any session, it checks the files changed since the last main session's photo, whoever changed them, and no longer leaves out files another session answers for.
+- When two sessions share a checkout, a Bash command's list of changed files now proves a write. The one exception is when another session that had already edited the file through Edit or Write is recorded leaving the same content: that session alone answers for it. For example:
+  - A file one session wrote with a listed Bash command still blocks that session after the other session edits it.
+  - A file a session wrote with Edit or Write and then reformatted with a Bash command stays that session's, even when the other session's command lists it too.
+- When a session's Stop fixers rewrite a file, they now compare it with the last content the session recorded for that file.
+
+### Changed
+
+- The skill now documents the trust rule, the new scope of `verify`, and the new rules for which session answers for a file written through Bash.
+
 ## 3.2.1 - 2026-12-27
 
 ### Fixed

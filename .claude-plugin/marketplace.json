@@ -18,7 +18,7 @@
     {
       "name": "git",
       "description": "Local history without an editor: commit with an optional issue-closing trailer, interactive rebase, squash by pattern or hash, GPG re-signing of past commits",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -37,7 +37,7 @@
     {
       "name": "github-flow",
       "description": "GitHub lifecycle through gh: agent-ready issues, review-ready PRs that show the change in diagrams, images and video, issue and PR triage, and stacked PRs with gh stack",
-      "version": "5.0.0",
+      "version": "5.1.0",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -97,7 +97,7 @@
     {
       "name": "claude-meta-tools",
       "description": "Agree on an outcome and its proof in plan mode, then have it done, with mission, go past what you would have asked for with ambition, write a product's /verify and prove it on its past bugs with verify-creator, turn the written rules you pick into checks with shift-left, or keep AI slop out of product UI with deslop-ui",
-      "version": "11.0.0",
+      "version": "11.1.0",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -114,7 +114,7 @@
     {
       "name": "claude-settings-manager",
       "description": "Manage Claude Code settings with JSONC support",
-      "version": "3.0.0",
+      "version": "3.0.1",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -177,7 +177,7 @@
     {
       "name": "git-sweep",
       "description": "Git branch and worktree cleanup that proves a branch is contained before deleting it and reports what it kept and why: an interactive sweep that asks first, and an unattended one that frees finished agent worktrees and archives abandoned agent branches under refs/archive/",
-      "version": "3.7.0",
+      "version": "3.7.1",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -198,7 +198,7 @@
     {
       "name": "clean-comments",
       "description": "Audit and clean code comments: protects why/constraint comments, hunts comments that lie",
-      "version": "1.1.7",
+      "version": "1.1.8",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -278,7 +278,7 @@
     {
       "name": "agent-hooks",
       "description": "Quality hooks for Claude Code that a repository opts into with one config file at the top of its git checkout: fixers run on the text before each write, silent when one fails, and Stop lanes check only the files the session changed, with a green cache and a loop guard that lets a stuck turn end",
-      "version": "3.2.1",
+      "version": "3.2.2",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -318,7 +318,7 @@
     {
       "name": "atlas",
       "description": "Interactive architecture maps in the browser: zones and bricks laid out by ELK, overview arrows routed by libavoid, typed data files checked by a script, and open points discussed in threads between you and the agent; /atlas:board serves a map's page beside your session and hands what you select there to the agent; /atlas:init draws a repository's first map, each claim citing its lines",
-      "version": "0.2.6",
+      "version": "0.2.7",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -360,7 +360,7 @@
     {
       "name": "architecture-map",
       "description": "Interactive map of a codebase's architecture: every file drawn to scale, every dependency judged by the rules you state, proposed trees to compare, journeys played step by step on their lines of code",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"
@@ -379,7 +379,7 @@
     {
       "name": "factory",
       "description": "A native software factory for a GitHub repository: the owner labels an issue ready, a claude.ai routine's cloud session ships the pull request, and a blocking review, a tier per change and an owner gate land it with no human in the loop, calling the owner only for a change a revert cannot undo, a sensitive path or a bound it reached (three failed rounds, a third conflict, a force-push, a trunk still red after two repairs); its install skill writes the workflows, the tier rules and the verify hook, and reports the GitHub setup still missing",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "author": {
         "name": "Augustin BENGOLEA",
         "email": "bengous@protonmail.com"

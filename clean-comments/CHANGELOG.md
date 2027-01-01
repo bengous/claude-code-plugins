@@ -2,6 +2,13 @@
 
 What each version of clean-comments changed for the person using it, newest first.
 
+## 1.1.8 - 2027-01-01
+
+### Fixed
+
+- `check-cited-paths.ts` now reads a block comment whose `/*` comes right after a name, a closing brace or bracket, a quote or an operator, as in `}/* see src/gone.ts */` or `foo/* ... */`. Before, a `/*` opened a comment only after a space or punctuation such as `(`, `{`, `,`, `;`, `:`, `=` or `>`. Paths cited in these comments are now checked, and their lines count toward `--count`. A glued `/*` counts as a comment only if a `*/` comes before any other `/*` and before any `**/` that starts a glob such as `**/*.ts`. This keeps a glob or regex like `src/*.ts` or `/^\/*$/` from turning the rest of the file into comment lines.
+- The README and the probe's header list a new blind spot: the probe skips a glued block comment whose text contains another `/*` or a path that starts with `**/`.
+
 ## 1.1.7 - 2026-12-27
 
 ### Changed

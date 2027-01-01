@@ -2,6 +2,12 @@
 
 What each version of git-sweep changed for the person using it, newest first.
 
+## 3.7.1 - 2027-01-01
+
+### Fixed
+
+- When the audit saves a cleanup plan, the command Claude runs now puts the pipe at the end of the first line: `printf '%s' '{...}' |` then `"<plugin>/scripts/git-clean-audit.ts" --save-manifest` on the next line. Before, the first line ended in a `\` continuation and the next line started with the pipe: `| "<plugin>/scripts/git-clean-audit.ts" --save-manifest`. With this change, saving the cleanup no longer asks you to approve the command.
+
 ## 3.7.0 - 2026-12-22
 
 ### Added
