@@ -158,6 +158,7 @@ Who acts, what the factory does, and where it runs. A label row names the label 
 | `auto-merge.yml` | Trunk | 7 Merge |
 | `merge-net.yml` | Trunk | 7 Merge |
 | `unclaim.yml` | Trunk | 7 Merge |
+| `tier-trial.yml` | Trunk | after 7: what another tier would have said of the merge, which nothing reads |
 | `trunk-red.yml` | Trunk | after 7, when `dev` turns red |
 | `daily-release.yml` | Trunk | 8 Release |
 | `renovate-red.yml` | Trunk | after 4, when a Renovate update turns red |

@@ -686,6 +686,15 @@ describe("claudeArgs", () => {
     expect(args).toContain("--strict-mcp-config");
     expect(args).toContain("--no-session-persistence");
   });
+
+  test("holds the answer to the gate's schema, or to the one it is given", () => {
+    const other = { type: "object", properties: {}, required: [], additionalProperties: false };
+    const own = claudeArgs(MODEL, SYSTEM);
+    const given = claudeArgs(MODEL, SYSTEM, other);
+
+    expect(own[own.indexOf("--json-schema") + 1]).toContain('"required":["tier","reason"]');
+    expect(given[given.indexOf("--json-schema") + 1]).toBe(JSON.stringify(other));
+  });
 });
 
 describe("filesOf", () => {

@@ -6,6 +6,7 @@ Choose the procedure for the task. `AGENTS.md` owns the branch model, `CLAUDE.md
 |---|---|
 | Open a pull request, follow it to its merge, land a stack, refresh a checkout or release | [Git procedures](repo-ops/git.md) |
 | Pick the commits of the weekly sampled review | [Git procedures](repo-ops/git.md#sampled-review) |
+| Read what the tier on trial would have merged, and whether it may be turned on | [Git procedures](repo-ops/git.md#another-tier-on-trial) |
 | Measure the week's frictions of the agent workflow | [Git procedures](repo-ops/git.md#friction-report) |
 | Diagnose a failed hook or CI job; change validation | [Local checks and CI](repo-ops/checks.md) |
 | Read a `flaky` issue, or a test CI passed on its retry | [Flaky tests](repo-ops/checks.md#flaky-tests) |
