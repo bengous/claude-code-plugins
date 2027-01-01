@@ -336,7 +336,7 @@ export function approvedOnBrief(runs: readonly ApiCheckRun[]): boolean {
 
 /**
  * Whether the pull request, at its head, waits on the owner's `human-approved` label alone: ready, `tier:human`
- * without `human-approved` or `needs-human` nor his approval on the brief, `test` and `review` green, its
+ * without `human-approved` or `needs-human` nor an `ok` of his, `test` and `review` green, its
  * owner gate ended on that head.
  * `decide` and the owner's brief share it, so a pull request the brief leaves out keeps its mention.
  */
@@ -479,7 +479,7 @@ export function decide(
     pull.auto_merge === null &&
     !release
   ) {
-    // A tier:low pull request, or a tier:human one he approved, by his label or on his brief: green, it merges once auto-merge is armed.
+    // A tier:low pull request, or a tier:human one he approved, by his label or his `ok`: green, it merges once auto-merge is armed.
     if (!green || gate !== "completed/success") {
       return { kind: "skip", why: `${checks}: not waiting on a merge alone` };
     }

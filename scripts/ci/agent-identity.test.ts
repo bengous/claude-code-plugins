@@ -48,6 +48,7 @@ describe.each(IDENTITIES)("$name", ({ AGENT, APP }) => {
     const comment: ApiDecisionComment = {
       ...agentComment,
       id: 1,
+      updated_at: agentComment.created_at,
       html_url: "https://github.com/bengous/claude-code-plugins/issues/9#issuecomment-1",
       issue_url: "https://api.github.com/repos/bengous/claude-code-plugins/issues/9",
       body: "ok",

@@ -13,6 +13,7 @@
 
 import { isRecord, recordField, stringField } from "../../agent-hooks/core/util/json.ts";
 import { ACCEPT } from "../../scripts/ci/owner-brief.ts";
+import { answerOf, isBare } from "../../scripts/ci/owner-decision.ts";
 import { messageOf } from "../../tools/platform/pure.ts";
 import { HOOK_EXIT } from "./hook-io.ts";
 
@@ -66,13 +67,13 @@ const PROSE: readonly RegExp[] = [
   ),
 ];
 
-/** A quoted body that opens with a word of `ACCEPT`, which `owner-decision.ts` reads as the owner's approval. */
-const OPENS_WITH_OK = new RegExp(
-  String.raw`^(?:["']?body=)?["']?\s*(?:${ACCEPT.join("|")})(?!\p{L})`,
-  "iu",
-);
+const GH_COMMENT = /\bgh\s+(?:(?:-R|--repo)[\s=]+\S+\s+)?(?:pr|issue)\s+comment\b/u;
 
-const GH_COMMENT = /\bgh\s+(?:pr|issue)\s+comment\b/u;
+/** The comment's body is what `gh` is fed. */
+const COMMENT_FROM_STDIN = /(?:^|\s)(?:--body-file|-F)[\s=]*-(?=\s|$)/u;
+
+/** The field that holds a comment's body in a JSON request. */
+const JSON_BODY = /"body"\s*:\s*"((?:[^"\\]|\\.)*)"/gu;
 
 /** The comments of an issue or of a pull request's conversation: a reply in a review thread approves nothing. */
 const COMMENTS_PATH = /\/issues\/[^\s/"']+\/comments(?=$|[\s"'?])/u;
@@ -346,15 +347,38 @@ function replacesTheLabels(piece: Piece): boolean {
   );
 }
 
-/** Whether the command comments `ok` on an issue or a pull request, its quoted body left as that word. */
-function saysOk({ text }: Piece): boolean {
-  const comments = GH_COMMENT.test(text) || (sendsARequest(text) && COMMENTS_PATH.test(text));
+/** The text a quoted value holds, or the heredoc it is made of: what a comment would say. */
+function valueOf(quoted: string, bodies: readonly string[]): string {
+  const heredoc = [...quoted.matchAll(MARKED_HEREDOC)].map((mark) => bodies[Number(mark[1])] ?? "");
+
+  return heredoc.length > 0
+    ? heredoc.join("\n")
+    : quoted.replace(/^["']?(?:body=)?["']?/u, "").replace(/["']$/u, "");
+}
+
+/**
+ * Whether the command comments `ok` on an issue or a pull request, as `owner-decision.ts` reads it. `refusal` leaves a
+ * quoted body that does as that word.
+ */
+function saysOk({ text, fed }: Piece): boolean {
+  const request = sendsARequest(text) && COMMENTS_PATH.test(text);
+
+  if (!request && !GH_COMMENT.test(text)) return false;
+
+  const isFed = BODY_FROM_STDIN.test(text) || (!request && COMMENT_FROM_STDIN.test(text));
+  const [statement = "", ...heredoc] = fed.split("\n");
+
+  const values = [...fed.matchAll(JSON_BODY)].map((match) =>
+    (match[1] ?? "").replaceAll("\\n", "\n"),
+  );
+
+  if (isFed) values.push(heredoc.join("\n"));
 
   return (
-    comments &&
-    text
+    values.some((value) => answerOf(value).accepts) ||
+    (isFed ? statement : text)
       .split(/[\s=]+/u)
-      .some((word) => ACCEPT.includes(word.replaceAll(/["']/gu, "").toLowerCase()))
+      .some((word) => isBare(word.replaceAll(/["']/gu, "")))
   );
 }
 
@@ -374,7 +398,7 @@ export function refusal(command: string): string | null {
     PROSE.reduce(
       (text, prose) =>
         text.replaceAll(prose, (quoted) =>
-          OPENS_WITH_OK.test(quoted) ? `"${ACCEPT[0] ?? ""}"` : '""',
+          answerOf(valueOf(quoted, heredocs.bodies)).accepts ? `"${ACCEPT[0] ?? ""}"` : '""',
         ),
       continued,
     ),

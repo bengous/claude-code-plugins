@@ -44,7 +44,7 @@ flowchart TB
 Trust boundaries, in one line each:
 
 - **The default branch judges.** `review.yml`, `owner-gate.yml`, `conflict.yml` and `auto-merge.yml` run on `pull_request_target`, as the default branch holds them: a pull request cannot edit the review or the gate that judges it. Its head is checked out as text, with no credential, and nothing of it runs.
-- **An owner move is his login with no app.** A session on his machine writes under that login with no app, so the deny rules of `.claude/settings.json` refuse the usual spellings of a label the owner alone puts on, and `.claude/hooks/guard-owner-labels.ts` reads the rest of the command line for the three label moves.
+- **An owner move is his login with no app.** A session on his machine writes under that login with no app, so the deny rules of `.claude/settings.json` refuse the usual spellings of a label the owner alone puts on, and `.claude/hooks/guard-owner-labels.ts` reads the rest of the command line for the three label moves and for a comment that says `ok`.
 - **Secrets that sign stay off pull requests.** The App's key is a secret of the environment `factory`, which a run on the default branch reads and a pull request's own workflow does not. No repository secret holds it.
 - **Nothing the Worker reads is an instruction** but the issue's title and body. The routine's prompt holds no rule; the Worker reads `.github/factory/worker.md` from the default branch, which `CODEOWNERS` gives the owner.
 

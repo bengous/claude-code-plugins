@@ -121,7 +121,7 @@ jobs:
             exit 0
           fi
           gh api -X POST "repos/$REPO/actions/runs/$run/rerun" --silent
-      - name: A push ends the owner's approval
+      - name: A push or a reopening ends the owner's approval
         if: github.event.action == 'synchronize' || github.event.action == 'reopened'
         run: |
           set -euo pipefail
@@ -130,7 +130,15 @@ jobs:
           if grep -qx human-approved <<<"$labels"; then
             gh api -X DELETE "repos/$REPO/issues/$PR/labels/human-approved" --silent
           fi
-          # Nor the one his ok gave: its check run stays on the commit before.
+          # Nor the one his ok gave. A push leaves its check run on the commit before; a reopening keeps the commit, so
+          # the check run stops saying success.
+          if [ "$ACTION" = reopened ]; then
+            marks=$(gh api --paginate "repos/$REPO/commits/$HEAD/check-runs?check_name=approved%20on%20the%20brief&filter=all&per_page=100" \
+              --jq '.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success") | .id')
+            for mark in $marks; do
+              gh api -X PATCH "repos/$REPO/check-runs/$mark" -f conclusion=neutral --silent
+            done
+          fi
           if grep -qx brief-approved <<<"$labels"; then
             gh api -X DELETE "repos/$REPO/issues/$PR/labels/brief-approved" --silent
           fi
@@ -282,7 +290,7 @@ jobs:
           tier=()
           if [ -n "$TIER" ]; then tier=(--tier "$TIER"); fi
           bun ./scripts/ci/trace-event.ts gate --repo "$REPO" --pr "$PR" --sha "$HEAD" --action "$ACTION" "${tier[@]}"
-      - name: Hold a human change until the owner labels it human-approved
+      - name: Hold a human change until the owner approves it
         env:
           TIER: ${{ steps.judge.outputs.tier || steps.tier.outputs.tier }}
           REASON: ${{ steps.judge.outputs.reason || steps.tier.outputs.reason }}

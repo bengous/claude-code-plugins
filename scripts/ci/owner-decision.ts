@@ -27,6 +27,8 @@
  *
  * An `ok` that approves nothing, or leaves a pull request of the brief unapproved, gets a reply that says why.
  *
+ * It counts as it was posted: an edited comment approves nothing, and neither does one he deleted.
+ *
  * `gate` exits 0 when an `APPROVAL` check run on the head names a comment or a label that, read again, still approves
  * that pull request at that head.
  */
@@ -59,6 +61,7 @@ export interface ApiDecisionComment {
   readonly html_url: string;
   readonly issue_url: string;
   readonly created_at: string;
+  readonly updated_at: string;
   readonly body: string | null;
   readonly user: { readonly login: string } | null;
   /** The app the comment was posted through, `null` when a person posted it. */
@@ -112,28 +115,33 @@ export interface Answer {
 }
 
 /** What a comment says itself, the lines it quotes aside. */
-const saidIn = (body: string | null): string =>
-  (body ?? "").replaceAll(/^[ \t]*>.*$/gmu, "").trim();
+const saidIn = (body: string | null): string => (body ?? "").replaceAll(/^[ \t]*>.*$/gmu, "");
+
+/** What adds nothing to the word it stands around: a space, a full stop, Markdown's marks, a thumbs up. */
+const DRESS = /[\s.!*_`]|👍|👌|✅|\p{Emoji_Modifier}|\uFE0F/gu;
 
 export function answerOf(body: string | null): Answer {
-  const text = saidIn(body);
-  const first = /^\p{L}+/u.exec(text)?.[0].toLowerCase() ?? "";
-  const left = [...new Set([...text.matchAll(/#(\d+)/gu)].map((match) => Number(match[1])))];
+  const first = /^[^\p{L}\p{N}]*(\p{L}+)/u.exec(saidIn(body))?.[1]?.toLowerCase() ?? "";
+  // A line he quotes names a pull request as one he types does: `ok but` and the line of the brief leaves it waiting.
+  const named = (body ?? "").matchAll(/#(\d+)/gu);
+  const left = [...new Set([...named].map((match) => Number(match[1])))];
 
   return { accepts: ACCEPT.includes(first), left };
 }
 
 /** Whether the comment says one word of `ACCEPT` and nothing more: `Ok.` does, `ok?` and `ok, but rename it` do not. */
 export function isBare(body: string | null): boolean {
-  const words = saidIn(body).match(/[\p{L}\p{N}]+|\?/gu) ?? [];
-
-  return words.length === 1 && answerOf(body).accepts;
+  return ACCEPT.includes(saidIn(body).replaceAll(DRESS, "").toLowerCase());
 }
 
 /** Whether the owner wrote the comment himself: under his login, and through no app, as an agent of his writes. */
 export function isOwners(comment: ApiDecisionComment, owner: string): boolean {
   return comment.user?.login === owner && comment.performed_via_github_app === null;
 }
+
+/** Whether the comment reads as it was posted: an approval is what he posted, and an edit says something else. */
+const isAsPosted = ({ created_at, updated_at }: ApiDecisionComment): boolean =>
+  created_at === updated_at;
 
 /** Whether the issue is a brief: labelled `brief` and opened by `github-actions[bot]`, which no agent writes as. */
 export function isBrief(issue: ApiIssue): boolean {
@@ -276,6 +284,7 @@ async function gestureOf(
         html_url: `${event.issue.html_url}#event-${id}`,
         issue_url: event.issue.url,
         created_at: event.created_at,
+        updated_at: event.created_at,
         body: ACCEPT[0] ?? null,
         user: event.actor,
         performed_via_github_app: event.performed_via_github_app,
@@ -286,6 +295,7 @@ async function gestureOf(
 /** The `external_id` of an `APPROVAL` check run, which names what approved the head: `gesturedBy` reads it back. */
 const markOf = ({ kind, id }: Gesture): string => (kind === "label" ? `label ${id}` : `${id}`);
 
+/** The gesture a mark names, `null` when it names none or GitHub holds it no more, as a comment he deleted. */
 async function gesturedBy(
   gh: Gh,
   repo: string,
@@ -293,9 +303,14 @@ async function gesturedBy(
 ): Promise<Gesture | null> {
   const [, label, id] = /^(label )?(\d+)$/u.exec(mark ?? "") ?? [];
 
-  return id === undefined
-    ? null
-    : await gestureOf(gh, repo, Number(id), label === undefined ? "comment" : "label");
+  if (id === undefined) return null;
+
+  try {
+    return await gestureOf(gh, repo, Number(id), label === undefined ? "comment" : "label");
+  } catch (error) {
+    if (error instanceof $.ShellError && error.stderr.includes("HTTP 404")) return null;
+    throw error;
+  }
 }
 
 /** The event that put `human-approved` on the issue last, `null` when it is off. */
@@ -450,6 +465,18 @@ export async function decide(
     return [`${what}: not written by ${owner} without an app`];
   }
 
+  if (!isAsPosted(gesture)) {
+    await reply(
+      gh,
+      repo,
+      place.number,
+      gesture,
+      "approves nothing: it was edited after it was posted. Approve in a new comment.",
+    );
+
+    return [`${what}: edited since it was posted`];
+  }
+
   return place.pull_request === undefined
     ? await decideOnBrief(gh, restart, repo, place, gesture)
     : [await decideOnPull(gh, restart, repo, place.number, gesture)];
@@ -481,7 +508,7 @@ async function refusalOn(
   const trunk = pull.base.repo.default_branch;
 
   if (!isBare(gesture.body)) {
-    return `it says more than ${WORDS}. One of these words alone approves a pull request, or the label \`${APPROVED_LABEL}\``;
+    return `it says more than ${WORDS}. One of these words alone, in a new comment, approves a pull request, or the label \`${APPROVED_LABEL}\``;
   }
 
   if (pull.state !== "open") return "this pull request is no longer open";
@@ -613,6 +640,14 @@ async function decideOnBrief(
       gesture,
       `does not approve all this brief lists:\n\n${missed.join("\n")}`,
     );
+  } else if (judged.every(({ verdict }) => verdict === "left")) {
+    await reply(
+      gh,
+      repo,
+      brief.number,
+      gesture,
+      "approves nothing: it names each pull request this brief lists, which leaves them all waiting.",
+    );
   }
 
   return lines;
@@ -633,19 +668,19 @@ export async function gate(
   for (const mark of marks) {
     const gesture = await gesturedBy(gh, repo, mark.external_id);
 
-    if (gesture === null || !isOwners(gesture, owner)) continue;
-
-    const answer = answerOf(gesture.body);
-
-    if (!answer.accepts || answer.left.includes(pr)) continue;
+    if (gesture === null || !isOwners(gesture, owner) || !isAsPosted(gesture)) continue;
 
     const place = await placeOf(gh, repo, gesture);
 
     if (place === null) continue;
 
+    const answer = answerOf(gesture.body);
+
     const holds =
       place.pull_request === undefined
-        ? new Date(gesture.created_at) >= new Date(place.created_at) &&
+        ? answer.accepts &&
+          !answer.left.includes(pr) &&
+          new Date(gesture.created_at) >= new Date(place.created_at) &&
           itemsOf(place.body ?? "").some(
             (item) => item.kind === "pull" && item.number === pr && item.sha === head,
           )

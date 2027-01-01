@@ -7,8 +7,9 @@ name: Dispatch
 on:
   issues:
     types: [labeled]
+  # An edited comment approves nothing, and its run says so.
   issue_comment:
-    types: [created]
+    types: [created, edited]
 jobs:
   dispatch:
     # His ready label starts an issue he opened, or one his agents opened under an identity of theirs: the bot of his

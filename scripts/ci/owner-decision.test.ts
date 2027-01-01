@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
+import { $ } from "bun";
 import { parse } from "yaml";
 
 import { APP_ROUTES, ENV, github, type Routes } from "./fake-github.ts";
@@ -123,6 +124,7 @@ function comment(body: string, fields: Partial<ApiDecisionComment> = {}): ApiDec
     html_url: "https://github.com/o/r/issues/600#issuecomment-4242",
     issue_url: "https://api.github.com/repos/o/r/issues/600",
     created_at: AFTER,
+    updated_at: AFTER,
     body,
     user: { login: "bengous" },
     performed_via_github_app: null,
@@ -185,7 +187,10 @@ describe("answerOf", () => {
     ["okay", false, []],
     ["not ok", false, []],
     ["", false, []],
-    ["> Head `abc`, see #7\n\nok", true, []],
+    ["ok sauf:\n> #7 A pane", true, [7]],
+    ["> #7 A pane\n\nok sauf celle-ci", true, [7]],
+    ["**ok**", true, []],
+    ["`ok`", true, []],
     ["> ok", false, []],
   ])("%p accepts %p and leaves %p", (body, accepts, left) => {
     expect(answerOf(body)).toEqual({ accepts, left });
@@ -199,6 +204,11 @@ describe("isBare", () => {
     ["OK !", true],
     ["oui.", true],
     ["ok 👍", true],
+    ["👍🏽 ok", true],
+    ["`ok`", true],
+    ["**Ok**", true],
+    ["ok 👎", false],
+    ["ok 🤔", false],
     ["> this pull request waits on you\n\nok", true],
     ["ok?", false],
     ["ok, but rename the label first", false],
@@ -402,6 +412,29 @@ describe("decide", () => {
     expect(repliesOf(calls, 600)).toEqual([]);
   });
 
+  test("an ok that names each pull request of the brief approves none, and a reply says so", async () => {
+    const { gh, calls } = fakeGh(decideGithub(comment("> #7, #8, #9\n\nok")));
+
+    await decide(gh, refused, "o/r", "bengous", 4242);
+
+    expect(repliesOf(calls, 600)).toEqual([
+      "[This comment](https://github.com/o/r/issues/600#issuecomment-4242) approves nothing: it names each pull request this brief lists, which leaves them all waiting.",
+    ]);
+  });
+
+  test("a comment edited into an ok approves nothing, and a reply says why", async () => {
+    const { gh, calls } = fakeGh(
+      decideGithub(comment("ok", { updated_at: "2026-12-03T08:31:00Z" })),
+    );
+
+    await decide(gh, refused, "o/r", "bengous", 4242);
+
+    expect(writes(calls)).toHaveLength(1);
+    expect(repliesOf(calls, 600)[0]).toContain(
+      "approves nothing: it was edited after it was posted. Approve in a new comment.",
+    );
+  });
+
   test("an ok on a brief that lists nothing that waits says so", async () => {
     const { gh, calls } = fakeGh(
       decideGithub(comment("ok"), brief({ body: "Merged without you" })),
@@ -525,7 +558,7 @@ describe("decide, on a pull request", () => {
     [
       "that asks for a change",
       onPull("Ok, but rename the label first"),
-      "it says more than `ok`, `oui`, `yes`. One of these words alone approves a pull request, or the label `human-approved`.",
+      "it says more than `ok`, `oui`, `yes`. One of these words alone, in a new comment, approves a pull request, or the label `human-approved`.",
     ],
     [
       "written before the head reached GitHub",
@@ -782,6 +815,27 @@ describe("gate", () => {
     );
   });
 
+  test("a deleted comment approves nothing, and an ok beside it still opens the gate", async () => {
+    const { gh } = fakeGh(
+      gateGithub([...waiting(), mark({ id: 900, external_id: "4243" }), mark({ id: 899 })]),
+    );
+
+    const deleted: Gh = async (args) =>
+      args.at(-1) === "repos/o/r/issues/comments/4243"
+        ? await $`sh -c 'echo "gh: Not Found (HTTP 404)" >&2; exit 1'`.quiet().text()
+        : await gh(args);
+
+    expect(await gate(deleted, "o/r", "bengous", 7, HEAD)).toBe(comment("ok").html_url);
+  });
+
+  test("his ok on a pull request that quotes its number opens the gate", async () => {
+    const { gh } = fakeGh(markedOnPull("> #7 waits on you\n\nok"));
+
+    expect(await gate(gh, "o/r", "bengous", 7, HEAD)).toBe(
+      "https://github.com/o/r/pull/7#issuecomment-4242",
+    );
+  });
+
   test("a push leaves the approval on the commit before: the new head is not approved", async () => {
     const { gh } = fakeGh(gateGithub([...waiting(), mark()]));
 
@@ -793,6 +847,10 @@ describe("gate", () => {
     ["a mark that names no comment", gateGithub([mark({ external_id: null })])],
     ["a comment posted through an app", gateGithub([mark()], comment("ok", VIA_CLAUDE))],
     ["a comment that names the pull request", gateGithub([mark()], comment("ok #7"))],
+    [
+      "a comment edited since",
+      gateGithub([mark()], comment("ok", { updated_at: "2026-12-03T08:31:00Z" })),
+    ],
     [
       "a brief that lists it at another head",
       gateGithub(
@@ -908,7 +966,7 @@ describe("dispatch.yml and owner-gate.yml", () => {
     const job = workflow.jobs["dispatch"];
     const steps = job?.steps ?? [];
 
-    expect(workflow.on["issue_comment"]?.types).toEqual(["created"]);
+    expect(workflow.on["issue_comment"]?.types).toEqual(["created", "edited"]);
     expect(job?.if).toContain(
       "github.event_name == 'issue_comment' && (github.event.issue.pull_request || contains(github.event.issue.labels.*.name, 'brief')) && github.event.comment.user.login == 'bengous'",
     );
@@ -940,14 +998,21 @@ describe("dispatch.yml and owner-gate.yml", () => {
 
     expect(checkedOut).toEqual(expect.arrayContaining(SCRIPTS.trim().split("\n")));
     expect(
-      steps.find(
-        (step) => step.name === "Hold a human change until the owner labels it human-approved",
-      )?.run,
+      steps.find((step) => step.name === "Hold a human change until the owner approves it")?.run,
     ).toContain(
       'bun ./scripts/ci/owner-decision.ts gate --repo "$REPO" --owner "$OWNER" --pr "$PR" --head "$HEAD"',
     );
-    expect(steps.find((step) => step.name === "A push ends the owner's approval")?.run).toContain(
+
+    const ends = steps.find(
+      (step) => step.name === "A push or a reopening ends the owner's approval",
+    );
+
+    expect(ends?.run).toContain(
       'gh api -X DELETE "repos/$REPO/issues/$PR/labels/brief-approved" --silent',
     );
+    expect(ends?.run).toContain(
+      `check-runs?check_name=${encodeURIComponent(APPROVAL)}&filter=all&per_page=100`,
+    );
+    expect(ends?.run).toContain('"repos/$REPO/check-runs/$mark" -f conclusion=neutral');
   });
 });
