@@ -90,6 +90,7 @@ function brief(fields: Partial<ApiBrief> = {}): ApiBrief {
     url: `u${number}`,
     head: HEAD,
     reason: null,
+    calls: [],
     diagrams: [],
   }));
 

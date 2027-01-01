@@ -18,9 +18,9 @@
  * - each ready pull request against the base labelled `tier:human`, without `human-approved` or `needs-human`,
  *   whose newest `test` and `review` runs are green, whose `owner-gate` has ended on its head and whose review
  *   threads are all resolved: its link, its head commit, the reason the gate gave (the `Tier human` notice of its
- *   run) and the diagrams of its body (`diagramsOf`);
+ *   run), each choice its body leaves to him (`ownersCallsOf`) and its diagrams (`diagramsOf`);
  * - each pull request merged into the base since the previous brief without his approval, by label or on a brief, nor
- *   his own merge of a Renovate `major`, with each choice its body leaves to him (`ownersCallsOf`).
+ *   his own merge of a Renovate `major`, with each such choice of its body.
  *
  * His open issues that no `ready` or `in-progress` label moves yet are a count, which no comment starts. A brief with
  * nothing to list is not posted. A posted brief mentions him once, says how his comment approves the pull requests
@@ -102,6 +102,8 @@ export interface Waiting {
   readonly url: string;
   readonly head: string;
   readonly reason: string | null;
+  /** The choices an agent made in his place, which his approval accepts: no later page shows them. */
+  readonly calls: readonly string[];
   readonly diagrams: readonly Diagram[];
 }
 
@@ -379,11 +381,11 @@ const MAX_QUOTE = 300;
 
 /**
  * A title or reason from GitHub, quoted so that an `@` mentions nobody, a `<` opens no comment that could read as an
- * item's marker, and a line break ends nothing.
+ * item's marker, and a line break ends nothing. Past `max` characters it is cut.
  */
-export function quote(text: string): string {
+export function quote(text: string, max = MAX_QUOTE): string {
   const line = text.replaceAll(/\s+/gu, " ").trim();
-  const cut = line.length > MAX_QUOTE ? `${line.slice(0, MAX_QUOTE)}…` : line;
+  const cut = line.length > max ? `${line.slice(0, max)}…` : line;
 
   return cut.replaceAll("&", "&amp;").replaceAll("@", "&#64;").replaceAll("<", "&lt;");
 }
@@ -396,6 +398,9 @@ function fenceOf(diagram: string): string {
 }
 
 const short = (sha: string): string => sha.slice(0, 7);
+
+const callsIn = (calls: readonly string[], indent = ""): string[] =>
+  calls.map((call) => `${indent}- Your call: ${quote(call)}`);
 
 const words = (list: readonly string[]): string => list.map((word) => `\`${word}\``).join(", ");
 
@@ -424,6 +429,7 @@ export function render(listed: Brief, owner: string, since: Date, diagrams = tru
         "",
         `Head \`${short(pull.head)}\`. ${pull.reason === null ? "The gate gave no reason." : `Gate: ${quote(pull.reason)}`}`,
         "",
+        ...(pull.calls.length === 0 ? [] : [...callsIn(pull.calls), ""]),
         `\`${ACCEPT[0]}\` approves it at \`${short(pull.head)}\`; \`#${pull.number}\` in your comment leaves it waiting.`,
       );
 
@@ -445,7 +451,7 @@ export function render(listed: Brief, owner: string, since: Date, diagrams = tru
     for (const pull of listed.merged) {
       lines.push(
         `- [#${pull.number}](${pull.url}) ${quote(pull.title)}, \`${short(pull.sha)}\` <!-- brief:merged ${pull.number} ${pull.sha} -->`,
-        ...pull.calls.map((call) => `  - Your call: ${quote(call)}`),
+        ...callsIn(pull.calls, "  "),
       );
     }
   }
@@ -552,6 +558,7 @@ export async function gather(
       url: pull.html_url,
       head: pull.head.sha,
       reason: reasonOf(annotations),
+      calls: ownersCallsOf(pull.body),
       diagrams: diagramsOf(pull.body),
     });
   }
