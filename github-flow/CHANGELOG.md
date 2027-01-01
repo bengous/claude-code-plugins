@@ -2,6 +2,18 @@
 
 What each version of github-flow changed for the person using it, newest first.
 
+## 5.1.0 - 2027-01-01
+
+### Added
+
+- `pr`: `check-pr.ts` has a new `played` check. It refuses a body whose **Proof** section has no `Played:` line in prose. The line says what someone saw run the way its user runs it, and where, or `Played: nothing, <why>`. A list marker before the label is allowed. The check does not count a `Played:` line in a code block, one under another section, `Played:` with nothing after it, or a word such as `Replayed:`. A body with no **Proof** section gets only the `missing` finding.
+- `pr`: the body shape now ends **Proof** with `- Played: …` and `- Not played: …`. `Not played:` is left out when nothing remains. The skill explains what counts as played: a command typed on a real input, a page opened in a browser, a hook or skill in a live session, or a workflow on its host. A test, a build, a hook fed its input by hand, or a stand-in does not count. The label is always written `Played:`, whatever the language. The worked bodies in `references/bodies/` now include these lines.
+- `check-pr.ts` exports `hasPlayedLine(body)`, which tells whether a body of any shape holds a `Played:` line.
+- New `references/rest.md` for Claude Code cloud sessions, where the GitHub proxy refuses GraphQL, so `gh pr`, `gh issue`, `gh label` and `gh repo view` fail with `GitHub GraphQL is not available`. It gives the `gh api` form of each of these commands that the skills use. This includes `gh pr ready` and `gh pr merge --auto`, which go through `ccr/` routes of the proxy. It also explains how to get images into a pull request without `--attach`: commit them on the branch, remove them in the next commit, and link them by the first commit's SHA. It warns that these images stay readable for good.
+- `pr`, `issue` and `triage`: when `gh` is refused this way, the skills run the REST forms from `references/rest.md` instead.
+- `stacked-prs`: in a cloud session, where `gh stack` cannot be installed, the skill chains the layers by their bases, as the *Under the factory gate* section says, using the REST forms.
+- README: a new "In a cloud session" section. It says to enable the plugin through claude.ai/customize/plugins and not to install it from the environment's setup script. An installed plugin with a hook makes a claude.ai project thread refuse its skills (anthropics/claude-code#114226), and it replaces the account's plugin of the same name.
+
 ## 5.0.0 - 2026-12-27
 
 ### Removed

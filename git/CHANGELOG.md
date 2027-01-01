@@ -2,6 +2,12 @@
 
 What each version of git changed for the person using it, newest first.
 
+## 2.0.1 - 2027-01-01
+
+### Fixed
+
+- The rebase skill's apply step no longer asks for permission to run its command. In the Phase 5 command that pipes the plan into `rebase.ts apply`, the pipe (`|`) now ends the first line. It used to start the continuation line, as `| "${CLAUDE_PLUGIN_ROOT}/scripts/rebase.ts" apply [--dry-run]`.
+
 ## 2.0.0 - 2026-12-27
 
 ### Removed

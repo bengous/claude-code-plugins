@@ -1,6 +1,6 @@
 {
   "name": "claude-settings-manager",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Manage Claude Code settings with JSONC support",
   "author": {
     "name": "Augustin BENGOLEA",

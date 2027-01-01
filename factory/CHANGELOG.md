@@ -2,6 +2,26 @@
 
 What each version of factory changed for the person using it, newest first.
 
+## 0.3.1 - 2027-01-01
+
+### Added
+
+- `check.ts` now also accepts a `.github/factory/setup.sh` that names `github-flow@synced`, the copy of the plugin on the owner's claude.ai account. It still accepts the template's `install_plugin` step (`claude plugin install` with `github-flow@bengous-plugins`). The item is now called "installs the github-flow plugin, which a cloud session does not install from the settings, or names the claude.ai account's copy, github-flow@synced". Its fix now also offers this: when the owner added the plugin at https://claude.ai/customize/plugins, add a comment to `setup.sh` that says so and names `github-flow@synced`.
+
+### Changed
+
+- In the `owner-gate.yml` template:
+  - The job now has `timeout-minutes: 15`.
+  - The "Install Claude Code" step installs a named version, `@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION` with `CLAUDE_CODE_VERSION: 2.1.358`, instead of `npm install -g @anthropic-ai/claude-code`. A Renovate comment (`datasource=npm depName=@anthropic-ai/claude-code`) marks the version, so a new release reaches the gate through a pull request.
+- `check.ts` now gives an item it cannot read its own line, with the reason, instead of a `missing` line with a fix:
+  - Before: `missing  <item> (not visible: <reason>): <fix>`. Now: `not visible  <item>: <reason>; run check.ts from a terminal whose gh may read it`.
+  - Such a line gives no fix, because the setting may already be in place. One fix it no longer prints is `gh secret delete AGENTS_APP_KEY`, for a repository secret it could not look for.
+  - The auto-merge and squash merge items now give "GitHub does not show this setting to this token" as their reason.
+  - When any item is not visible, the last line adds `; N not visible` after the counts by kind.
+  - The exit code stays 1 while an item is missing or not visible. The usage text now says so.
+- The install skill now tells Claude to change nothing for a `not visible` item, since it may be in place, and to have the owner run `check.ts` in his own terminal. Its report now lists each line still `missing` or `not visible`.
+- The README now describes the `not visible` lines of `check.ts`.
+
 ## 0.3.0 - 2026-12-27
 
 ### Changed

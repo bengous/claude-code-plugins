@@ -2,6 +2,12 @@
 
 What each version of git-sweep changed for the person using it, newest first.
 
+## 3.7.1 - 2027-01-01
+
+### Fixed
+
+- When `/git-sweep` saves the cleanup for apply, the skill now puts the pipe at the end of the first line of the command: `printf '%s' '{...}' |`, with `"<plugin>/scripts/git-clean-audit.ts" --save-manifest` on the next line. Before, the first line ended with a backslash (`\`) and the next line started with `| "<plugin>/scripts/git-clean-audit.ts" --save-manifest`. With this change, saving the cleanup runs without asking you to approve the command.
+
 ## 3.7.0 - 2026-12-22
 
 ### Added

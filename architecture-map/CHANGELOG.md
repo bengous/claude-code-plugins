@@ -2,6 +2,15 @@
 
 What each version of architecture-map changed for the person using it, newest first.
 
+## 0.1.4 - 2027-01-01
+
+### Fixed
+
+- A folder's sheet now gives one list for each link kind and direction: "This folder starts", "This folder imports", "The end of its workflows starts", "This folder holds paths of", and the matching "…is started by", "…is imported by", and so on. Before, every link between folders was listed under "This folder imports" or "This folder is imported by", whatever its kind.
+- The page template now contains the `[hidden]{display:none!important}` rule itself, so the built page hides what it marks hidden. Before, only the preview's document added this rule.
+- When `source` contains `{sha}`, the build no longer warns whenever the tree has uncommitted changes. It now prints a note only when files the page cites (through a link's line or a journey step) differ from the commit, untracked files included. The note gives how many and names them: `note: N file(s) the page cites have uncommitted changes, so a line may differ at its commit: …`. The note now comes after the `built …` line. Uncommitted files the page does not cite, such as the graph, the config or the page itself, no longer trigger it.
+- A git error during the build, such as `git status` failing on a broken index, now prints `build: <message>` and exits with code 1, and no page is written.
+
 ## 0.1.3 - 2026-12-27
 
 ### Added

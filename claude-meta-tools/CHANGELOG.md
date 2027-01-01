@@ -2,6 +2,27 @@
 
 What each version of claude-meta-tools changed for the person using it, newest first.
 
+## 11.1.0 - 2027-01-01
+
+### Added
+
+- `/shift-left [file, rule or mistake]` turns the written rules you pick into checks. With no argument it reads every file the repository gives its agents: `CLAUDE.md`, `AGENTS.md`, `.claude/rules/` and what they import. You can also pass it one file or one rule. When you have just corrected Claude ("Fix this and shift left."), it fixes that mistake and treats it as the only rule, already picked, skipping straight to the build.
+- How a run goes:
+  - **Sort.** In a throwaway clone with its remote removed, it puts each rule in one of four groups:
+    - **held**: something refused a breach it committed there
+    - **checkable**: code can tell a breach from sound work without judging
+    - **text**: a judgement, a preference or a rule with exceptions
+    - **false**: it names a file or command that does not exist
+  - **Look for breaches.** It searches the tree and the history for breaches of each checkable rule.
+  - **Show what you can act on.** It lists, one line each, the rules that promise a check they do not have, the false rules, and the checkable rules it would leave as text, with its reason.
+  - **Ask.** Through `AskUserQuestion`, one question per checkable rule it would take, it shows a breach, the check and what the check costs. It builds no check you have not picked. With no one to answer, it stops after the sort and leaves the repository unchanged.
+  - **Build.** It puts each picked check in the earliest place that can hold it: design, type, linter rule, test or script. All of these run at commit and in CI by the same command. It saves Claude Code hooks and deny rules for actions Claude must not take.
+  - **Prove.** A check counts as built once it has refused a breach (a real past one where there is one) at commit and by the CI command. Its message must say what to write instead. The whole tree and the last merged changes must pass it. It must add little to commit time, or run in CI alone.
+  - **Attack.** A fresh agent with no knowledge of the work then tries to get breaches past the check and to find sound work it refuses.
+  - **Trim the text.** It removes from the written rules what the check now holds. It also corrects any rule that promises a check it does not have.
+  - **Report.** One line per picked rule, ending with what it did not see run, such as CI itself before a push.
+- The README has a `/shift-left` section with usage examples, what a run costs, and how the skill differs from `/doctor prompt-audit`, `/code-quality:correct` and `/verify-creator`. The cost is measured on the plugin's own repository: about sixty rules gave three worth asking about, and the sort took 25 minutes and roughly 300,000 tokens.
+
 ## 11.0.0 - 2026-12-28
 
 ### Changed
