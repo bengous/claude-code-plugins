@@ -370,10 +370,10 @@ async function addedLines(root: string, sha: string): Promise<number> {
   }
 }
 
-function readerPrompt(base: string): string {
+function readerPrompt(root: string, base: string): string {
   return [
-    `You did not write the change \`git diff --merge-base ${base}\` and \`git status\` show, "<the pull request's title>".`,
-    "Copy the repository first, uncommitted files included (`cp -a`), into a directory `mktemp -d` prints, and work in that copy alone, with no git command that writes: the copy of a worktree shares its index and its branch.",
+    `You did not write the change \`git diff --merge-base ${base}\` and \`git status\` show in \`${root}\`, "<the pull request's title>".`,
+    "Copy that directory first, uncommitted files included (`cp -a`), into a directory `mktemp -d` prints, and work in that copy alone, with no git command that writes: the copy of a worktree shares its index and its branch.",
     "Play sections 3, 4 and 6 of .claude/skills/verify/SKILL.md on it. Start no agent, fix nothing, read nothing on GitHub.",
     "Answer with what to correct, ten lines at most, the most serious first, each with its `path:line`, what is wrong and the run or the reading that shows it: in the code, in a test, in any text of the repository the change makes false, in what the pull request's body owes the owner.",
   ].join(" ");
@@ -407,7 +407,7 @@ async function reader(root: string, sha: string, args: Args): Promise<number> {
   }
 
   writeAtomicSync(record, `${known}${reading}\n`, { mkdir: true });
-  console.log(readerPrompt(args.base));
+  console.log(readerPrompt(root, args.base));
 
   return 0;
 }

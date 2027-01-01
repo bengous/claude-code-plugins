@@ -106,6 +106,8 @@ bun ./scripts/verify/proof.ts reader
 
 It prints a prompt, or why no reader is due: the change adds few lines, or the branch had its reading. Start one `general-purpose` agent with the prompt, the title filled in, and nothing of your conversation. Wait for its answer and check each line yourself: correct the ones that hold, and leave a preference or a case no caller produces. The session's report says what it found and which lines you left.
 
+An agent that another session started has no tool to start one. It commits the change, records nothing, and ends its report with the prompt: that session starts the reader, then takes the change from there.
+
 ## 5. What this cannot show
 
 A panel, a band, a toast, a skill's flow in a live session and anything in Claude Desktop need a live session: the `field-test` skill plays them on the owner's machine, with tmux and the desktop app, which a cloud session has not. Name a change to one of those in the session's report, so the owner plays it.
