@@ -323,15 +323,18 @@ export function newestOf(name: string, runs: readonly ApiCheckRun[]): ApiCheckRu
     );
 }
 
+/** The check runs that say the owner approved their head: one he took back says `neutral`, and another may still hold. */
+export const approvalsIn = <Run extends ApiCheckRun>(runs: readonly Run[]): Run[] =>
+  runs.filter(
+    (run) => run.name === APPROVAL && run.app?.slug === ACTIONS_APP && run.conclusion === "success",
+  );
+
 /**
  * Whether the owner's `ok` approved the head these check runs are on (`APPROVAL`) and his gate took
  * it: one whose owner gate stayed red still waits on him, and the next brief lists it again.
  */
 export function approvedOnBrief(runs: readonly ApiCheckRun[]): boolean {
-  return (
-    stateOf(APPROVAL, runs) === "completed/success" &&
-    stateOf("owner-gate", runs) === "completed/success"
-  );
+  return approvalsIn(runs).length > 0 && stateOf("owner-gate", runs) === "completed/success";
 }
 
 /**

@@ -40,18 +40,17 @@ import { $ } from "bun";
 import { appEnv, call, type Env, type Fetch, withAppToken } from "./arm-auto-merge.ts";
 import { ACCEPT, type ApiIssue } from "./owner-brief.ts";
 import {
-  ACTIONS_APP,
   APPROVAL,
   APPROVED_LABEL,
   type ApiCheckRun,
   type ApiCheckRunPage,
   type ApiPull,
+  approvalsIn,
   BOT,
   BRIEF_LABEL,
   type Gh,
   type Item,
   itemsOf,
-  newestOf,
   pagesOf,
   stateOf,
   waitsOnLabel,
@@ -160,21 +159,22 @@ export type Verdict = "accepted" | "left" | "already" | "stale" | "late";
 /** The words of `ACCEPT`, as a reply quotes them. */
 const WORDS = ACCEPT.map((word) => `\`${word}\``).join(", ");
 
-const CHECKS = ["test", "review", "owner-gate"];
-
 /**
  * Whether the owner approved the head these check runs are on: by an `ok`, whose gate may still run, or by his label,
  * which the gate tells from one an agent put.
  */
 const isApproved = (pull: ApiListedPull, runs: readonly ApiCheckRun[]): boolean =>
-  stateOf(APPROVAL, runs) === "completed/success" ||
+  approvalsIn(runs).length > 0 ||
   (pull.labels.some((label) => label.name === APPROVED_LABEL) &&
     stateOf("owner-gate", runs) === "completed/success");
 
 /**
- * A pull request the brief lists at `item.sha`: accepted when it waits on the owner alone at that head now and its
- * checks had all ended there before the brief was posted, so the brief listed it. `already` when he approved that head
- * before, `stale` when it moved or no longer waits, `late` when it waited only after the brief was posted.
+ * A pull request the brief lists at `item.sha`: accepted when it waits on the owner alone at that head now, and did by
+ * the checks that had ended there when the brief was posted, so the brief listed it. `already` when he approved that
+ * head before, `stale` when it moved or no longer waits, `late` when it waited only after the brief was posted.
+ *
+ * The owner gate runs again on the same head without a push, as when he takes an approval back: a run of it that ended
+ * after the brief, or has not ended yet, leaves a pull request that waited waiting.
  */
 export function judgePull(
   item: Item,
@@ -189,17 +189,17 @@ export function judgePull(
     return "already";
   }
 
-  if (pull.state !== "open" || pull.head.sha !== item.sha || !waitsOnLabel(pull, runs)) {
+  const now = runs.filter((run) => run.name !== "owner-gate" || run.status === "completed");
+
+  if (pull.state !== "open" || pull.head.sha !== item.sha || !waitsOnLabel(pull, now)) {
     return "stale";
   }
 
-  const ended = CHECKS.every((name) => {
-    const at = newestOf(name, runs)?.completed_at;
+  const then = runs.filter(
+    ({ completed_at: at }) => at !== null && at !== undefined && new Date(at) <= posted,
+  );
 
-    return at !== null && at !== undefined && new Date(at) <= posted;
-  });
-
-  return ended ? "accepted" : "late";
+  return waitsOnLabel(pull, then) ? "accepted" : "late";
 }
 
 export interface Judged {
@@ -320,12 +320,6 @@ async function gesturedBy(
   }
 }
 
-/** The check runs on a head that say it is approved. */
-const approvalsIn = (runs: readonly ApiApprovalRun[]): ApiApprovalRun[] =>
-  runs.filter(
-    (run) => run.name === APPROVAL && run.app?.slug === ACTIONS_APP && run.conclusion === "success",
-  );
-
 /** The issue the gesture is on: a brief, or a pull request a comment is on; `null` for any other. */
 async function placeOf(gh: Gh, repo: string, gesture: Gesture): Promise<ApiBrief | null> {
   const number = /\/issues\/(\d+)$/u.exec(gesture.issue_url)?.[1];
@@ -359,14 +353,7 @@ async function sawHead(
   );
 }
 
-/** Answers the gesture where it was made. */
-async function reply(
-  gh: Gh,
-  repo: string,
-  issue: number,
-  gesture: Gesture,
-  what: string,
-): Promise<void> {
+async function post(gh: Gh, repo: string, issue: number, body: string): Promise<void> {
   await gh([
     "api",
     "-X",
@@ -374,9 +361,13 @@ async function reply(
     `repos/${repo}/issues/${issue}/comments`,
     "--silent",
     "-f",
-    `body=[This ${gesture.kind}](${gesture.html_url}) ${what}`,
+    `body=${body}`,
   ]);
 }
+
+/** Answers the gesture where it was made. */
+const reply = (gh: Gh, repo: string, issue: number, gesture: Gesture, what: string) =>
+  post(gh, repo, issue, `[This ${gesture.kind}](${gesture.html_url}) ${what}`);
 
 /**
  * Starts a new run of the owner gate on the pull request, as `dev` holds it: a re-run of an earlier run would replay
@@ -384,6 +375,17 @@ async function reply(
  * factory's App (`restartAsApp`).
  */
 export type Restart = (pr: number) => Promise<void>;
+
+/** Starts the owner gate of the pull request again: why it did not start, `null` when it did. */
+async function unstartedBy(restart: Restart, number: number): Promise<string | null> {
+  try {
+    await restart(number);
+
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
 
 /** Marks the head as approved by the gesture and starts its owner gate again: why it did not start, `null` when it did. */
 async function approve(
@@ -416,13 +418,7 @@ async function approve(
     `output[summary]=${gesture.html_url}`,
   ]);
 
-  try {
-    await restart(number);
-
-    return null;
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
-  }
+  return await unstartedBy(restart, number);
 }
 
 /** Acts on the owner's comment, or on the event of his label on a brief, and says what it did. */
@@ -434,10 +430,12 @@ export async function decide(
   id: number,
   kind: Gesture["kind"] = "comment",
 ): Promise<readonly string[]> {
-  const gesture = await gestureOf(gh, repo, id, kind);
+  const gesture = await gesturedBy(gh, repo, markOf({ kind, id }));
   const what = `${kind} ${id}`;
 
-  if (gesture === null || gesture.user?.login !== owner) return [`${what}: not ${owner}'s`];
+  if (gesture === null) return [`${what}: GitHub holds it no more`];
+
+  if (gesture.user?.login !== owner) return [`${what}: not ${owner}'s`];
 
   if (!answerOf(gesture.body).accepts) {
     return [`${what}: its first word is none of ${ACCEPT.join(", ")}`];
@@ -479,16 +477,18 @@ export async function decide(
 }
 
 /**
- * Ends what these marks approved on the pull request, or on each one the brief lists: their check runs stop saying
- * success, and the owner gate starts again, which finds no approval.
+ * Ends what these comments or labels of the owner approved on the pull request, or on each one the brief lists: their
+ * check runs stop saying success, and the owner gate starts again, which finds no approval but another that holds.
  */
 export async function withdraw(
   gh: Gh,
   restart: Restart,
   repo: string,
   on: number,
-  marks: readonly string[],
+  kind: Gesture["kind"],
+  ids: readonly number[],
 ): Promise<readonly string[]> {
+  const marks = ids.map((id) => markOf({ kind, id }));
   const place = await json<ApiBrief>(gh, `repos/${repo}/issues/${on}`);
 
   const listed =
@@ -496,18 +496,22 @@ export async function withdraw(
       ? itemsOf(place.body ?? "").flatMap((item) => (item.kind === "pull" ? [item.number] : []))
       : [on];
 
+  const ended: number[] = [];
   const lines: string[] = [];
+  const unstarted: string[] = [];
 
   for (const number of listed) {
     const { state, head } = await json<ApiListedPull>(gh, `repos/${repo}/pulls/${number}`);
 
     if (state !== "open") continue;
 
-    const ended = approvalsIn(await runsOf(gh, repo, head.sha)).filter((run) =>
+    const taken = approvalsIn(await runsOf(gh, repo, head.sha)).filter((run) =>
       marks.includes(run.external_id ?? ""),
     );
 
-    for (const { id } of ended) {
+    if (taken.length === 0) continue;
+
+    for (const { id } of taken) {
       await gh([
         "api",
         "-X",
@@ -519,13 +523,41 @@ export async function withdraw(
       ]);
     }
 
-    if (ended.length > 0) {
-      await restart(number);
-      lines.push(`#${number}: no longer approved at ${head.sha}, its owner gate starts again`);
+    const why = await unstartedBy(restart, number);
+
+    ended.push(number);
+    lines.push(`#${number}: the ${kind} approves ${head.sha} no more, ${gateLine(why)}`);
+
+    if (why !== null) {
+      unstarted.push(
+        `- #${number}: its owner gate did not start again, so it can still merge: ${why}`,
+      );
     }
   }
 
-  return lines.length > 0 ? lines : [`#${on}: it approved no open pull request`];
+  if (ended.length === 0) return [`#${on}: the ${kind} approved no open pull request`];
+
+  const numbers = ended.map((number) => `#${number}`).join(", ");
+
+  if (place.pull_request === undefined) {
+    await writeOnBrief(
+      gh,
+      repo,
+      place,
+      `## Your ${kind}, taken back\n\n- It approves no more: ${numbers}`,
+    );
+  }
+
+  if (unstarted.length > 0) {
+    await post(
+      gh,
+      repo,
+      on,
+      `The ${kind} you took back approves ${numbers} no more:\n\n${unstarted.join("\n")}`,
+    );
+  }
+
+  return lines;
 }
 
 /** Acts on the owner's `human-approved` put on his brief, or taken off it. */
@@ -552,9 +584,14 @@ export async function decideOnLabel(
 
   if (last?.event === "labeled") return await decide(gh, restart, repo, owner, last.id, "label");
 
-  const marks = events.map(({ id }) => markOf({ kind: "label", id }));
-
-  return await withdraw(gh, restart, repo, brief, marks);
+  return await withdraw(
+    gh,
+    restart,
+    repo,
+    brief,
+    "label",
+    events.map(({ id }) => id),
+  );
 }
 
 /** Why an `ok` on the pull request approves nothing, `null` when it approves it as the owner's label would. */
@@ -625,8 +662,26 @@ async function decideOnPull(
   return approvedLine(number, sha, unstarted);
 }
 
+const gateLine = (unstarted: string | null): string =>
+  unstarted === null
+    ? "its owner gate starts again"
+    : `its owner gate did not start again: ${unstarted}`;
+
 const approvedLine = (number: number, sha: string, unstarted: string | null): string =>
-  `#${number}: approved at ${sha}, ${unstarted === null ? "its owner gate starts again" : `its owner gate did not start again: ${unstarted}`}`;
+  `#${number}: approved at ${sha}, ${gateLine(unstarted)}`;
+
+/** Ends the brief's body with a section: no marker, so `itemsOf` reads none of it. */
+async function writeOnBrief(gh: Gh, repo: string, brief: ApiBrief, section: string): Promise<void> {
+  await gh([
+    "api",
+    "-X",
+    "PATCH",
+    `repos/${repo}/issues/${brief.number}`,
+    "--silent",
+    "-f",
+    `body=${brief.body ?? ""}\n\n${section}`,
+  ]);
+}
 
 /** Acts on the owner's `ok` on his brief. */
 async function decideOnBrief(
@@ -679,15 +734,7 @@ async function decideOnBrief(
     return [`#${brief.number}: lists no pull request that waits`];
   }
 
-  await gh([
-    "api",
-    "-X",
-    "PATCH",
-    `repos/${repo}/issues/${brief.number}`,
-    "--silent",
-    "-f",
-    `body=${brief.body ?? ""}\n\n${decisionOf(gesture, judged)}`,
-  ]);
+  await writeOnBrief(gh, repo, brief, decisionOf(gesture, judged));
 
   // The body tells no one it changed: what he approved and did not get is worth a comment.
   const missed = [...verdictLines(judged, ["stale", "late"]), ...unstartedLines(judged)];
@@ -869,9 +916,7 @@ if (import.meta.main) {
   let lines: readonly string[];
 
   if (parsed.command === "withdraw") {
-    lines = await withdraw(ghCli, restart, repo, parsed.on, [
-      markOf({ kind: "comment", id: parsed.comment }),
-    ]);
+    lines = await withdraw(ghCli, restart, repo, parsed.on, "comment", [parsed.comment]);
   } else if ("comment" in parsed) {
     lines = await decide(ghCli, restart, repo, owner, parsed.comment);
   } else {

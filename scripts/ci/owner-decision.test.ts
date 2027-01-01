@@ -243,6 +243,31 @@ describe("judgePull", () => {
     );
   });
 
+  const withdrawn = run(APPROVAL, "neutral");
+
+  test.each<[string, ApiApprovalRun[]]>([
+    ["ended", [...waiting(), withdrawn, run("owner-gate", "failure", { completed_at: AFTER })]],
+    ["still runs", [...waiting(), withdrawn, run("owner-gate", null)]],
+  ])(
+    "one he took an approval back from waits again, and a new ok approves it though the gate that started then %s",
+    (_, runs) => {
+      expect(judgePull(item, pull(7), runs, posted, ok)).toBe("accepted");
+    },
+  );
+
+  test("one approved twice stays approved once he took the newer approval back", () => {
+    const runs = [
+      run("test", "success"),
+      run("review", "success"),
+      run("owner-gate", "success"),
+      run(APPROVAL, "success"),
+      withdrawn,
+    ];
+
+    expect(judgePull(item, pull(7), runs, posted, ok)).toBe("already");
+    expect(waitsOnLabel(pull(7), runs)).toBe(false);
+  });
+
   test.each<[string, ApiListedPull, ApiApprovalRun[], Verdict]>([
     ["pushed since", pull(7, { head: { sha: PUSHED, ref: "feature/x" } }), waiting(), "stale"],
     ["closed", pull(7, { state: "closed" }), waiting(), "stale"],
@@ -290,6 +315,27 @@ describe("judgePull", () => {
         run("test", "success", { completed_at: AFTER }),
         run("review", "success"),
         run("owner-gate", "failure"),
+      ],
+      "late",
+    ],
+    [
+      "red when the brief was posted, and green on a run since",
+      pull(7),
+      [
+        run("test", "success"),
+        run("review", "failure"),
+        run("owner-gate", "failure"),
+        run("review", "success", { completed_at: AFTER }),
+      ],
+      "late",
+    ],
+    [
+      "judged by the owner gate only after the brief",
+      pull(7),
+      [
+        run("test", "success"),
+        run("review", "success"),
+        run("owner-gate", "failure", { completed_at: AFTER }),
       ],
       "late",
     ],
@@ -676,25 +722,52 @@ const marked = (...marks: readonly ApiApprovalRun[]) => ({
 
 const byComment = run(APPROVAL, "success", { id: 900, external_id: "4242" });
 
+const gone: Gh = () =>
+  Promise.reject(
+    Object.assign(new Error("Failed with exit code 1"), { stderr: "gh: Not Found (HTTP 404)\n" }),
+  );
+
+test("a comment he deleted before the run read it approves nothing, and the run does not fail", async () => {
+  expect(await decide(gone, started, "o/r", "bengous", 4242)).toEqual([
+    "comment 4242: GitHub holds it no more",
+  ]);
+});
+
 describe("withdraw", () => {
   test("a comment he edits or deletes ends its approval of the pull request, whose gate starts again", async () => {
     const { gh, calls } = fakeGh(marked(byComment));
     const { restart, pulls } = restarted();
 
-    expect(await withdraw(gh, restart, "o/r", 7, ["4242"])).toEqual([
-      `#7: no longer approved at ${HEAD}, its owner gate starts again`,
+    expect(await withdraw(gh, restart, "o/r", 7, "comment", [4242])).toEqual([
+      `#7: the comment approves ${HEAD} no more, its owner gate starts again`,
     ]);
     expect(ended(calls)).toEqual([["repos/o/r/check-runs/900", "conclusion=neutral"]]);
     expect(pulls).toEqual([7]);
   });
 
   test("on the brief, it ends the approval of each pull request listed that it approved", async () => {
-    const { gh } = fakeGh(marked(byComment));
+    const { gh, calls } = fakeGh(marked(byComment));
     const { restart, pulls } = restarted();
 
-    await withdraw(gh, restart, "o/r", 600, ["4242"]);
+    await withdraw(gh, restart, "o/r", 600, "comment", [4242]);
 
     expect(pulls).toEqual([7, 8]);
+    expect(
+      writes(calls)
+        .find((call) => call.includes("repos/o/r/issues/600"))
+        ?.find((arg) => arg.startsWith("body=")),
+    ).toEndWith("\n\n## Your comment, taken back\n\n- It approves no more: #7, #8");
+    expect(repliesOf(calls, 600)).toEqual([]);
+  });
+
+  test("a gate that does not start again is said, since the pull request can still merge", async () => {
+    const { gh, calls } = fakeGh(marked(byComment));
+
+    await withdraw(gh, refused, "o/r", 7, "comment", [4242]);
+
+    expect(repliesOf(calls, 7)).toEqual([
+      "The comment you took back approves #7 no more:\n\n- #7: its owner gate did not start again, so it can still merge: the secrets AGENTS_APP_ID and AGENTS_APP_KEY are not set",
+    ]);
   });
 
   test.each<[string, Answers]>([
@@ -708,8 +781,8 @@ describe("withdraw", () => {
     const { gh, calls } = fakeGh(answers);
     const { restart, pulls } = restarted();
 
-    expect(await withdraw(gh, restart, "o/r", 7, ["4242"])).toEqual([
-      "#7: it approved no open pull request",
+    expect(await withdraw(gh, restart, "o/r", 7, "comment", [4242])).toEqual([
+      "#7: the comment approved no open pull request",
     ]);
     expect(writes(calls)).toEqual([]);
     expect(pulls).toEqual([]);
