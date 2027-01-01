@@ -10,12 +10,15 @@ const known = new Set([
   ".claude/commands/review.md",
   ".github/actions/setup/action.yml",
   "tools/check.py",
+  "app/jobs/nightly.py",
+  "app/tool/__main__.py",
+  "src/shop/cli.py",
   "conf/a.json",
   "plugin/build.ts",
 ]);
 
-const refs = (line: string, from = "ci.sh") =>
-  commandRefs(line, from, known).map(({ target, kind }) => `${kind} ${target}`);
+const refs = (line: string, from = "ci.sh", paths: readonly string[] = []) =>
+  commandRefs(line, from, known, { paths }).map(({ target, kind }) => `${kind} ${target}`);
 
 describe("commandRefs", () => {
   test("a runner, an assignment, a dot or nothing before a path starts it", () => {
@@ -57,6 +60,48 @@ describe("commandRefs", () => {
       "name conf/a.json",
       "run scripts/build.ts",
     ]);
+  });
+
+  test("python -m starts the module's file, a package's __main__.py", () => {
+    expect(refs("python -m app.jobs.nightly --out conf/a.json")).toEqual([
+      "run app/jobs/nightly.py",
+      "name conf/a.json",
+    ]);
+    expect(refs("X=1 timeout 10 .venv/bin/python3.12 -um app.tool")).toEqual([
+      "run app/tool/__main__.py",
+    ]);
+    expect(refs("uv run -m app.tool && poetry run python -m tools.check")).toEqual([
+      "run app/tool/__main__.py",
+      "run tools/check.py",
+    ]);
+    expect(refs("$(PYTHON) -u -m app.tool")).toEqual(["run app/tool/__main__.py"]);
+    expect(refs("python -m coverage run -m app.tool")).toEqual(["run app/tool/__main__.py"]);
+    expect(refs("cd app && python -m jobs.nightly")).toEqual(["run app/jobs/nightly.py"]);
+  });
+
+  test("python -m reads the folder nearest to the file first", () => {
+    const files = new Set(["api/worker.py", "worker/__main__.py"]);
+
+    const started = (from: string) =>
+      commandRefs("python -m worker", from, files).map(({ target }) => target);
+
+    expect(started("api/run.sh")).toEqual(["api/worker.py"]);
+    expect(started("run.sh")).toEqual(["worker/__main__.py"]);
+  });
+
+  test("python -m finds a module in the folders imports start from", () => {
+    expect(refs("python -m shop.cli", "ci.sh", ["src/"])).toEqual(["run src/shop/cli.py"]);
+    expect(refs("bash -c 'python -m shop.cli'", "ci.sh", ["lib", "src"])).toEqual([
+      "run src/shop/cli.py",
+    ]);
+    expect(refs("python -m shop.cli")).toEqual([]);
+  });
+
+  test("an installed module, and the -m of another program, start nothing", () => {
+    expect(refs("python -m pytest -m app.tool")).toEqual([]);
+    expect(refs('git commit --author "$BOT" -m app.tool')).toEqual([]);
+    expect(refs("git commit -m app.tool && uv run pytest -m app.tool")).toEqual([]);
+    expect(refs("python gone.py -m app.tool")).toEqual([]);
   });
 
   test("a path after a cd is read from its folder, and from anywhere when the text computes it", () => {
@@ -170,6 +215,28 @@ describe("refLinks", () => {
     ).toEqual([
       [".mcp.json", "server.ts", "run", ".mcp.json:6"],
       [".mcp.json", "conf/a.json", "name", ".mcp.json:8"],
+    ]);
+  });
+
+  test("python -m shows its line, in a step and in a list of arguments", () => {
+    const modules = { "app/server.py": "", "app/jobs/nightly.py": "" };
+    const servers = { "app.server": { command: "python", args: ["-m", "app.server"] } };
+
+    expect(
+      link({
+        ...modules,
+        ".github/workflows/nightly.yml":
+          "jobs:\n  a:\n    steps:\n      - run: |\n          python -m pytest\n          python -m app.jobs.nightly\n",
+        ".mcp.json": JSON.stringify({ mcpServers: servers }, null, 2),
+      }),
+    ).toEqual([
+      [
+        ".github/workflows/nightly.yml",
+        "app/jobs/nightly.py",
+        "run",
+        ".github/workflows/nightly.yml:6",
+      ],
+      [".mcp.json", "app/server.py", "run", ".mcp.json:7"],
     ]);
   });
 

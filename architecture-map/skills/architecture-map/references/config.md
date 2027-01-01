@@ -14,8 +14,10 @@ Written by an extractor, read by `build.ts`, never edited by hand:
  "edges": [["billing/api.py", "kernel/db.py", "import", "billing/api.py:3"]]}
 ```
 
-`path` is relative to the extractor's ROOT. An edge reads "the first file depends on the second", then how it does and
-the line that shows it. The last two are optional: a pair alone is an import with no line. The kinds:
+`path` is relative to the extractor's ROOT. `extract-python.ts` adds `paths`, the folders its `--path` named, where
+`extract-refs.ts` then looks for a module that `python -m` starts. An edge reads "the first file depends on the second",
+then how it does and the line that shows it. The last two are optional: a pair alone is an import with no line. The
+kinds:
 
 | Kind | The first file | Written by |
 |---|---|---|

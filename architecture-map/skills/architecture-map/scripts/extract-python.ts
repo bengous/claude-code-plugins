@@ -214,7 +214,7 @@ async function main(): Promise<void> {
 
   const root = resolve(rootArg);
 
-  const paths = await listFiles(
+  const files = await listFiles(
     root,
     values["no-git"] !== true,
     (path) => path.endsWith(".py"),
@@ -222,19 +222,20 @@ async function main(): Promise<void> {
   );
 
   const sources = new Map(
-    paths.map((path) => [path, readFileSync(join(root, path), "utf8")] as const),
+    files.map((path) => [path, readFileSync(join(root, path), "utf8")] as const),
   );
 
   const packageName =
     values.package ?? (existsSync(join(root, "__init__.py")) ? basename(root) : null);
 
-  const nodes: GraphNode[] = paths.map((path) => ({
+  const nodes: GraphNode[] = files.map((path) => ({
     path,
     size: lineCount(sources.get(path) ?? ""),
   }));
 
-  const edges = pythonLinks(sources, packageName, values.path ?? []);
-  const graph: Graph = { root: basename(root), unit: "lines", nodes, edges };
+  const paths = values.path ?? [];
+  const edges = pythonLinks(sources, packageName, paths);
+  const graph: Graph = { root: basename(root), unit: "lines", paths, nodes, edges };
 
   await writeAtomic(values.out, JSON.stringify(graph), { mkdir: true });
   console.log(
