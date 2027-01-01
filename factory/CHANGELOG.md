@@ -2,6 +2,21 @@
 
 What each version of factory changed for the person using it, newest first.
 
+## 0.3.1 - 2027-01-01
+
+### Changed
+
+- The `owner-gate.yml` template:
+  - It now installs a named Claude Code version, `npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"` with `CLAUDE_CODE_VERSION: 2.1.358`, instead of the newest `@anthropic-ai/claude-code` at each run. A release that changes what `claude -p` answers now reaches the gate only through a pull request. The line carries a `# renovate:` comment, so Renovate can bump the version where its config extends `customManagers:githubActionsVersions`.
+  - The job now has `timeout-minutes: 15`, instead of GitHub's default of six hours.
+- `check.ts`:
+  - An item the token cannot read now prints `not visible  <item>: <reason>; run check.ts from a terminal whose gh may read it`. It used to print as `missing  <item> (not visible: <reason>): <fix>`. It no longer gives a fix, because the setting may already be in place. In particular, it no longer suggests `gh secret delete AGENTS_APP_KEY` when it could not list the repository's secrets.
+  - The last line now ends with `; N not visible` when some items are not visible.
+  - Such items still count as not ok, so the exit code stays 1. The usage text now says "1 when one is missing or not visible".
+  - The `setup.sh` item now also passes when the script names `github-flow@synced`. This covers an owner who added the plugin to his claude.ai account at https://claude.ai/customize/plugins. The `install_plugin` step still passes too. The item's name and fix now describe both options.
+- The install skill now treats a `not visible` item as one to leave unchanged: the owner runs `check.ts` from his own terminal instead. The skill's report now lists the lines still `not visible` along with those still `missing`.
+- `README.md` and `ARCHITECTURE.md` now describe the `not visible` lines, the pinned Claude Code version and the gate's time limit.
+
 ## 0.3.0 - 2026-12-27
 
 ### Changed

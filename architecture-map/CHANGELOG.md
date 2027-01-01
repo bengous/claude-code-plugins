@@ -2,6 +2,18 @@
 
 What each version of architecture-map changed for the person using it, newest first.
 
+## 0.1.4 - 2027-01-01
+
+### Changed
+
+- A folder's sheet now has one list per kind of link, each in both directions. The kinds are import, start (`run`), name and wake. The list titles are: "This folder starts", "This folder is started by", "This folder imports", "This folder is imported by", "The end of its workflows starts", "Its workflows start at the end of", "This folder holds paths of" and "Paths of this folder are held by". Before, the sheet put every link, whatever its kind, under "This folder imports" or "This folder is imported by". Each list still groups links by the other folder and sorts by status, then by count.
+- When `source` contains `{sha}`, the build report's uncommitted-changes note now only covers files the page cites a line of, through a link or a journey step. Untracked files count too. The note names those files and their count, and it comes after the `built …` line. Before, the note appeared whenever the tree had any uncommitted change, and it named no file. Changes to other files, such as the graph, the config or the built page itself, no longer trigger it.
+
+### Fixed
+
+- The built page now hides the elements it marks hidden, such as an empty journey bar. Before, only the preview page had this rule.
+- When git fails while the build reads the tree's status, the build now prints `build: <message>` and exits with code 1, without writing the page. Before, the error was not caught.
+
 ## 0.1.3 - 2026-12-27
 
 ### Added

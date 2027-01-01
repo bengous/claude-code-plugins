@@ -1,6 +1,6 @@
 {
   "name": "github-flow",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "description": "GitHub lifecycle through gh: agent-ready issues, review-ready PRs that show the change in diagrams, images and video, issue and PR triage, and stacked PRs with gh stack",
   "author": {
     "name": "Augustin BENGOLEA",
