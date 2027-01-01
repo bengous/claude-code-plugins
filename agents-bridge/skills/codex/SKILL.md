@@ -153,9 +153,15 @@ Claude model. Parallel write runs need `isolation: 'worktree'`.
 ## When to use
 
 A second opinion (code review, debugging, architecture) on a prompt or on
-conversation context that never hit disk, or work delegated to Codex. To
-review local git changes, use the `audit` role and name the diff in the prompt,
-`git diff HEAD` or `git diff <base>...HEAD`: Codex reads it itself.
+conversation context that never hit disk, or work delegated to Codex.
+
+To review local git changes, use the `audit` role and name the change in the
+prompt; Codex reads it itself:
+
+- a branch: `git diff <base>...HEAD`;
+- uncommitted work: `git diff HEAD`, and the new files it leaves out, which
+  `git status --short --untracked-files=all` marks `??`: Codex reads each whole,
+  except one that looks like a secret.
 
 Keep runs bounded: `low` or `medium` effort for quick probes; high effort plus
 a docs MCP can rabbit-hole. To stop a runaway turn, `cancel <dir>`.
