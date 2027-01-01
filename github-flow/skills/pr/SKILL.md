@@ -104,7 +104,7 @@ Worked examples: `references/views.md`. Keep only the calls, files, props, state
 <!-- opened_by: ${CLAUDE_SESSION_ID} -->
 ```
 
-On an update, keep the `opened_by` line of the current body and put `<!-- updated_by: ${CLAUDE_SESSION_ID} -->` under it, in place of an earlier one. The id names the session to resume (`claude --resume <id>`); in a subagent it is the parent's.
+On an update, keep the `opened_by` line of the current body and put `<!-- updated_by: ${CLAUDE_SESSION_ID} -->` under it, in place of an earlier one. A current body that has none, as `gh pr create --fill` leaves it, gets the `opened_by` line instead. The id names the session to resume (`claude --resume <id>`); in a subagent it is the parent's.
 
 ## Style of the body
 
