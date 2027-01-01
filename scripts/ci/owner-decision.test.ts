@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
-import { $ } from "bun";
 import { parse } from "yaml";
 
 import { APP_ROUTES, ENV, github, type Routes } from "./fake-github.ts";
@@ -25,6 +24,7 @@ import {
   RESTART_LABEL,
   restartAsApp,
   type Verdict,
+  withdraw,
 } from "./owner-decision.ts";
 import { APPROVAL, type ApiCheckRunPage, type Gh, itemsOf, waitsOnLabel } from "./owner-mention.ts";
 
@@ -652,6 +652,84 @@ const onLabel = (...events: readonly ApiLabelEvent[]) => ({
   ...decideGithub(comment("unread")),
 });
 
+const restarted = () => {
+  const pulls: number[] = [];
+
+  return {
+    pulls,
+    restart: (pr: number): Promise<void> => {
+      pulls.push(pr);
+
+      return Promise.resolve();
+    },
+  };
+};
+
+const ended = (calls: readonly string[][]): string[][] =>
+  writes(calls).map((call) => call.filter((arg) => /check-runs|conclusion/u.test(arg)));
+
+const marked = (...marks: readonly ApiApprovalRun[]) => ({
+  ...decideGithub(comment("unread")),
+  "repos/o/r/issues/7": issue(7, { pull_request: {} }),
+  [`repos/o/r/commits/${HEAD}/check-runs`]: pages([...waiting(), ...marks]),
+});
+
+const byComment = run(APPROVAL, "success", { id: 900, external_id: "4242" });
+
+describe("withdraw", () => {
+  test("a comment he edits or deletes ends its approval of the pull request, whose gate starts again", async () => {
+    const { gh, calls } = fakeGh(marked(byComment));
+    const { restart, pulls } = restarted();
+
+    expect(await withdraw(gh, restart, "o/r", 7, ["4242"])).toEqual([
+      `#7: no longer approved at ${HEAD}, its owner gate starts again`,
+    ]);
+    expect(ended(calls)).toEqual([["repos/o/r/check-runs/900", "conclusion=neutral"]]);
+    expect(pulls).toEqual([7]);
+  });
+
+  test("on the brief, it ends the approval of each pull request listed that it approved", async () => {
+    const { gh } = fakeGh(marked(byComment));
+    const { restart, pulls } = restarted();
+
+    await withdraw(gh, restart, "o/r", 600, ["4242"]);
+
+    expect(pulls).toEqual([7, 8]);
+  });
+
+  test.each<[string, Answers]>([
+    ["approved nothing", marked()],
+    ["stands beside another ok", marked(run(APPROVAL, "success", { external_id: "4243" }))],
+    [
+      "approved a pull request that is closed",
+      { ...marked(byComment), "repos/o/r/pulls/7": pull(7, { state: "closed" }) },
+    ],
+  ])("a comment that %s starts no gate", async (_, answers) => {
+    const { gh, calls } = fakeGh(answers);
+    const { restart, pulls } = restarted();
+
+    expect(await withdraw(gh, restart, "o/r", 7, ["4242"])).toEqual([
+      "#7: it approved no open pull request",
+    ]);
+    expect(writes(calls)).toEqual([]);
+    expect(pulls).toEqual([]);
+  });
+
+  test("his label taken off the brief ends what it approved there", async () => {
+    const { gh, calls } = fakeGh({
+      "repos/o/r/issues/600/events": [[labelEvent(), labelEvent({ id: 778, event: "unlabeled" })]],
+      ...marked(run(APPROVAL, "success", { id: 901, external_id: "label 777" })),
+    });
+
+    const { restart, pulls } = restarted();
+
+    await decideOnLabel(gh, restart, "o/r", "bengous", 600);
+
+    expect(ended(calls)[0]).toEqual(["repos/o/r/check-runs/901", "conclusion=neutral"]);
+    expect(pulls).toEqual([7, 8]);
+  });
+});
+
 describe("decideOnLabel", () => {
   test("his human-approved on the brief approves each pull request it lists, as his ok there", async () => {
     const { gh, calls } = fakeGh(
@@ -807,7 +885,11 @@ describe("gate", () => {
 
     const { gh } = fakeGh({
       "repos/o/r/issues/events/777": labelEvent(),
-      ...gateGithub([...waiting(), mark({ external_id: "label 777" })]),
+      ...gateGithub(
+        [...waiting(), mark({ external_id: "label 777" })],
+        comment("unread"),
+        brief({ labels: [{ name: "brief" }, { name: "human-approved" }] }),
+      ),
     });
 
     expect(await gate(gh, "o/r", "bengous", 7, HEAD)).toBe(
@@ -820,12 +902,21 @@ describe("gate", () => {
       gateGithub([...waiting(), mark({ id: 900, external_id: "4243" }), mark({ id: 899 })]),
     );
 
-    const deleted: Gh = async (args) =>
-      args.at(-1) === "repos/o/r/issues/comments/4243"
-        ? await $`sh -c 'echo "gh: Not Found (HTTP 404)" >&2; exit 1'`.quiet().text()
-        : await gh(args);
+    const answering =
+      (stderr: string): Gh =>
+      async (args) => {
+        if (args.at(-1) === "repos/o/r/issues/comments/4243") {
+          throw Object.assign(new Error("Failed with exit code 1"), { stderr });
+        }
+
+        return await gh(args);
+      };
+
+    const deleted = answering("gh: Not Found (HTTP 404)\n");
+    const unread = answering("gh: Server Error (HTTP 502)\n");
 
     expect(await gate(deleted, "o/r", "bengous", 7, HEAD)).toBe(comment("ok").html_url);
+    await expect(gate(unread, "o/r", "bengous", 7, HEAD)).rejects.toThrow("exit code 1");
   });
 
   test("his ok on a pull request that quotes its number opens the gate", async () => {
@@ -871,6 +962,13 @@ describe("gate", () => {
       },
     ],
     [
+      "a label he took off the brief",
+      {
+        "repos/o/r/issues/events/777": labelEvent(),
+        ...gateGithub([mark({ external_id: "label 777" })]),
+      },
+    ],
+    [
       "an event that is no approval",
       {
         "repos/o/r/issues/events/777": labelEvent({ label: { name: "ready" } }),
@@ -895,7 +993,7 @@ describe("gate", () => {
 });
 
 describe("parseArgs", () => {
-  test("reads decide and gate, and refuses anything else", () => {
+  test("reads decide, withdraw and gate, and refuses anything else", () => {
     const who = ["--repo", "o/r", "--owner", "bengous"];
 
     expect(parseArgs(["decide", ...who, "--comment", "4242"])).toEqual({
@@ -917,6 +1015,14 @@ describe("parseArgs", () => {
       owner: "bengous",
       brief: 600,
     });
+    expect(parseArgs(["withdraw", ...who, "--comment", "4242", "--on", "7"])).toEqual({
+      command: "withdraw",
+      repo: "o/r",
+      owner: "bengous",
+      comment: 4242,
+      on: 7,
+    });
+    expect(parseArgs(["withdraw", ...who, "--comment", "4242"])).toBeNull();
     expect(parseArgs(["decide", ...who, "--comment", "x"])).toBeNull();
     expect(parseArgs(["decide", ...who, "--pr", "7"])).toBeNull();
     expect(parseArgs(["gate", ...who, "--pr", "7", "--head", "main"])).toBeNull();
@@ -966,7 +1072,11 @@ describe("dispatch.yml and owner-gate.yml", () => {
     const job = workflow.jobs["dispatch"];
     const steps = job?.steps ?? [];
 
-    expect(workflow.on["issue_comment"]?.types).toEqual(["created", "edited"]);
+    expect(workflow.on["issue_comment"]?.types).toEqual(["created", "edited", "deleted"]);
+    expect(workflow.on["issues"]?.types).toEqual(["labeled", "unlabeled"]);
+    expect(job?.if).toContain(
+      "github.event.action == 'labeled' && github.event.label.name == 'ready' && github.event.sender.login == 'bengous'",
+    );
     expect(job?.if).toContain(
       "github.event_name == 'issue_comment' && (github.event.issue.pull_request || contains(github.event.issue.labels.*.name, 'brief')) && github.event.comment.user.login == 'bengous'",
     );
@@ -983,8 +1093,11 @@ describe("dispatch.yml and owner-gate.yml", () => {
       ref: "dev",
       "sparse-checkout": DISPATCH_SCRIPTS,
     });
+    expect(steps.find((step) => step.run?.includes("owner-decision.ts withdraw"))?.if).toBe(
+      "github.event_name == 'issue_comment' && github.event.action != 'created'",
+    );
     expect(steps.find((step) => step.run?.includes("owner-decision.ts decide"))?.if).toBe(
-      "github.event.label.name != 'ready'",
+      "github.event.label.name != 'ready' && github.event.action != 'deleted'",
     );
     expect(steps.find((step) => step.id === "fire")?.if).toBe("github.event.label.name == 'ready'");
   });

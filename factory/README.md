@@ -64,7 +64,7 @@ An `ok` the owner writes and his `human-approved` label are worth the same, wher
 
 What he approves gets an `approved on the brief` check run on its head, from GitHub Actions, naming the comment or the label, and the factory's App puts the label `brief-approved` on it, whose `labeled` event starts a new run of `owner-gate.yml` as the default branch holds it: a re-run of an earlier run would replay the workflow of the commit it started from. The gate reads the comment or the label once more and passes, and auto-merge lands it once green; `scripts/release.ts` merges a release. One whose gate stays red is listed again in the next brief. The approval holds for that commit alone: a push leaves it on a commit that is no longer the head, and reopening the pull request ends it, as it takes his label off.
 
-An `ok` counts as he posted it: an edited one approves nothing, and deleting it takes the approval back at the gate's next run. One that does not count gets a reply from `github-actions[bot]` that says why: posted through an app, edited, older than the last commit, more than the word alone on a pull request, a pull request closed, labelled `needs-human`, against another base or `tier:low`, one of the brief that moved or no longer waits.
+An `ok` counts as he posted it, until he takes it back: editing or deleting the comment, or taking the label off the brief, ends what it approved and starts the gate again. One that does not count gets a reply from `github-actions[bot]` that says why: posted through an app, edited, older than the last commit, more than the word alone on a pull request, a pull request closed, labelled `needs-human`, against another base or `tier:low`, one of the brief that moved or no longer waits.
 
 ## Cloud environment
 

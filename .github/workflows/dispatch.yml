@@ -3,19 +3,18 @@ name: Dispatch
 # of an issue a session stopped on. His ok approves, as his human-approved label does on a pull request, which
 # owner-gate.yml reads: a comment on a pull request approves that one, a comment on his brief (scripts/ci/owner-brief.ts)
 # or human-approved put on it the pull requests it lists. scripts/ci/owner-decision.ts, from dev, verifies it, and
-# answers an ok that does not count.
+# answers an ok that does not count. An ok edited or deleted, or the label taken off the brief, ends what it approved.
 on:
   issues:
-    types: [labeled]
-  # An edited comment approves nothing, and its run says so.
+    types: [labeled, unlabeled]
   issue_comment:
-    types: [created, edited]
+    types: [created, edited, deleted]
 jobs:
   dispatch:
     # His ready label starts an issue he opened, or one his agents opened under an identity of theirs: the bot of his
     # machines, or the account of his cloud sessions, `bengous-cloud-agents`, by its id.
     if: >-
-      (github.event_name == 'issues' && github.event.label.name == 'ready' && github.event.sender.login == 'bengous' && (github.event.issue.user.login == 'bengous' || github.event.issue.user.login == 'bengous-local-agents[bot]' || github.event.issue.user.id == 372393282)) ||
+      (github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'ready' && github.event.sender.login == 'bengous' && (github.event.issue.user.login == 'bengous' || github.event.issue.user.login == 'bengous-local-agents[bot]' || github.event.issue.user.id == 372393282)) ||
       (github.event_name == 'issues' && github.event.label.name == 'human-approved' && contains(github.event.issue.labels.*.name, 'brief') && github.event.sender.login == 'bengous') ||
       (github.event_name == 'issue_comment' && (github.event.issue.pull_request || contains(github.event.issue.labels.*.name, 'brief')) && github.event.comment.user.login == 'bengous')
     runs-on: ubuntu-latest
@@ -79,8 +78,16 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@v2.2.0
         continue-on-error: ${{ github.event.label.name == 'ready' }}
+      - name: What a comment edited or deleted no longer approves
+        if: github.event_name == 'issue_comment' && github.event.action != 'created'
+        env:
+          COMMENT: ${{ github.event.comment.id }}
+          ISSUE: ${{ github.event.issue.number }}
+          APP_ID: ${{ secrets.AGENTS_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.AGENTS_APP_KEY }}
+        run: bun ./scripts/ci/owner-decision.ts withdraw --repo "$REPO" --owner "$OWNER" --comment "$COMMENT" --on "$ISSUE"
       - name: What the owner's ok approves
-        if: github.event.label.name != 'ready'
+        if: github.event.label.name != 'ready' && github.event.action != 'deleted'
         env:
           ON: ${{ github.event_name == 'issue_comment' && '--comment' || '--label' }}
           ID: ${{ github.event.comment.id || github.event.issue.number }}

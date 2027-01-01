@@ -138,7 +138,7 @@ Who acts, what the factory does, and where it runs. A label row names the label 
 | `tier:human` | the factory, then the owner | the head waits for his approval; `owner-mention.yml` or the brief tells him | `owner-gate.yml` |
 | `human-approved` | the owner, no app | approves this head; any push removes it. On a brief, it approves each pull request listed there, as his `ok` does. On a `tier:low` pull request already reverted, it lets its kind past the floor again | his GitHub page, read by `owner-gate.yml` and `.github/factory/tier.ts` |
 | `brief` | the factory | the owner's brief, once a day at his hour and when he asks for one; his one `ok` decides what it lists | `owner-brief.yml`, `dispatch.yml` |
-| `brief-approved` | the factory's App | restarts `owner-gate.yml` on a pull request his `ok` approved, there or on his brief | `dispatch.yml` through `scripts/ci/owner-decision.ts` |
+| `brief-approved` | the factory's App | restarts `owner-gate.yml` on a pull request his `ok` approved, there or on his brief, or approves no more | `dispatch.yml` through `scripts/ci/owner-decision.ts` |
 | `major` | Renovate | marks a major update: the classifier judges it, the owner merges it himself, and a red one gets no repair session | `owner-gate.yml`, `renovate-red.yml`, `owner-brief.ts` |
 | `replacement` | Renovate | marks an update that swaps a dependency: past the floor it goes to the classifier, not straight to `tier:low` | `owner-gate.yml` |
 | `flaky` | the factory | an issue per test that failed and then passed on retry | `ci.yml` through `scripts/ci/flaky-report.ts` |

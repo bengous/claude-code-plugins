@@ -67,7 +67,9 @@ const PROSE: readonly RegExp[] = [
   ),
 ];
 
-const GH_COMMENT = /\bgh\s+(?:(?:-R|--repo)[\s=]+\S+\s+)?(?:pr|issue)\s+comment\b/u;
+/** `close` and `reopen` post the comment of their `-c`. */
+const GH_COMMENT =
+  /\bgh\s+(?:(?:-R|--repo)[\s=]+\S+\s+)?(?:pr|issue)\s+(?:comment|close|reopen)\b/u;
 
 /** The comment's body is what `gh` is fed. */
 const COMMENT_FROM_STDIN = /(?:^|\s)(?:--body-file|-F)[\s=]*-(?=\s|$)/u;

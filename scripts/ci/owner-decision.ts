@@ -8,6 +8,7 @@
  *
  *   bun ./scripts/ci/owner-decision.ts decide --repo <owner/name> --owner <login> --comment <id>
  *   bun ./scripts/ci/owner-decision.ts decide --repo <owner/name> --owner <login> --label <brief>
+ *   bun ./scripts/ci/owner-decision.ts withdraw --repo <owner/name> --owner <login> --comment <id> --on <number>
  *   bun ./scripts/ci/owner-decision.ts gate --repo <owner/name> --owner <login> --pr <number> --head <sha>
  *
  * `decide` acts only on what the owner wrote with no app (an agent writes with his account, through the Claude GitHub
@@ -27,7 +28,8 @@
  *
  * An `ok` that approves nothing, or leaves a pull request of the brief unapproved, gets a reply that says why.
  *
- * It counts as it was posted: an edited comment approves nothing, and neither does one he deleted.
+ * It counts as it was posted, and until he takes it back: once he edits or deletes the comment, or takes the label off
+ * the brief, `withdraw` ends what it approved and starts the owner gate of each pull request again.
  *
  * `gate` exits 0 when an `APPROVAL` check run on the head names a comment or a label that, read again, still approves
  * that pull request at that head.
@@ -293,7 +295,8 @@ async function gestureOf(
 }
 
 /** The `external_id` of an `APPROVAL` check run, which names what approved the head: `gesturedBy` reads it back. */
-const markOf = ({ kind, id }: Gesture): string => (kind === "label" ? `label ${id}` : `${id}`);
+const markOf = ({ kind, id }: Pick<Gesture, "kind" | "id">): string =>
+  kind === "label" ? `label ${id}` : `${id}`;
 
 /** The gesture a mark names, `null` when it names none or GitHub holds it no more, as a comment he deleted. */
 async function gesturedBy(
@@ -308,27 +311,20 @@ async function gesturedBy(
   try {
     return await gestureOf(gh, repo, Number(id), label === undefined ? "comment" : "label");
   } catch (error) {
-    if (error instanceof $.ShellError && error.stderr.includes("HTTP 404")) return null;
+    // `gh` prints GitHub's answer on its stderr.
+    if (error instanceof Error && "stderr" in error && String(error.stderr).includes("HTTP 404")) {
+      return null;
+    }
+
     throw error;
   }
 }
 
-/** The event that put `human-approved` on the issue last, `null` when it is off. */
-async function labelEventOf(gh: Gh, repo: string, issue: number): Promise<number | null> {
-  const last = (
-    await pagesOf<Omit<ApiLabelEvent, "issue">[]>(
-      gh,
-      `repos/${repo}/issues/${issue}/events?per_page=100`,
-    )
-  )
-    .flat()
-    .findLast(
-      ({ event, label }) =>
-        (event === "labeled" || event === "unlabeled") && label?.name === APPROVED_LABEL,
-    );
-
-  return last?.event === "labeled" ? last.id : null;
-}
+/** The check runs on a head that say it is approved. */
+const approvalsIn = (runs: readonly ApiApprovalRun[]): ApiApprovalRun[] =>
+  runs.filter(
+    (run) => run.name === APPROVAL && run.app?.slug === ACTIONS_APP && run.conclusion === "success",
+  );
 
 /** The issue the gesture is on: a brief, or a pull request a comment is on; `null` for any other. */
 async function placeOf(gh: Gh, repo: string, gesture: Gesture): Promise<ApiBrief | null> {
@@ -482,7 +478,57 @@ export async function decide(
     : [await decideOnPull(gh, restart, repo, place.number, gesture)];
 }
 
-/** Acts on the owner's `human-approved` on his brief. */
+/**
+ * Ends what these marks approved on the pull request, or on each one the brief lists: their check runs stop saying
+ * success, and the owner gate starts again, which finds no approval.
+ */
+export async function withdraw(
+  gh: Gh,
+  restart: Restart,
+  repo: string,
+  on: number,
+  marks: readonly string[],
+): Promise<readonly string[]> {
+  const place = await json<ApiBrief>(gh, `repos/${repo}/issues/${on}`);
+
+  const listed =
+    place.pull_request === undefined
+      ? itemsOf(place.body ?? "").flatMap((item) => (item.kind === "pull" ? [item.number] : []))
+      : [on];
+
+  const lines: string[] = [];
+
+  for (const number of listed) {
+    const { state, head } = await json<ApiListedPull>(gh, `repos/${repo}/pulls/${number}`);
+
+    if (state !== "open") continue;
+
+    const ended = approvalsIn(await runsOf(gh, repo, head.sha)).filter((run) =>
+      marks.includes(run.external_id ?? ""),
+    );
+
+    for (const { id } of ended) {
+      await gh([
+        "api",
+        "-X",
+        "PATCH",
+        `repos/${repo}/check-runs/${id}`,
+        "--silent",
+        "-f",
+        "conclusion=neutral",
+      ]);
+    }
+
+    if (ended.length > 0) {
+      await restart(number);
+      lines.push(`#${number}: no longer approved at ${head.sha}, its owner gate starts again`);
+    }
+  }
+
+  return lines.length > 0 ? lines : [`#${on}: it approved no open pull request`];
+}
+
+/** Acts on the owner's `human-approved` put on his brief, or taken off it. */
 export async function decideOnLabel(
   gh: Gh,
   restart: Restart,
@@ -490,11 +536,25 @@ export async function decideOnLabel(
   owner: string,
   brief: number,
 ): Promise<readonly string[]> {
-  const event = await labelEventOf(gh, repo, brief);
+  const events = (
+    await pagesOf<Omit<ApiLabelEvent, "issue">[]>(
+      gh,
+      `repos/${repo}/issues/${brief}/events?per_page=100`,
+    )
+  )
+    .flat()
+    .filter(
+      ({ event, label }) =>
+        (event === "labeled" || event === "unlabeled") && label?.name === APPROVED_LABEL,
+    );
 
-  return event === null
-    ? [`#${brief}: ${APPROVED_LABEL} is off`]
-    : await decide(gh, restart, repo, owner, event, "label");
+  const last = events.at(-1);
+
+  if (last?.event === "labeled") return await decide(gh, restart, repo, owner, last.id, "label");
+
+  const marks = events.map(({ id }) => markOf({ kind: "label", id }));
+
+  return await withdraw(gh, restart, repo, brief, marks);
 }
 
 /** Why an `ok` on the pull request approves nothing, `null` when it approves it as the owner's label would. */
@@ -661,11 +721,7 @@ export async function gate(
   pr: number,
   head: string,
 ): Promise<string | null> {
-  const marks = (await runsOf(gh, repo, head)).filter(
-    (run) => run.name === APPROVAL && run.app?.slug === ACTIONS_APP && run.conclusion === "success",
-  );
-
-  for (const mark of marks) {
+  for (const mark of approvalsIn(await runsOf(gh, repo, head))) {
     const gesture = await gesturedBy(gh, repo, mark.external_id);
 
     if (gesture === null || !isOwners(gesture, owner) || !isAsPosted(gesture)) continue;
@@ -679,6 +735,8 @@ export async function gate(
     const holds =
       place.pull_request === undefined
         ? answer.accepts &&
+          (gesture.kind === "comment" ||
+            place.labels.some((label) => label.name === APPROVED_LABEL)) &&
           !answer.left.includes(pr) &&
           new Date(gesture.created_at) >= new Date(place.created_at) &&
           itemsOf(place.body ?? "").some(
@@ -714,6 +772,14 @@ export type Args =
       readonly brief: number;
     }
   | {
+      readonly command: "withdraw";
+      readonly repo: string;
+      readonly owner: string;
+      readonly comment: number;
+      /** The pull request or the brief the comment is on, or was. */
+      readonly on: number;
+    }
+  | {
       readonly command: "gate";
       readonly repo: string;
       readonly owner: string;
@@ -734,16 +800,13 @@ export function parseArgs(args: readonly string[]): Args | null {
     return f3 === "--label" ? { command, repo, owner, brief: Number(a) } : null;
   }
 
-  if (
-    command === "gate" &&
-    f3 === "--pr" &&
-    f4 === "--head" &&
-    extra.length === 0 &&
-    a !== undefined &&
-    b !== undefined &&
-    NUMBER.test(a) &&
-    /^[0-9a-f]{40}$/u.test(b)
-  ) {
+  if (extra.length > 0 || a === undefined || b === undefined || !NUMBER.test(a)) return null;
+
+  if (command === "withdraw" && f3 === "--comment" && f4 === "--on" && NUMBER.test(b)) {
+    return { command, repo, owner, comment: Number(a), on: Number(b) };
+  }
+
+  if (command === "gate" && f3 === "--pr" && f4 === "--head" && /^[0-9a-f]{40}$/u.test(b)) {
     return { command, repo, owner, pr: Number(a), head: b };
   }
 
@@ -783,29 +846,37 @@ if (import.meta.main) {
   if (parsed === null) {
     console.error(
       "usage: bun ./scripts/ci/owner-decision.ts decide --repo <owner/name> --owner <login> (--comment <id> | --label <brief>)\n" +
+        "       bun ./scripts/ci/owner-decision.ts withdraw --repo <owner/name> --owner <login> --comment <id> --on <number>\n" +
         "       bun ./scripts/ci/owner-decision.ts gate --repo <owner/name> --owner <login> --pr <number> --head <sha>",
     );
     process.exit(2);
   }
 
-  if (parsed.command === "decide") {
-    const { repo, owner } = parsed;
-    const restart = restartAsApp(fetch, appEnv(), repo);
+  const { repo, owner } = parsed;
 
-    const lines =
-      "comment" in parsed
-        ? await decide(ghCli, restart, repo, owner, parsed.comment)
-        : await decideOnLabel(ghCli, restart, repo, owner, parsed.brief);
-
-    for (const line of lines) console.log(`owner-decision: ${line}`);
-  } else {
-    const approved = await gate(ghCli, parsed.repo, parsed.owner, parsed.pr, parsed.head);
+  if (parsed.command === "gate") {
+    const approved = await gate(ghCli, repo, owner, parsed.pr, parsed.head);
 
     console.log(
       approved === null
-        ? `owner-decision: no ok of ${parsed.owner} approves #${parsed.pr} at ${parsed.head}`
-        : `owner-decision: approved by ${parsed.owner}, ${approved}`,
+        ? `owner-decision: no ok of ${owner} approves #${parsed.pr} at ${parsed.head}`
+        : `owner-decision: approved by ${owner}, ${approved}`,
     );
     process.exit(approved === null ? 1 : 0);
   }
+
+  const restart = restartAsApp(fetch, appEnv(), repo);
+  let lines: readonly string[];
+
+  if (parsed.command === "withdraw") {
+    lines = await withdraw(ghCli, restart, repo, parsed.on, [
+      markOf({ kind: "comment", id: parsed.comment }),
+    ]);
+  } else if ("comment" in parsed) {
+    lines = await decide(ghCli, restart, repo, owner, parsed.comment);
+  } else {
+    lines = await decideOnLabel(ghCli, restart, repo, owner, parsed.brief);
+  }
+
+  for (const line of lines) console.log(`owner-decision: ${line}`);
 }
