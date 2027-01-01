@@ -26,6 +26,8 @@ export type Link = readonly [from: string, to: string, kind?: LinkKind, at?: str
 export type Graph = {
   readonly root?: string;
   readonly unit?: string;
+  /** The folders Python's imports start from, beside the root. */
+  readonly paths?: readonly string[];
   readonly nodes: readonly GraphNode[];
   readonly edges: readonly Link[];
 };

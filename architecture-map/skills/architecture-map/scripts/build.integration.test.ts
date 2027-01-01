@@ -180,6 +180,33 @@ test("a tree is measured, its workflow linked, and each step shows its line at t
   expect(existsSync(page)).toBe(false);
 });
 
+test("a module under src/ that a workflow starts with python -m is linked to its step", () => {
+  const tree = scratch();
+  const graph = join(tree, "graph.json");
+
+  mkdirSync(join(tree, ".github", "workflows"), { recursive: true });
+  mkdirSync(join(tree, "src", "shop"), { recursive: true });
+  writeFileSync(
+    join(tree, ".github", "workflows", "nightly.yml"),
+    "on: push\njobs:\n  a:\n    steps:\n      - run: python -m shop.nightly\n",
+  );
+  writeFileSync(join(tree, "src", "shop", "nightly.py"), "print(1)\n");
+
+  script("extract-python.ts", tree, "--path", "src", "--no-git", "--out", graph);
+  script("extract-refs.ts", tree, "--graph", graph, "--no-git", "--out", graph);
+
+  expect(JSON.parse(readFileSync(graph, "utf8"))).toMatchObject({
+    edges: [
+      [
+        ".github/workflows/nightly.yml",
+        "src/shop/nightly.py",
+        "run",
+        ".github/workflows/nightly.yml:5",
+      ],
+    ],
+  });
+});
+
 const note = (count: number, files: string) =>
   `  note: ${count} file(s) the page cites have uncommitted changes, so a line may differ at its commit: ${files}`;
 
